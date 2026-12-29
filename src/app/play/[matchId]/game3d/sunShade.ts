@@ -7,6 +7,9 @@
 
 import { ShaderChunk } from 'three';
 
+/** `lift`: how far over a surface its shadow is looked up, in tiles, so that nothing shades itself. `soft`: half the width of a shadow's edge, in texels of the map. */
+export const SUN_EDGE = { lift: 0.012, soft: 1.6 } as const;
+
 const SAMPLES = 5;
 const GOLDEN_ANGLE = 2.399963229728653;
 const THEIRS = (i: number) => `vogelDiskSample( ${i}, ${SAMPLES}, phi ) * radius`;

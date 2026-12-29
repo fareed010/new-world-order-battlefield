@@ -43,6 +43,14 @@ export function sunColor(up: number, out: Color): Color {
   return out.setRGB(Math.exp(-0.03 * path), Math.exp(-0.12 * path), Math.exp(-0.27 * path));
 }
 
+/** Daylight that has come through blown sand, in the middle of a cloud of smoke: as sandy as the ground and the sky around it. */
+const SANDY_AIR = new Color(1.12, 0.8, 0.46);
+
+/** What blown sand makes of the light in the air; by night there is no sun behind it to colour it. */
+export function airTint(dust: number, daylight: number, out: Color): Color {
+  return out.setRGB(1, 1, 1).lerp(SANDY_AIR, dust * daylight);
+}
+
 // The scattering of three's Sky shader for one direction, so haze and sky meet without a seam.
 const RAYLEIGH = [5.804542996261093e-6, 1.3562911419845635e-5, 3.0265902468824876e-5] as const;
 const MIE = 7.0812e-4;

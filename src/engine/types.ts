@@ -11,10 +11,12 @@
 
 import type { BlocId, CountryId, DiplomacyMode, EntityId, PartnerId, PlayerId, SeatKind, TilePos, UnitTypeId } from '@/shared/types';
 import type { CountryTechTree } from '@/config/countries';
-import type { TargetLayer, UnitCategory, WarheadId } from '@/config/units';
+import type { TargetLayer, UnitCategory, WarheadId, WeaponDefinition } from '@/config/units';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import type { AbilityId } from '@/config/driving';
 import type { DriveAim } from './drive';
+import type { FlightState, LaunchOrder } from './drones';
+import type { GuardState } from './protection';
 import type { MapEvent } from './mapEvents';
 
 // ---------------------------------------------------------------------------
@@ -199,6 +201,8 @@ export interface Entity {
   lastFireTargetId: EntityId | null;
   /** Where the last shot went when it was fired at the ground (FIRE_AT; subtiles), else null. Render only. */
   lastFireAim: { readonly x: number; readonly y: number } | null;
+  /** The last shot was stopped by the target's active protection. Render only. */
+  lastShotStopped?: boolean;
   /** Tick this driven unit last ran over a soldier (-1 = never). Render only. */
   lastCrushTick: number;
   /** 0..7, 0 = east, increasing clockwise in screen space (y down): 2 = south, 4 = west, 6 = north. */
@@ -255,6 +259,17 @@ export interface Entity {
   ability: AbilityUse | null;
   /** DriveOrders.ranged when its last driver left under fire: getting out and in again hides nobody (hashed when set). */
   rangedBefore?: number;
+
+  /** Active protection, once hit (hashed when set). Read through chargesLeft (./protection). */
+  guard?: GuardState;
+
+  // --- MatchConfig.drones (hashed when set) ------------------------------
+  /** A drone in the air; its target is `targetId`. */
+  flight?: FlightState;
+  /** A drone team's launches at its last ordered target. */
+  launches?: LaunchOrder;
+  /** The last shot of its drone gun. Render only. */
+  droneShot?: { readonly tick: number; readonly targetId: EntityId };
 
   // --- World Crisis (MatchConfig.theatre; hashed when set) ---------------
   /** What it has loaded, by the index of FLIGHT_KINDS, and the tick each kind gets one more (0 = full). Absent = it launches nothing. */
@@ -328,6 +343,8 @@ export interface IncomingShell {
   targetId: EntityId;
   damage: number;
   warhead: WarheadId;
+  /** WeaponDefinition.vs of the gun, which may be gone when the shell lands. */
+  vs?: WeaponDefinition['vs'];
   /** Fired by hand: its burst spares what the shooter's nation does not see. */
   onlySeen: boolean;
 }

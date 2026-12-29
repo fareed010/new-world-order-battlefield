@@ -1,5 +1,5 @@
 /**
- * Unit colours in a match (C key / Players drawer): true = own green, allies blue, enemies red (by
+ * Unit colours in a match (C key / Players drawer): true = own blue, allies teal, enemies red (by
  * relation); false = team (slot) colours. null = never chosen: on for newcomers, off for veterans.
  * Local only; never leaves the device.
  */

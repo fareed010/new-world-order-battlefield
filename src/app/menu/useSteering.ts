@@ -5,7 +5,7 @@ import { getAudio } from '@/app/audio/engine';
 import { letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
 import { getProfileSnapshot } from '@/lib/profile';
-import { adjust, nearest, readPad, type Direction } from './steer';
+import { adjust, nearest, placeOf, readPad, type Direction } from './steer';
 
 const ARROWS: Readonly<Record<string, Direction>> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 /** Not the skip links: they are for Tab, and unseen until it reaches them. */
@@ -17,6 +17,9 @@ const shown = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest
 
 /** A dialog over the page takes the keys and the gamepad while it is open. */
 const dialogOver = () => [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((d) => d.getClientRects().length > 0).at(-1) ?? null;
+
+/** The messages at the edge (toasts/ToastHost.tsx) lie outside every screen; the keys reach those that are shown. */
+const messages = () => document.querySelector<HTMLElement>('[data-toasts]');
 
 /** How far an arrow key moves the page when there is nothing to go to that way, px. */
 const SCROLL = 140;
@@ -34,33 +37,44 @@ const lit = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data
 /** What a panel is there for: its large button, unless the keys are on something else. */
 const mainOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-main]:not(:disabled)')].find(shown) ?? null;
 
-/** The place of a control on the screen: a row's slider stands for the whole row. */
-const placeOf = (el: HTMLElement) => (el.closest('.menu-option') ?? el).getBoundingClientRect();
+/** What a button has opened over the page. The controls under it are still there: the arrows leave it by that button alone. */
+const popoverIn = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[role="dialog"]')].find(shown) ?? null;
+
+/** A group of radios is entered at the one that is chosen. */
+const chosenOf = (el?: HTMLElement) => (el?.role === 'radio' ? el.closest('[role="radiogroup"]')?.querySelector<HTMLElement>('[aria-checked="true"]') : null) ?? null;
 
 /** Moves the focus over what is on the screen. In a group of radios it chooses as it goes. False when nothing lies there. */
 function steer(root: HTMLElement, dir: Direction): boolean {
-  const all = [...root.querySelectorAll<HTMLElement>(REACHABLE)].filter(shown);
+  // Behind a dialog nothing else can be reached.
+  const beside = root instanceof HTMLDialogElement ? null : messages();
+  const all = [root, beside].flatMap((r) => [...(r?.querySelectorAll<HTMLElement>(REACHABLE) ?? [])]).filter(shown);
   const active = document.activeElement as HTMLElement | null;
-  const from = active && active !== root && root.contains(active) ? active : lit(root);
+  const from = active && active !== root && (root.contains(active) || beside?.contains(active)) ? active : lit(root);
   if (!from) {
-    all[0]?.focus();
+    // The first press starts with what the page is about, not with the way out of it.
+    const first = all.find((el) => !el.closest('[data-back]')) ?? all[0];
+    (chosenOf(first) ?? first)?.focus();
     return all.length > 0;
   }
+  const popover = popoverIn(root);
+  const opener = popover?.parentElement?.querySelector<HTMLElement>('[aria-haspopup="dialog"][aria-expanded="true"]');
+  const within = popover?.contains(from) ?? false;
   const upright = dir === 'up' || dir === 'down';
-  const column = upright ? from.closest('[data-column]') : null;
+  const column = upright && !within ? from.closest('[data-column]') : null;
   const others = all.filter((el) => el !== from && (!column || column.contains(el)));
-  let to: HTMLElement | undefined = others[nearest(placeOf(from), others.map(placeOf), dir)];
+  const nearestOf = (some: HTMLElement[]): HTMLElement | undefined => some[nearest(placeOf(from, dir), some.map((el) => placeOf(el, dir)), dir)];
+  let to = within || from === opener ? nearestOf(others.filter((el) => el === opener || popover?.contains(el))) : undefined;
+  if (!to && !within) to = nearestOf(others);
   // The main menu goes round.
   if (!to && column) to = dir === 'down' ? others[0] : others.at(-1);
   if (!to) return scroll(root, dir);
-  const group = to.closest('[role="radiogroup"]');
-  if (to.role === 'radio' && group) {
-    if (group.contains(from)) to.click();
-    else to = group.querySelector<HTMLElement>('[aria-checked="true"]') ?? to;
-  }
+  const chooses = to.role === 'radio' && to.closest('[role="radiogroup"]')?.contains(from);
+  if (chooses) to.click();
+  else to = chosenOf(to) ?? to;
   to.focus({ preventScroll: true });
   to.scrollIntoView({ block: 'nearest' });
-  getAudio().playUi('ui_hover');
+  // A choice is heard already, as the click it is.
+  if (!chooses) getAudio().playUi('ui_hover');
   return true;
 }
 
@@ -71,12 +85,14 @@ export interface Steering {
   anyKey: (() => void) | null;
   /** Without it the page answers Esc itself, and a gamepad's B is pressed as Esc. */
   back?: () => void;
+  /** False where Start of a gamepad has another meaning than A. */
+  start?: boolean;
   /** The P key, where there is a battle to start. */
   play?: () => void;
 }
 
 /** Keyboard and gamepad for everything under `root`. Returns which of the two was used last. */
-export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back, play }: Steering): Device {
+export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back, play, start: startConfirms = true }: Steering): Device {
   const [device, setDevice] = useState<Device>('keys');
 
   const press = () => {
@@ -84,7 +100,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
     const active = document.activeElement;
     const scope = dialogOver() ?? root.current;
     if (!scope) return;
-    if (active instanceof HTMLElement && scope.contains(active) && active.matches(REACHABLE)) active.click();
+    if (active instanceof HTMLElement && (scope.contains(active) || messages()?.contains(active)) && active.matches(REACHABLE)) active.click();
     else (lit(scope) ?? mainOf(scope))?.click();
   };
   const onKey = useEffectEvent((e: KeyboardEvent) => {
@@ -93,7 +109,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
     const over = dialogOver();
     // A click beside everything, or the skip link, leaves the focus on what the menu stands in.
     const nowhere = at.contains(root.current) && at !== root.current;
-    if (!nowhere && !root.current.contains(at) && !over?.contains(at)) return;
+    if (!nowhere && !root.current.contains(at) && !over?.contains(at) && !messages()?.contains(at)) return;
     setDevice('keys');
     if (anyKey) {
       if (e.repeat || e.key === 'Shift' || e.key === 'Tab') return;
@@ -145,6 +161,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
     return () => window.removeEventListener('keydown', listen, true);
   }, []);
 
+  const read = useEffectEvent((pad: Gamepad) => readPad(pad, startConfirms));
   useEffect(() => {
     let frame = 0;
     let held: Direction | null = null;
@@ -155,7 +172,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
       const pad = navigator.getGamepads().find((p) => p?.connected);
       frame = pad ? requestAnimationFrame(poll) : 0;
       if (!pad || !document.hasFocus()) return;
-      const s = readPad(pad);
+      const s = read(pad);
       if (s.direction && (s.direction !== held || now >= again)) {
         again = now + REPEAT_MS[s.direction === held ? 1 : 0];
         onPad(s.direction);

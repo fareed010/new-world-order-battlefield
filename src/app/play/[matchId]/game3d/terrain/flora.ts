@@ -474,8 +474,8 @@ function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: num
   const out = Object.fromEntries(PLANTS.map((p) => [p, new Placements()])) as Record<Plant, Placements>;
   const rnd = randomFrom(seed + 101);
   const normal = new Vector3();
-  // Nothing grows on the tracks through the fords.
-  const onTrack = (x: number, z: number) => field.crossings.some((c) => Math.abs((x - c.x) * c.dx + (z - c.z) * c.dz) < 3 && Math.abs((z - c.z) * c.dx - (x - c.x) * c.dz) < 0.75);
+  // Nothing grows on the banks of a ford; the roads there keep themselves clear.
+  const onTrack = (x: number, z: number) => field.crossings.some((c) => Math.abs((x - c.x) * c.dx + (z - c.z) * c.dz) < 1.5 && Math.abs((z - c.z) * c.dx - (x - c.x) * c.dz) < 0.75);
   const taken = (node: number, tile: number) => country.use[node * 4] > 95 || country.use[node * 4 + 1] > 0 || country.homes.built[tile] === 1;
   const beside = (x: number, z: number) => {
     for (let dz = -1; dz <= 1; dz++)

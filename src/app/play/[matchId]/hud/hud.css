@@ -329,8 +329,12 @@
     position: absolute;
     left: 0;
     bottom: 0;
+    width: 100%;
     height: 4px;
     background: var(--cta);
+    transform-origin: 0 50%;
+    /* As long as the HUD takes from one figure to the next. */
+    transition: transform 250ms linear;
   }
   .hud-corner {
     display: flex;
@@ -415,14 +419,22 @@
     opacity: 0;
     animation: hud-flash 700ms ease-out;
   }
+  /* A panel or an alert that opens. It can be pressed from its first frame. */
+  .hud-enter {
+    animation: hud-enter 140ms ease-out;
+  }
   /* What just came in or went out. */
   .hud-chip {
     animation: hud-chip 1400ms ease-out forwards;
   }
   @media (prefers-reduced-motion: reduce) {
     html:not([data-motion='full']) .hud-btn[data-tone='ready']::after,
+    html:not([data-motion='full']) .hud-enter,
     html:not([data-motion='full']) .hud-chip {
       animation: none;
+    }
+    html:not([data-motion='full']) .hud-card-work {
+      transition: none;
     }
     html:not([data-motion='full']) .hud-btn {
       translate: none;
@@ -430,20 +442,20 @@
     }
   }
   html[data-motion='reduce'] .hud-btn[data-tone='ready']::after,
+  html[data-motion='reduce'] .hud-enter,
   html[data-motion='reduce'] .hud-chip {
     animation: none;
+  }
+  html[data-motion='reduce'] .hud-card-work {
+    transition: none;
   }
   html[data-motion='reduce'] .hud-btn {
     translate: none;
     transition: none;
   }
   @media (forced-colors: active) {
-    :is(.hud-btn, .hud-card, .hud-corner):focus-visible {
-      outline: 2px solid Highlight;
-      outline-offset: -2px;
-    }
-    .hud-btn:is([data-on], [aria-selected='true'], [aria-pressed='true']) {
-      border: 2px solid Highlight;
+    .hud-btn[data-on] {
+      border: 4px solid Highlight !important;
     }
   }
 }
@@ -451,6 +463,12 @@
 @keyframes hud-flash {
   0% {
     opacity: 0.85;
+  }
+}
+@keyframes hud-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
   }
 }
 @keyframes hud-chip {

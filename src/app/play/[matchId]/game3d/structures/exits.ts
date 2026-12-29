@@ -8,6 +8,7 @@ import type { StructureTypeId } from './kinds';
 import { SUBTILES_PER_TILE, isTerrainNavigable, isTerrainPassable, type Entity } from '@/engine';
 import type { EntityId } from '@/shared/types';
 import type { Frame, GuidedPose, MapState, ModuleContext } from '../contract';
+import { flightUp } from '../drawnAt';
 import { EXITS, Track, deckOf, type Exit } from './routes';
 
 /** A unit this near its maker's walls when first seen, in tiles, came out of it. */
@@ -24,7 +25,6 @@ const RAMP_REACH = 0.45;
 const SHOULDER = 0.2;
 const WINDOW = 5;
 const BESIDE = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
-const LIFT = 1.3;
 const LIFT_S = 1.5;
 
 /** What an exit needs to know of a building. */
@@ -228,7 +228,8 @@ export class Exits {
 
   private lift(l: Leaver, u: Entity, frame: Frame, wait: number): boolean {
     const up = Math.min(1, Math.max(0, (l.age - wait) / LIFT_S));
-    l.y = l.gate.y + deckOf(l.gate.type) + LIFT * up * up * (3 - 2 * up);
+    const deck = deckOf(l.gate.type);
+    l.y = l.gate.y + deck + (flightUp(u) - deck) * up * up * (3 - 2 * up);
     if (up < 0.6) return true;
     const [dx, dz] = [this.at(u.prevX, u.x, frame) - l.x, this.at(u.prevY, u.y, frame) - l.z];
     const left = Math.hypot(dx, dz);

@@ -43,6 +43,12 @@ export const WARHEAD_VS: Readonly<Record<WarheadId, Readonly<Record<DamageClass,
   he_shell: { none: 100, light: 80, heavy: 50, air: 100, structure: 125 },
 };
 
+/** Percent of its damage that a weapon does to this class, before armour. */
+export const vsPct = (w: Pick<WeaponDefinition, 'warhead' | 'vs'>, cls: DamageClass): number => w.vs?.[cls] ?? WARHEAD_VS[w.warhead][cls];
+
+/** What a shot of this weapon at this class is to active protection; null = bullets and shells, which nothing stops. */
+export const incomingOf = (w: Pick<WeaponDefinition, 'warhead' | 'missileAt'>, cls: DamageClass): Incoming | null => (w.warhead === 'ap_rocket' || w.missileAt?.includes(cls) ? 'rocket' : null);
+
 /** Player-facing matchup line per warhead (HUD tooltips). */
 export const WARHEAD_MATCHUP: Readonly<Record<WarheadId, string>> = {
   small_arms: 'Strong vs infantry, weak vs vehicles',
@@ -51,13 +57,33 @@ export const WARHEAD_MATCHUP: Readonly<Record<WarheadId, string>> = {
   he_shell: 'Strong vs structures and infantry, weak vs heavy armor',
 };
 
+/** What active protection can stop: a rocket or missile, or a drone. */
+export type Incoming = 'rocket' | 'drone';
+export interface Protection {
+  against: readonly Incoming[];
+  /** So many of them, one each. */
+  charges: number;
+  /** All of them are back after so many ticks without a hit. */
+  refillTicks: number;
+}
+
 export interface WeaponDefinition {
   /** Damage per shot (integer), before the warhead's percent for the target's class. */
   damage: number;
   /** What it is good against (WARHEAD_VS). */
   warhead: WarheadId;
-  /** Range in whole tiles. */
+  /** Percent by the target's class instead of its warhead's, for the classes named here. Read through vsPct. */
+  vs?: Readonly<Partial<Record<DamageClass, number>>>;
+  /** Buildings it is never sent at (World Crisis: ./theatre/drones). Read through mayHit. */
+  spares?: readonly string[];
+  /** It fires a missile at targets of these classes, whatever its warhead: active protection stops that. Read through incomingOf. */
+  missileAt?: readonly DamageClass[];
+  /** It comes down on the roof: the same damage whatever side of a vehicle it meets. */
+  topAttack?: true;
+  /** Range in whole tiles. Read through reachTo and its neighbours (./reach). */
   rangeTiles: number;
+  /** Another range against aircraft or buildings, in whole tiles. */
+  rangeVs?: Readonly<{ air?: number; structure?: number }>;
   /** How far a player's own aim carries it, in whole tiles, weaker with distance (MatchConfig.longGuns). Absent = DRIVEN_BONUS.rangePct. */
   aimedRangeTiles?: number;
   /** Ticks between shots. */
@@ -65,6 +91,43 @@ export interface WeaponDefinition {
   targets: readonly TargetLayer[];
   /** Splash radius in tiles; 0 = single target. */
   splashTiles: number;
+  /** A shot launches these instead of doing damage, and only at what somebody ordered it to attack (src/engine/drones.ts). */
+  sends?: Launch;
+}
+
+export interface Launch {
+  unit: UnitTypeId;
+  /** So many at once, for one price. */
+  count: number;
+  /** Credits. */
+  cost: number;
+  /** After so many launches at one target it waits for a new order. */
+  most: number;
+  /** A nation has at most so many of them in the air. */
+  aloft: number;
+}
+
+/** It always flies forward and ends in its target (src/engine/drones.ts). Turns are in steps of 256 to a full circle, a tick. */
+export interface Flight {
+  /** In the air at most. */
+  ticks: number;
+  /** So long it can do without a signal; null = on a cable, which nothing jams. */
+  linkTicks: number | null;
+  reachTiles: number;
+  turn: number;
+  /** Once committed it only corrects its course. */
+  committedTurn: number;
+  /** Subtiles per tick with the ability `boost`; null = it has none. */
+  boostSpeed: number | null;
+}
+
+/** A small second weapon that fires at drones on a rhythm of its own, whatever the unit does; no other weapon can hit one. */
+export interface DroneGun {
+  damage: number;
+  ticks: number;
+  reachTiles: number;
+  /** Every drone within so many tiles of the one it hits. */
+  splashTiles?: number;
 }
 
 export interface UnitDefinition {
@@ -88,6 +151,15 @@ export interface UnitDefinition {
   sightTiles: number;
   /** null = unarmed (engineers, harvesters, MCV). */
   weapon: WeaponDefinition | null;
+  /** Active protection: what is aimed at it and stopped (src/engine/protection.ts). */
+  guards?: Protection;
+  // MatchConfig.drones only (./arsenal/drones):
+  flight?: Flight;
+  droneGun?: DroneGun;
+  /** Hostile radio drones have no signal within so many tiles. */
+  jamsTiles?: number;
+  /** A nation may own so many, those in training counted; more with this structure. */
+  mostOwned?: { readonly most: number; readonly with?: { readonly structure: string; readonly most: number } };
   /** Can capture neutral tech buildings (consumed on capture). */
   canCapture?: boolean;
   /** 'naval' = moves on open water and rivers only (default: ground or air by category). */

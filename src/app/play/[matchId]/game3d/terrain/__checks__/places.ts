@@ -34,6 +34,25 @@ for (const id of EARTH_MAP_IDS) {
       // Corners are cut by a little; the road's middle must still be on ground units can use, or on a bank or bed it is not drawn on.
       if (t === Tile.Rock) assert(plan.homes.built[Math.floor(p.z) * width + Math.floor(p.x)] || Math.min(p.x % 1, 1 - (p.x % 1), p.z % 1, 1 - (p.z % 1)) < 0.4, `${id}: a road runs through a crag at ${p.x},${p.z}`);
     }
+  // A road leads from somewhere to somewhere: each of its ends lies on another road or at a place people go to.
+  const places = [...spawns.map((s) => ({ x: s.x + 0.5, z: s.y + 0.5, reach: 1 })), ...field.crossings.map((c) => ({ ...c, reach: 1 }))];
+  tiles.forEach((t, i) => (homes.built[i] || t === Tile.Ore) && places.push({ x: (i % width) + 0.5, z: Math.floor(i / width) + 0.5, reach: 1.6 }));
+  const lines = plan.roads.map((r) => [...along(r.line, 0.25)]);
+  plan.roads.forEach(({ line }, k) => {
+    for (const end of [line[0], line[line.length - 1]]) {
+      const near = (p: { x: number; z: number }, reach: number) => Math.hypot(p.x - end.x, p.z - end.z) < reach;
+      assert(places.some((p) => near(p, p.reach)) || lines.some((l, o) => o !== k && l.some((p) => near(p, 0.8))), `${id}: a road ends in open country at ${end.x},${end.z}`);
+    }
+  });
+  // What is worn at a ford is a road or the mud of its banks, and the land between the fords is joined up.
+  assert.equal(plan.passages.length, field.crossings.length);
+  let joined = 0;
+  field.crossings.forEach((c, k) => {
+    const onRoad = (p: { x: number; z: number }) => lines.some((l) => l.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 0.3));
+    for (const p of plan.passages[k]) assert(onRoad(p) || Math.hypot(p.x - c.x, p.z - c.z) < 1.2, `${id}: ruts leave the ford at ${c.x},${c.z} for open country`);
+    if (lines.some((l) => l.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < 1.2))) joined++;
+  });
+  assert(joined >= field.crossings.length * 0.95, `${id}: roads lead to ${joined} of ${field.crossings.length} fords`);
   for (let j = 0; j < field.nz; j++)
     for (let i = 0; i < field.nx; i++) {
       const p = j * field.nx + i;

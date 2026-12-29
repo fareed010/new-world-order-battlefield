@@ -1,7 +1,8 @@
 /** The HUD's kit: how each part is meant to be used stands at the top of hud.css. */
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import Glyph from '@/app/components/icons/Glyph';
 import { reducedMotionNow } from '@/app/shell/motion';
+import { COMMAND_PAD } from '../game/gamepad';
 
 /** A flat dark plate: maps, lists, anything large. */
 export const PANEL = 'hud-panel';
@@ -88,11 +89,15 @@ export function Ticker({ value }: { value: number }) {
   return <span ref={at}>{first.toLocaleString('en-US')}</span>;
 }
 
+/** The last input over the battlefield came from a gamepad: caps inside show its buttons (COMMAND_PAD) instead of the keys. */
+export const OnGamepad = createContext(false);
+
 /** A key hint: a pale cap with dark letters (a text colour class colours the cap). Touch screens never show one. */
 export function KeyCap({ k, className = '' }: { k: string; className?: string }) {
-  return (
+  const cap = useContext(OnGamepad) ? COMMAND_PAD[k] : k;
+  return cap === undefined ? null : (
     <kbd aria-hidden className={`hud-key ${className}`}>
-      {k}
+      {cap}
     </kbd>
   );
 }
@@ -134,7 +139,7 @@ export function HudButton({
   off?: boolean;
   /** The label is for screen readers only. */
   iconOnly?: boolean;
-  /** The icon stands over the words. */
+  /** The icon and the key stand over the words, which so have the whole width. */
   stack?: boolean;
   /** A sentence: it takes a second line before it is cut. */
   wrap?: boolean;
@@ -142,10 +147,15 @@ export function HudButton({
 } & Press) {
   return (
     <button type="button" aria-disabled={off || undefined} aria-pressed={rest['aria-expanded'] === undefined && !rest.role ? on : undefined} aria-keyshortcuts={k} data-on={on || undefined} data-tone={tone === 'plain' ? undefined : tone} data-stack={stack || undefined} className={`hud-btn ${className}`} {...rest}>
-      {icon && <Glyph id={icon} className="h-[18px] w-[18px]" />}
+      {icon && (
+        <span className="flex items-center gap-1.5">
+          <Glyph id={icon} className="h-[18px] w-[18px]" />
+          {stack && k && <KeyCap k={k} />}
+        </span>
+      )}
       <span className="flex min-w-0 max-w-full items-center gap-1.5">
         <span className={iconOnly ? 'sr-only' : wrap ? 'line-clamp-2 whitespace-normal leading-[1.15]' : 'truncate'}>{label}</span>
-        {k && <KeyCap k={k} />}
+        {!(stack && icon) && k && <KeyCap k={k} />}
       </span>
       {children}
     </button>

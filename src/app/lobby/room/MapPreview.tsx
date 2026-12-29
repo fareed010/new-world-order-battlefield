@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { MapDefinition } from '@/config/maps/types';
 import { RANDOM_MAP_ID, getMapCatalogEntry, isMapId } from '@/config/maps/catalog';
 import { getCountryFacts } from '@/config/countryFacts';
-import { assignSpawns } from '@/config/maps/spawns';
+import { assignSpawns, startsOf } from '@/config/maps/spawns';
 import { TERRAIN_COLORS } from '../../play/[matchId]/game/colors';
 import { glyphPolygon, slotColor, slotGlyph } from '@/app/components/slotColors';
 import type { MapMarker } from '../model';
@@ -48,9 +48,10 @@ function drawMarker(ctx: CanvasRenderingContext2D, m: MapMarker, x: number, y: n
 
 /**
  * Minimap of a lobby map with a marker per spawn: human nations in their slot colour and shape (filled),
- * AI nations outlined at their projected slot, free spawns as grey rings. Map data loads on demand.
+ * AI nations outlined at their projected slot, free spawns as grey rings. How many `nations` will fight decides
+ * where they start (startsOf). Map data loads on demand.
  */
-export default function MapPreview({ mapId, markers, label }: { mapId: string; markers: readonly MapMarker[]; label: string }) {
+export default function MapPreview({ mapId, nations: count, markers, label }: { mapId: string; nations: number; markers: readonly MapMarker[]; label: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [def, setDef] = useState<MapDefinition | null>(() => cache.get(mapId) ?? null);
   const isRandom = mapId === RANDOM_MAP_ID || !isMapId(mapId);
@@ -61,7 +62,7 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
     let cancelled = false;
     void import('@/config/maps').then((m) => {
       const d = m.getMapDefinition(mapId as Parameters<typeof m.getMapDefinition>[0]);
-      cache.set(mapId, { ...d, spawns: m.startsOf(d, true) });
+      cache.set(mapId, d);
       if (!cancelled) setDef(cache.get(mapId)!);
     });
     return () => {
@@ -93,8 +94,9 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
     ctx.textBaseline = 'top';
     // Nations start where the simulation will put them; what is left over is free.
     const nations = markers.filter((m) => m.kind !== 'free').sort((p, q) => p.slot - q.slot);
-    const at = assignSpawns(shown.spawns, nations);
-    for (const [i, s] of shown.spawns.entries()) {
+    const starts = startsOf(shown, true, count);
+    const at = assignSpawns(starts, nations);
+    for (const [i, s] of starts.entries()) {
       const m = nations[at.indexOf(i)] ?? { slot: s.slot, kind: 'free' as const, countryId: null, label: '' };
       const cx = (s.x + 0.5) * scale;
       const cy = (s.y + 0.5) * scale;
@@ -107,7 +109,7 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
       ctx.fillStyle = '#F8FAFC';
       ctx.fillText(tag, cx, cy + r * 1.15);
     }
-  }, [shown, markers]);
+  }, [shown, markers, count]);
 
   if (isRandom) {
     return (
@@ -123,7 +125,7 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
         </svg>
         <span className="lobby-word text-[var(--text-strong)]">Random map</span>
         <span className="max-w-[16rem] text-[13px] text-[var(--text-muted)]">
-          Terrain and spawns are generated from the match seed when the match starts.
+          Terrain and spawns are generated from the battle seed when the battle starts.
         </span>
       </div>
     );

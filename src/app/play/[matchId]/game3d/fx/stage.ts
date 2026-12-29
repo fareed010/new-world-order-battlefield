@@ -2,7 +2,9 @@
 
 import { Color, CustomBlending, DoubleSide, FogExp2, Frustum, Group, MathUtils, Matrix4, Mesh, OneFactor, PlaneGeometry, PointLight, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
 import { SUBTILES_PER_TILE, Terrain, type Entity } from '@/engine';
-import type { Frame, ModuleContext, Quality } from '../contract';
+import type { Environment, Frame, ModuleContext, Quality, UnitPose } from '../contract';
+import { bodyAt } from '../drawnAt';
+import { fromAbove } from '../drawnScale';
 import { SOUND_SPEED } from '../shotPath';
 import { Beams } from './beams';
 import { Bodies, type Body } from './bodies';
@@ -33,6 +35,13 @@ const CROWDED = { from: 0.3, to: 0.75, least: 0.3 } as const;
 const USUAL_LIFE_S = 1.6;
 /** Columns of smoke that stand over a battle at full thickness; more share it. */
 const COLUMNS = 9;
+/** Light on smoke, dust and marks: from the sun or the moon, and from the sky all round. */
+export function airLight({ sunDirection, daylight: day, airTint }: Pick<Environment, 'sunDirection' | 'daylight' | 'airTint'>, sun: Color, sky: Color): void {
+  const low = 1 - Math.min(1, sunDirection.y * 2.2);
+  sun.setRGB(0.95 * day + 0.07, (0.92 - 0.3 * low) * day + 0.09, (0.86 - 0.52 * low) * day + 0.14).multiply(airTint);
+  sky.setRGB(0.32 * day + 0.035, 0.35 * day + 0.045, 0.39 * day + 0.07).multiply(airTint);
+}
+
 /** Trauma to picture shift; strong shakes grow faster than weak ones. */
 const SHAKE_SHIFT = 0.045;
 
@@ -84,6 +93,7 @@ export class Stage {
   private riding = false;
   private readonly sightLine = new Vector3();
   private readonly mark = new Vector3();
+  private readonly pose: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
   private readonly lamps: Lamp[] = [];
   private readonly cues: Cue[] = [];
   private readonly flashPlane: Mesh<PlaneGeometry, ShaderMaterial>;
@@ -117,18 +127,18 @@ export class Stage {
     this.shimmer = this.soft && !this.calm ? new Shimmer(ctx.camera, ctx.sceneDepth) : null;
     this.particles = new Particles(PARTICLES[quality], this.air, this.sight);
     this.marks = new GroundMarks(quality === 'low' ? 48 : 96, this.air, terrain);
-    this.scars = new Scars(quality === 'low' ? 120 : 420, this.air, terrain, ctx.sceneDepth);
+    this.scars = new Scars(quality === 'low' ? 120 : 420, this.air, terrain, ctx.sceneDepth, ctx.terrain.fog);
     this.tracks = new TrackMarks(quality === 'low' ? 1024 : 4096, this.air, terrain);
     this.beams = new Beams(24, this.air);
     this.bodies = new Bodies((x, z) => this.ground(x, z));
     if (this.soft) ctx.veils.push(this.scars.bare, this.particles.mesh);
     this.object.add(this.tracks.mesh, this.scars.mesh, this.marks.mesh, this.bodies.object, this.particles.mesh, this.beams.mesh);
-    // Always present and dark when idle: adding a light later would rebuild every shader.
+    // Always present and dark when idle, and beside the effects, not among them, as those are hidden from orbit: every shader is made for a number of lights.
     for (let i = 0; i < LIGHTS[quality]; i++) {
       const light = new PointLight(0xffffff, 0, 1, 2);
       this.lamps.push({ light, born: 0, life: 0, power: 0 });
-      this.object.add(light);
     }
+    this.object.addEventListener('added', () => this.lamps.forEach((l) => this.object.parent!.add(l.light)));
     this.flashPlane = new Mesh(
       new PlaneGeometry(2, 2),
       new ShaderMaterial({
@@ -160,6 +170,8 @@ export class Stage {
   ground(x: number, z: number): number {
     return this.isWater(x, z) ? Math.max(this.ctx.terrain.waterLevel, this.ctx.terrain.heightAt(x, z)) : this.ctx.terrain.heightAt(x, z);
   }
+
+  readonly groundAt = (x: number, z: number): number => this.ground(x, z);
 
   tile(x: number, z: number): number {
     const { width, height, state } = this.ctx;
@@ -530,10 +542,7 @@ export class Stage {
     a.time.value = now;
     a.wind.value.set(env.windX, env.windZ);
     a.sunView.value.copy(env.sunDirection).transformDirection(camera.matrixWorldInverse);
-    const low = 1 - Math.min(1, env.sunDirection.y * 2.2);
-    const day = env.daylight;
-    a.sunLight.value.setRGB(0.95 * day + 0.07, (0.92 - 0.3 * low) * day + 0.09, (0.86 - 0.52 * low) * day + 0.14);
-    a.skyLight.value.setRGB(0.32 * day + 0.035, 0.35 * day + 0.045, 0.39 * day + 0.07);
+    airLight(env, a.sunLight.value, a.skyLight.value);
     const fog = scene.fog;
     if (fog instanceof FogExp2) {
       a.fogColor.value.copy(fog.color);
@@ -580,11 +589,18 @@ export class Stage {
       const line = this.sightLine;
       if (drive) line.copy(drive.aim).sub(camera.position).normalize();
       else camera.getWorldDirection(line);
-      const consider = (e: Entity, up: number, radius: number): void => {
+      const p = this.pose;
+      const consider = (e: Entity, radius: number): void => {
         if (e.id === view.followId || e.transportId !== null || !frame.sim.isHostile(frame.localNationId, e.ownerId)) return;
-        const x = e.x / SUBTILES_PER_TILE;
-        const z = e.y / SUBTILES_PER_TILE;
-        const to = this.ball.center.set(x, this.ground(x, z) + up, z).sub(camera.position);
+        const to = this.ball.center;
+        if (e.kind === 'unit') {
+          bodyAt(this.ctx.modules.units, e, frame.alpha, this.groundAt, p);
+          to.set(p.x, p.y + 0.2, p.z);
+        } else {
+          const [x, z] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
+          to.set(x, this.ground(x, z) + 0.5, z);
+        }
+        to.sub(camera.position);
         const along = to.dot(line);
         if (along < 0.5 || along > nearest) return;
         if (Math.sqrt(Math.max(0, to.lengthSq() - along * along)) > radius + AIM_SLACK + along * 0.015) return;
@@ -592,8 +608,8 @@ export class Stage {
         this.mark.copy(to).add(camera.position);
         clearAt.value.z = radius + 0.35;
       };
-      for (const e of frame.units) consider(e, e.layer === 'air' ? 1.6 : 0.2, 0.5);
-      for (const e of frame.structures) consider(e, 0.5, Math.max(e.tileW, e.tileH) * 0.5);
+      for (const e of frame.units) consider(e, 0.5);
+      for (const e of frame.structures) consider(e, Math.max(e.tileW, e.tileH) * 0.5);
     }
     clearing.value = Math.max(0, Math.min(1, clearing.value + ((nearest < Infinity ? 1 : -1) * frame.dt) / PART_S));
     if (nearest === Infinity) return;
@@ -611,7 +627,8 @@ export class Stage {
 
   end(frame: Frame): void {
     const { now } = this;
-    this.bodies.update(now, frame.dt, this.leaveTrail);
+    const { x, y, z } = frame.camera.position;
+    this.bodies.update(now, frame.dt, this.leaveTrail, this.riding ? 0 : fromAbove(y - this.ground(x, z)));
     this.particles.flush(now);
     this.shimmer?.end(now);
     this.scars.trim(now);
@@ -652,7 +669,7 @@ export class Stage {
     const dz = b.at.z - b.was.z;
     const run = Math.hypot(dx, dy, dz);
     if (run < 1e-4) return;
-    const step = (b.trail === 'rocket' ? 0.09 : b.trail === 'burning' ? 0.12 : b.trail === 'shell' ? 0.06 : b.trail === 'contrail' ? 0.1 : 0.07) / this.density;
+    const step = ((b.trail === 'rocket' ? 0.09 : b.trail === 'burning' ? 0.12 : b.trail === 'shell' ? 0.06 : b.trail === 'contrail' ? 0.1 : 0.07) * b.thin) / this.density;
     b.owed += run / step;
     const n = Math.min(60, Math.floor(b.owed));
     b.owed -= Math.floor(b.owed);
@@ -678,7 +695,10 @@ export class Stage {
     this.tracks.dispose();
     this.beams.dispose();
     this.bodies.dispose();
-    for (const l of this.lamps) l.light.dispose();
+    for (const { light } of this.lamps) {
+      light.removeFromParent();
+      light.dispose();
+    }
     this.flashPlane.geometry.dispose();
     this.flashPlane.material.dispose();
   }

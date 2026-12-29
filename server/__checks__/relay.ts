@@ -35,7 +35,8 @@ import { Simulation } from '../../src/engine/Simulation';
 import { LockstepLoop, type LockstepTransport } from '../../src/engine/LockstepLoop';
 import { LocalAIDriver } from '../../src/engine/ai/LocalAIDriver';
 import { isDeepStrictEqual } from 'node:util';
-import { COUNTRY_IDS, PLAYABLE_COUNTRY_IDS, getCountryTechTree, isCountryId, isPlayableCountryId, type CountryTechTree } from '../../src/config/countries';
+import { COUNTRY_IDS, NEW_BATTLE, PLAYABLE_COUNTRY_IDS, isCountryId, isPlayableCountryId, playedTree, type CountryTechTree } from '../../src/config/countries';
+import { getMapDefinition, startsOf } from '../../src/config/maps';
 import { AIRLIFT } from '../../src/config/supportPowers';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '../../src/config/blocs';
 import { BASE_STRUCTURES } from '../../src/config/structures';
@@ -56,6 +57,7 @@ import {
   MAX_COMMAND_IDS_PER_TICK,
   commandIdCount,
   PROTOCOL_VERSION,
+  TOO_MANY_BATTLES,
   STATE_HASH_INTERVAL_TICKS,
   STATE_HASH_PARTS,
   STOP_WAITING_AFTER_MS,
@@ -75,6 +77,8 @@ import {
 import { SIM_CONTENT_HASH, computeContentHash, currentContentTables, matchesContentHash } from '../../src/shared/contentHash';
 import {
   DISCONNECT_GRACE_MS,
+  HELD_UP_MS,
+  LEFT_ROOM_MS,
   LIFECYCLE_FEED_PER_ADDRESS,
   FEED_MOMENTS_GLOBAL,
   FEED_MOMENTS_PER_ADDRESS,
@@ -97,6 +101,9 @@ import {
   INBOUND_FRAME_LIMIT,
   SOLO_TICK_HISTORY_BYTE_CAP,
   TICK_LOG_FLOOR_BYTES,
+  TICK_LOG_BUDGET_BYTES,
+  TICK_ENTRY_BYTES,
+  MAX_RUNNING_PER_ADDRESS,
   createRelay,
   inputDelayFor,
   MAX_INPUT_DELAY_TICKS,
@@ -224,6 +231,9 @@ const create = (c: TestClient, name = 'Host', settings?: Record<string, unknown>
   c.send({ type: 'CREATE_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name, ...(settings ? { settings } : {}) });
 const join = (c: TestClient, matchId: string, name = 'Guest') =>
   c.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId, name });
+
+/** A settable clock (rate limits, graces, lines). */
+const clock = { t: 1_000_000 };
 
 /** Host creates, guest joins; returns the room code. */
 function lobbyOfTwo(relay: Relay): { host: TestClient; guest: TestClient; code: string } {
@@ -491,12 +501,28 @@ test('start: the input delay covers the slowest seat\'s round trip', 2, (relay) 
   const { host, guest } = lobbyOfTwo(relay);
   host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
   guest.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  host.conn.pong();
+  clock.t += 350;
+  guest.conn.pong();
   guest.send({ type: 'PING', clientTime: 0, rttMs: 350 });
   host.send({ type: 'SET_READY', ready: true });
   guest.send({ type: 'SET_READY', ready: true });
   eq(host.ofType('START_MATCH')[0].config.inputDelayTicks, 8, 'the far seat sets it for everyone');
   eq(host.ofType('TICK').length, 8, 'as many ticks are pre-filled');
-});
+}, { now: () => clock.t });
+
+for (const answers of [true, false]) test(`loop 218: a made-up ping does not slow down the start of a battle (${answers ? 'his line answers at once' : 'his line never answers'})`, 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  guest.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  clock.t += 20;
+  host.conn.pong();
+  if (answers) guest.conn.pong();
+  guest.send({ type: 'PING', clientTime: 0, rttMs: 10_000 });
+  host.send({ type: 'SET_READY', ready: true });
+  guest.send({ type: 'SET_READY', ready: true });
+  eq(host.ofType('START_MATCH')[0].config.inputDelayTicks, DEFAULT_INPUT_DELAY_TICKS, 'orders are as quick as ever');
+}, { now: () => clock.t });
 
 test('start: needs minPlayers; START_MATCH config and pre-filled delay ticks', 2, (relay) => {
   const solo = new TestClient(relay);
@@ -760,8 +786,9 @@ test('chat: sanitized, broadcast, rate limited', 2, (relay) => {
 
 test('heartbeat: a socket that never pongs is terminated and leaves its room', 2, (relay) => {
   const { host, guest } = lobbyOfTwo(relay);
+  eq([host.ws.pings, guest.ws.pings], [1, 1], 'pinged on arrival');
   relay.heartbeat();
-  eq([host.ws.pings, guest.ws.pings], [1, 1], 'both pinged');
+  eq([host.ws.pings, guest.ws.pings], [2, 2], 'and with the heartbeat');
   host.conn.pong();
   guest.drain();
   relay.heartbeat();
@@ -1396,6 +1423,32 @@ test("M2.5: end to end: two clients' LockstepLoops with LocalAIDriver over the r
   guest.send({ type: 'TICK_ACK', tick: b, checksum: 2, parts: rec[1].parts.slice(0, SIM_HASH_PART_COUNT) });
   eq(host.ofType('DESYNC').at(-1)?.divergedParts, [], 'parts without the ai part are ignored');
 }, NO_PACING);
+
+test('starting places: a war of many has its own on the world map, the same online and offline', 2, (relay) => {
+  const placesOf = (sim: Simulation) => sim.state.players.map((p) => `${p.countryId} ${p.spawn.x},${p.spawn.y}`).sort();
+  const listOf = (nations: number) => startsOf(getMapDefinition('world'), true, nations);
+  for (const ai of [['russia'], ['russia', 'iran'], ['russia', 'iran', 'china', 'united_kingdom']] as const) {
+    const host = new TestClient(relay);
+    create(host, 'Host', { mapId: 'world', aiNations: ai.map((countryId) => ({ countryId, difficulty: 'normal' as const })) });
+    pick(host, 'usa');
+    host.send({ type: 'SET_READY', ready: true });
+    const online = host.ofType('START_MATCH')[0]?.config;
+    assert(online, 'started');
+    // What a battle alone is played by (createSkirmish): no seats, and the same nations.
+    const { matchId, matchSeed, tickRateHz, mapId } = online;
+    const offline: MatchConfig = { matchId, matchSeed, tickRateHz, mapId, inputDelayTicks: 1, mapEvents: true, ...NEW_BATTLE, players: online.players.map(({ id, name, slot, countryId }) => ({ id, name, slot, countryId })) };
+    const want = listOf(1 + ai.length).filter((s) => s.home === 'usa' || ai.some((c) => c === s.home)).map((s) => `${s.home} ${s.x},${s.y}`).sort();
+    eq(placesOf(new Simulation(online)), want, `${1 + ai.length} nations online`);
+    eq(placesOf(new Simulation(offline)), want, `${1 + ai.length} nations offline`);
+    const [there, here] = [new Simulation(online), new Simulation(offline)];
+    const entities = (sim: Simulation) => sim.stateHashParts()[STATE_HASH_PARTS.indexOf('entities')];
+    eq(entities(there), entities(here), 'the same bases and units');
+    const again = new Simulation(JSON.parse(JSON.stringify(online)) as MatchConfig);
+    for (let t = 0; t < 200; t++) for (const sim of [there, again]) sim.step([]);
+    eq(there.checksum(), again.checksum(), 'two clients agree after ten seconds');
+  }
+  assert(listOf(2) !== listOf(3), 'the world map has places for a war of many');
+});
 
 
 // --- M2.6 multi-seat nations ---
@@ -2086,8 +2139,6 @@ const FAKE_TIMERS: Partial<RelayOptions> = { timers: paceTimers.opts };
 /** Tick-log cases that flood max-size frames on purpose: no per-seat submit budget (polish loop 31). */
 const UNBUDGETED: Partial<RelayOptions> = { submitBudget: { ids: Infinity, bytes: Infinity } };
 
-/** A settable clock for the M2.8 cases (rate limits and the disconnect grace). */
-const clock = { t: 1_000_000 };
 const PROD_ABUSE: Partial<RelayOptions> = {
   now: () => clock.t,
   disconnectGraceMs: DISCONNECT_GRACE_MS,
@@ -3462,7 +3513,8 @@ test('globe loop 28: a room with map events starts a match with them', 2, (relay
   pick(a, 'usa');
   pick(b, 'russia');
   const start = readyAll([a, b]);
-  eq([start.mapEvents, start.airlift, start.raids, start.navies, start.steadyWar, start.longGuns, start.spacing, start.lastingOre, start.bigFights, start.finalRules], [true, true, true, true, true, true, true, true, true, true], 'the start config asks for them, gives everyone the Airlift, and lets AI nations raid early, go to sea and play the even levels, with longer guns, room between units, ore that lasts, bigger fights and the final rules');
+  eq(start.mapEvents, true, 'the start config asks for them');
+  for (const [rule, on] of Object.entries(NEW_BATTLE)) eq(start[rule as keyof typeof NEW_BATTLE], on, `${rule}: an online battle is played by the rules of every new one`);
 });
 
 test("M2.9: partnerMode setting: default 'off' (no partnerIds at start, today's shape); toggling unreadies", 2, (relay) => {
@@ -3480,7 +3532,7 @@ test("M2.9: partnerMode setting: default 'off' (no partnerIds at start, today's 
   const config = readyAll([a, b]);
   assert(config.players.every((p) => !('partnerId' in p)), "'off': the start config carries no partnerId");
   const sim = new Simulation(config);
-  assert(sim.state.players.every((p) => p.partnerId === null && grownFrom(p.techTree, getCountryTechTree(p.countryId, null, true, true, true, true))), "'off': partner-less trees");
+  assert(sim.state.players.every((p) => p.partnerId === null && grownFrom(p.techTree, playedTree(p.countryId))), "'off': partner-less trees");
 });
 
 test('M2.9: SELECT_PARTNER: PARTNER_INELIGIBLE (off, other bloc, no grant, unknown), President only, bad input', 3, (relay) => {
@@ -3569,7 +3621,7 @@ test('M2.9: start: picks and the domestic default become partnerIds; the sim mer
   );
   const sim = new Simulation(config);
   eq(
-    sim.state.players.map((p) => [p.countryId, p.partnerId, grownFrom(p.techTree, getCountryTechTree(p.countryId, p.partnerId, true, true, true, true))]),
+    sim.state.players.map((p) => [p.countryId, p.partnerId, grownFrom(p.techTree, playedTree(p.countryId, p.partnerId))]),
     [
       ['usa', 'australia', true],
       ['russia', 'domestic', true],
@@ -4326,6 +4378,132 @@ const regroupRun = (relay: Relay, finish = true) => {
   return cs;
 };
 
+/** Presses Quick match, and picks a nation if one is given. */
+function quickPlayer(relay: Relay, name: string, countryId?: string, theatre?: string): TestClient {
+  const c = new TestClient(relay);
+  c.send({ type: 'QUICK_PLAY', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name, ...(theatre ? { theatre } : {}) });
+  if (countryId) c.send({ type: 'SELECT_COUNTRY', countryId });
+  return c;
+}
+/** The last word a page heard of who is waited for. */
+const heldUp = (c: TestClient) => c.ofType('LOBBY_STATE').at(-1)?.heldUp;
+
+for (const theatre of [undefined, 'gulf']) test(`loop 217: a quick-play host who never presses Ready cannot keep the others: after a countdown they go on without him (${theatre ?? 'battle'})`, 2, (relay) => {
+  clock.t = 1_000_000;
+  const pickFor = (countryId: string) => (theatre ? undefined : countryId);
+  const idle = quickPlayer(relay, 'Idle', pickFor('usa'), theatre);
+  const code = idle.lastLobby().matchId;
+  const others = ['germany', 'china'].map((c, i) => quickPlayer(relay, `P${i}`, pickFor(c), theatre));
+  eq(others.map((c) => c.lastLobby().matchId), [code, code], 'setup: all in one room');
+  eq(heldUp(others[0]), undefined, 'nobody is ready, nobody is waited for');
+  const wasReady = others.map((c) => (c.send({ type: 'SET_READY', ready: true }), c));
+  eq(heldUp(idle)?.find((h) => h.id === idle.id)?.msLeft, HELD_UP_MS, 'he hears how long they wait, and so do they');
+  eq(heldUp(wasReady[0])?.map((h) => h.id), [idle.id], 'only he is waited for');
+  clock.t += HELD_UP_MS - 1000;
+  relay.sweep();
+  eq([idle.ofType('ERROR').length, others[0].ofType('START_MATCH').length], [0, 0], 'not a second early');
+  clock.t += 1000;
+  relay.sweep();
+  eq(idle.ofType('ERROR').map((e) => [e.code, e.removedBy]), [['KICKED', 'wait']], 'he is told why');
+  eq(others.map((c) => c.ofType('START_MATCH').length), [1, 1], 'the battle starts');
+  eq(others[0].ofType('START_MATCH')[0].config.seats!.some((s) => s.id === idle.id), false, 'without him');
+}, PROD_ABUSE);
+
+test('loop 217: with one ready seat left the room is his; whoever presses Ready in time stays; a private room waits as long as it likes', 2, (relay) => {
+  clock.t = 1_000_000;
+  const idle = quickPlayer(relay, 'Idle', 'usa');
+  const guest = quickPlayer(relay, 'Guest', 'germany');
+  guest.send({ type: 'SET_READY', ready: true });
+  clock.t += HELD_UP_MS;
+  relay.sweep();
+  const l = guest.lastLobby();
+  eq([l.hostId, l.players.length, heldUp(guest)], [guest.id, 1, undefined], 'he is the host now, and waits for nobody');
+  idle.drain();
+  const late = quickPlayer(relay, 'Late', 'china');
+  eq(heldUp(late)?.[0].msLeft, HELD_UP_MS, 'a newcomer has the whole time');
+  clock.t += HELD_UP_MS / 2;
+  late.send({ type: 'SET_READY', ready: true });
+  eq(late.ofType('START_MATCH').length, 1, 'pressed in time: they play');
+
+  const { host, guest: friend } = lobbyOfTwo(relay);
+  friend.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  friend.send({ type: 'SET_READY', ready: true });
+  clock.t += HELD_UP_MS * 10;
+  relay.sweep();
+  eq([host.errors(), heldUp(friend)], [[], undefined], 'friends in a private room are left alone');
+}, PROD_ABUSE);
+
+test('loop 217: a quick-play room closed to others waits for the invited friend as long as it likes, and the count begins afresh once it is open again', 2, (relay) => {
+  clock.t = 1_000_000;
+  const ann = quickPlayer(relay, 'Ann', 'usa');
+  ann.send({ type: 'SET_READY', ready: true });
+  const ben = new TestClient(relay);
+  join(ben, ann.lastLobby().matchId, 'Ben');
+  pick(ben, 'germany');
+  eq(heldUp(ben)?.map((h) => h.id), [ben.id], 'setup: open to all, he is waited for');
+  clock.t += HELD_UP_MS / 2;
+  ann.send({ type: 'UPDATE_SETTINGS', settings: { listed: false } });
+  eq(heldUp(ben), undefined, 'the countdown he saw is gone');
+  clock.t += HELD_UP_MS * 10;
+  relay.sweep();
+  eq([ben.errors(), ann.lastLobby().players.length], [[], 2], 'he may stay');
+  ann.send({ type: 'UPDATE_SETTINGS', settings: { listed: true } });
+  eq(heldUp(ben)?.[0].msLeft, HELD_UP_MS, 'open to all again: a whole minute');
+}, PROD_ABUSE);
+
+test('loop 217: a quick-play host who is not ready cannot hold a ready player by closing the room and opening it again', 2, (relay) => {
+  clock.t = 1_000_000;
+  const idle = quickPlayer(relay, 'Idle', 'usa');
+  const ben = quickPlayer(relay, 'Ben', 'germany');
+  ben.send({ type: 'SET_READY', ready: true });
+  clock.t += HELD_UP_MS - 1000;
+  idle.send({ type: 'UPDATE_SETTINGS', settings: { listed: false } });
+  idle.send({ type: 'UPDATE_SETTINGS', settings: { listed: true } });
+  eq(heldUp(ben)?.[0].msLeft, 1000, 'the count goes on');
+  idle.send({ type: 'UPDATE_SETTINGS', settings: { listed: false } });
+  clock.t += 1000;
+  relay.sweep();
+  eq([idle.ofType('ERROR').map((e) => e.removedBy), ben.lastLobby().hostId], [['wait'], ben.id], 'he is removed, closed or not');
+}, PROD_ABUSE);
+
+test('loop 217: whoever was removed for the wait and presses Quick battle finds the player who still waits', 2, (relay) => {
+  clock.t = 1_000_000;
+  const ann = quickPlayer(relay, 'Ann', 'usa');
+  const ben = quickPlayer(relay, 'Ben', 'germany');
+  ann.send({ type: 'SET_READY', ready: true });
+  clock.t += HELD_UP_MS;
+  relay.sweep();
+  eq(ben.ofType('ERROR').map((e) => e.removedBy), ['wait'], 'setup: removed');
+  clock.t += 3000;
+  ben.drain();
+  ben.send({ type: 'QUICK_PLAY', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'Ben' });
+  eq(ben.lastLobby().matchId, ann.lastLobby().matchId, 'he is with her again');
+  pick(ben, 'germany');
+  ben.send({ type: 'SET_READY', ready: true });
+  eq([ann, ben].map((c) => c.ofType('START_MATCH').length), [1, 1], 'and they play');
+}, PROD_ABUSE);
+
+test('loop 217: quick play does not lead back to the room one has just left, unless it was a search called off', 2, (relay) => {
+  clock.t = 1_000_000;
+  const idle = quickPlayer(relay, 'Idle', 'usa');
+  const code = idle.lastLobby().matchId;
+  const again = (c: TestClient) => (c.drain(), c.send({ type: 'QUICK_PLAY', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'P' }), c.lastLobby().matchId);
+  const p = quickPlayer(relay, 'P', 'germany');
+  clock.t += 3000;
+  p.send({ type: 'LEAVE_ROOM' });
+  eq(again(p), code, 'called off after 3 s and pressed again: the same people');
+  clock.t += 30_000;
+  p.send({ type: 'LEAVE_ROOM' });
+  assert(again(p) !== code, 'he sat there for half a minute and left: somewhere else');
+  idle.send({ type: 'LEAVE_ROOM' });
+  eq(again(idle), p.lastLobby().matchId, 'another player is not concerned');
+  const q = quickPlayer(relay, 'Q');
+  clock.t += 20_000;
+  q.send({ type: 'LEAVE_ROOM' });
+  clock.t += LEFT_ROOM_MS;
+  eq(again(q), p.lastLobby().matchId, 'after two minutes it may be that room again');
+}, PROD_ABUSE);
+
 test('R1: REGROUP after the finish opens a waiting room hosted by the sender, offered to connected seats only', 3, (relay) => {
   const [a, b, c] = regroupRun(relay);
   c.close();
@@ -4372,6 +4550,27 @@ test('R2: a second REGROUP reuses the regrouped room', 3, (relay) => {
   eq(b.ofType('REGROUP_OFFER').map((o) => o.code), [code], 'the same offer');
   eq(relay.roomCount, 2, 'no third room');
 });
+
+test('loop 216: a loser who says nothing keeps nobody: whoever saw the end may Regroup, and it settles no result', 2, (relay) => {
+  const { cs, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [winner, watcher, silent] = cs;
+  const nation = (country: string) => config.players.find((p) => p.countryId === country)!.id;
+  const report = (c: TestClient, event: object) => c.send({ type: 'REPORT_EVENT', events: [event] });
+  for (const c of cs) report(c, { kind: 'player_defeated', playerId: nation('germany') });
+  report(winner, { kind: 'match_over', winnerId: nation('usa') });
+  report(watcher, { kind: 'match_over', winnerId: nation('usa') });
+  silent.send({ type: 'REGROUP' });
+  eq(silent.errors(), ['WRONG_PHASE'], 'who has not seen the end stays');
+  for (const c of cs) c.drain();
+  winner.send({ type: 'REGROUP' });
+  const next = winner.lastLobby();
+  eq([winner.errors(), next.phase, next.matchId !== config.matchId], [[], 'waiting', true], 'the winner has his next room at once');
+  eq(watcher.ofType('REGROUP_OFFER').map((o) => o.code), [next.matchId], 'and whoever watched the end is asked along');
+  eq(silent.ofType('REGROUP_OFFER').length, 0, 'the silent one is not: for him the battle runs');
+  // Alone in the room, he claims the win. The winner's vote stands against it.
+  report(silent, { kind: 'match_over', winnerId: nation('china') });
+  eq(decided(relay), false, 'one word against another decides nothing');
+}, { ...NO_PACING });
 
 test('R3: REGROUP before the finish is WRONG_PHASE', 3, (relay) => {
   const [a] = regroupRun(relay, false);
@@ -4428,25 +4627,31 @@ test('polish 8: flooding the dedup memory cannot republish player_defeated in a 
   eq(watcher.ofType('FEED_EVENT').filter((m) => m.event.kind === 'player_defeated').length, 1, 'one player_defeated');
 }, PROD_ABUSE);
 
+/** Whether the relay counts a battle as finished: what a newcomer to the public feed is told. */
+function decided(relay: Relay): boolean {
+  const viewer = new TestClient(relay);
+  viewer.send({ type: 'SUBSCRIBE_FEED' });
+  const { battles } = viewer.ofType('FEED_SNAPSHOT')[0];
+  viewer.close();
+  return battles.some((b) => b.phase === 'finished');
+}
+
 test('polish 8: a pending match_over is decided when the other voter leaves (grace expiry, LEAVE_ROOM)', 2, (relay) => {
   clock.t = 1_000_000;
   const { cs, config } = startNations(relay, ['usa', 'germany']);
   const [a, b] = cs;
   b.close();
   a.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
-  a.send({ type: 'REGROUP' });
-  eq(a.errors(), ['WRONG_PHASE'], 'still undecided while b is held');
-  a.drain();
+  eq(decided(relay), false, 'still undecided while b is held');
   clock.t += DISCONNECT_GRACE_MS + 1000;
   relay.sweep();
-  a.send({ type: 'REGROUP' });
   // Polish loop 33: a parked seat still votes, so its grace running out decides nothing yet.
-  eq(a.errors(), ['WRONG_PHASE'], 'still undecided while b is parked');
-  a.drain();
+  eq(decided(relay), false, 'still undecided while b is parked');
   clock.t += PARKED_HOLD_MS;
   relay.sweep();
+  eq(decided(relay), true, 'decided once b left');
   a.send({ type: 'REGROUP' });
-  eq(a.errors(), [], 'decided once b left: regroup works');
+  eq(a.errors(), [], 'regroup works');
   eq(a.lastLobby().phase, 'waiting', 'regrouped');
 }, PROD_ABUSE);
 
@@ -4983,6 +5188,79 @@ test('polish 38: solo rooms flooding from one address are trimmed before a two-a
   assert(soloBytes.some((n) => n <= TICK_LOG_FLOOR_BYTES + 100_000), `the solo floods were trimmed (${soloBytes})`);
 }, { ...PROD_ABUSE, ...UNBUDGETED, ...NO_PACING, ...quiet, soloTickHistoryByteCap: 64 * 1024 * 1024, tickHistoryByteCap: 64 * 1024 * 1024, tickLogBudgetBytes: 3 * 1024 * 1024 });
 
+/** A solo-vs-AI match from an address of its own. */
+function soloFrom(relay: Relay, address: string): { host: TestClient; config: MatchConfig | undefined } {
+  const host = new TestClient(relay, address);
+  create(host, 'Host', { mapId: 'random', aiNations: [{ countryId: 'germany', difficulty: 'easy' }] });
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  host.send({ type: 'SET_READY', ready: true });
+  return { host, config: host.ofType('START_MATCH')[0]?.config };
+}
+
+test('loop 214: the tick logs together stay inside their budget, however many battles run and however little each says', 1, (relay) => {
+  const budget = 400_000;
+  const rooms = Array.from({ length: 20 }, (_, i) => soloFrom(relay, `9.9.0.${i}`));
+  const d = rooms[0].config!.inputDelayTicks;
+  let peak = 0;
+  for (let tick = d; tick < d + 1500; tick++) {
+    for (const { host } of rooms) host.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+    const held = rooms.reduce((sum, r) => { const s = relay.tickLogStats(r.config!.matchId)!; return sum + s.bytes + s.ticks * TICK_ENTRY_BYTES; }, 0);
+    peak = Math.max(peak, held);
+  }
+  assert(peak <= budget, `20 battles of empty ticks took ${peak} of ${budget} bytes`);
+  const kept = rooms.map((r) => relay.tickLogStats(r.config!.matchId)!.ticks);
+  assert(Math.min(...kept) >= 90, `each keeps its share, so a short break still heals (${kept})`);
+}, { ...PROD_ABUSE, ...NO_PACING, ...quiet, tickLogBudgetBytes: 400_000 });
+
+test('loop 214: an hour-long battle can still be reloaded into while 31 rooms of one address flood the relay', 1, (relay) => {
+  clock.t = 1_000_000;
+  const [a, b] = [new TestClient(relay, '1.1.1.1'), new TestClient(relay, '2.2.2.2')];
+  const token = b.ofType('WELCOME')[0].reconnectToken;
+  create(a, 'A', { mapId: 'random' });
+  join(b, a.lastLobby().matchId, 'B');
+  pick(a, 'usa');
+  pick(b, 'germany');
+  readyAll([a, b]);
+  const config = a.ofType('START_MATCH')[0].config;
+  const d = config.inputDelayTicks;
+  const hour = 60 * 60 * 20;
+  for (let tick = d; tick < hour; tick++) {
+    // An order every second from each side.
+    const commands = tick % 20 === 0 ? [{ type: 'MOVE', seq: tick, unitIds: [1, 2, 3, 4, 5, 6], target: { x: 4, y: 5 } }] : [];
+    for (const c of [a, b]) c.send({ type: 'SUBMIT_COMMANDS', tick, commands });
+    if (tick % 1000 === 0) for (const c of [a, b]) c.drain();
+  }
+  const mine = relay.tickLogStats(config.matchId)!;
+  eq(mine.ticks, mine.nextTick, 'the whole hour is kept');
+  const floods = Array.from({ length: 31 }, () => soloFrom(relay, '9.9.9.9'));
+  const big = bigFrame();
+  for (let tick = d; tick < d + 600; tick++) for (const { host } of floods) {
+    host.send({ type: 'SUBMIT_COMMANDS', tick, commands: big });
+    host.drain();
+  }
+  const held = [config, ...floods.map((f) => f.config!)].reduce((sum, c) => { const s = relay.tickLogStats(c.matchId)!; return sum + s.bytes + s.ticks * TICK_ENTRY_BYTES; }, 0);
+  assert(held <= TICK_LOG_BUDGET_BYTES && held > TICK_LOG_BUDGET_BYTES / 2, `the floods filled the budget and no more (${held})`);
+  eq(relay.tickLogStats(config.matchId)!.ticks, mine.ticks, 'the hour is still whole');
+  b.close();
+  const back = new TestClient(relay, '2.2.2.2');
+  back.send(rejoinMsg(config, b.id, token, -1, -1));
+  eq([back.errors(), back.ofType('REJOINED').length], [[], 1], 'the reloaded page is let back in');
+}, { ...PROD_ABUSE, ...UNBUDGETED, ...NO_PACING, ...quiet });
+
+test('loop 214: one address runs a class full of battles and no more; when one ends, Ready starts the next', 1, (relay) => {
+  clock.t = 1_000_000;
+  const running = Array.from({ length: MAX_RUNNING_PER_ADDRESS }, () => soloFrom(relay, '9.9.9.9'));
+  assert(running.length >= 30 && running.every((r) => r.config), 'a class of 30 plays, each against the computer');
+  const late = soloFrom(relay, '9.9.9.9').host;
+  eq([late.ofType('START_MATCH').length, late.errors()], [0, ['RATE_LIMITED']], 'the next one does not start');
+  assert(late.ofType('ERROR')[0].message.startsWith(TOO_MANY_BATTLES), 'and hears why');
+  eq(late.lastLobby().players[0].ready, false, 'he stands down, so Ready asks again');
+  assert(soloFrom(relay, '8.8.8.8').config, 'another address is not concerned');
+  running[0].host.send({ type: 'LEAVE_ROOM' });
+  late.send({ type: 'SET_READY', ready: true });
+  eq(late.ofType('START_MATCH').length, 1, 'a battle ended: his starts');
+}, { ...PROD_ABUSE, ...NO_PACING, ...quiet });
+
 test('polish 18: a solo-vs-AI room keeps a much smaller tick log than a multi-human one', 1, (relay) => {
   clock.t = 1_000_000;
   const { host, config } = startSolo(relay);
@@ -5427,7 +5705,7 @@ test('polish 48: 40 rooms on two addresses cannot flood the feed or the razed st
   assert(got.length <= Math.min(perAddress, global), `at most ${Math.min(perAddress, global)} of 4000 fabricated kills published, got ${got.length}`);
   const razed = Math.max(0, ...watcher.ofType('FEED_EVENT').map((m) => m.stats.structuresRazedToday));
   assert(razed <= got.length, `the razed stat stays bounded (${razed})`);
-}, { now: () => clock.t, ...NO_PACING });
+}, { now: () => clock.t, ...NO_PACING, maxRunningPerAddress: 40 });
 
 test('polish 48: one match adds at most MAX_RAZED_PER_MATCH to the razed stat', 2, (relay) => {
   clock.t = 1_000_000;
@@ -5997,13 +6275,10 @@ test('polish 37: a parked loser that reload-rejoins and reports the past match_o
   back.send(rejoinMsg(config, seat, tokens[1], -1, -1));
   eq(back.ofType('REJOINED').length, 1, 'setup: the parked seat rejoined by reloading');
   a.drain();
-  a.send({ type: 'REGROUP' });
-  eq(a.errors(), ['WRONG_PHASE'], 'undecided until the rejoined seat reports');
-  a.drain();
+  eq(decided(relay), false, 'undecided until the rejoined seat reports');
   // The reloaded page's catch-up reports the replayed match_over (controller finishCatchUp, polish 37).
   back.send(ev);
-  a.send({ type: 'REGROUP' });
-  eq(a.errors(), [], 'decided once the rejoined seat reported its catch-up: Regroup works');
+  eq(decided(relay), true, 'decided once the rejoined seat reported its catch-up');
 }, { ...PROD_ABUSE, ...NO_PACING, tallyMinMatchTicks: 0 });
 
 test('polish 33: a defeated watcher cannot STOP_WAITING the last active human out of the match', 2, (relay) => {

@@ -8,7 +8,8 @@ import { getCountry } from '@/config/countries';
 import { relayStore } from '@/lib/relayClient';
 import { awaitReopen, createPrivateBriefing, joinAndSeat } from '@/lib/quickPlay';
 import { requestInviteSheet } from '@/lib/invite';
-import PlayButton from '@/app/components/PlayButton';
+import { FIND_PLAYERS } from '@/config/playNames';
+import PlayButton, { useServerAnswers } from '@/app/components/PlayButton';
 import ContinueCard from '@/app/home/ContinueCard';
 import { HomeLive } from '@/app/home/HomeLive';
 import OpenMatchesStrip from '@/app/home/OpenMatchesStrip';
@@ -21,7 +22,7 @@ import { showToast } from '@/app/toasts/toastStore';
 import { useJoinByCode } from './useJoinByCode';
 
 /** Under Join and Create while the relay is unreachable: they need it. The notice above says the rest. */
-const OFFLINE_REASON = 'Needs the uplink: see the notice above.';
+const OFFLINE_REASON = 'Needs the game server: see the notice above.';
 
 /**
  * Against real players (docs/player-flows.md 6.2), in the main menu's panel and on /play alike: rooms open now, a friend's
@@ -33,7 +34,7 @@ export default function PlayHub() {
   const [creating, setCreating] = useState(false);
   const { joining, joinError, join, offlineToast } = useJoinByCode();
   const { lostRoom } = useLobbySession();
-  const connected = relay.status !== 'closed';
+  const connected = useServerAnswers();
   /** Seated in a room already (the line above says so): a second one would leave it. */
   const holding = relay.lobby?.phase === 'waiting';
   /** Join or Create pressed while offline: point at the one offline notice instead of repeating it. */
@@ -105,12 +106,12 @@ export default function PlayHub() {
           <div className="flex flex-1 flex-col gap-1">
             <p className="text-[13px] font-semibold text-[var(--warn)]">Room lost</p>
             <p className="text-[13px] text-[var(--text-muted)]">
-              Room {lostRoom.code} closed while the link was down (HQ may have restarted).{' '}
+              Room {lostRoom.code} closed while the link was down (the game server may have restarted).{' '}
               {lostRoom.settings
                 ? 'Reopen it with the same settings and code: your invite link works again.'
                 : awaiting === lostRoom.code
                   ? `Waiting for the host to reopen ${lostRoom.code}…`
-                  : 'Press Quick match, or ask your host for a new invite.'}
+                  : `Press ${FIND_PLAYERS}, or ask your host for a new invite.`}
             </p>
           </div>
           <div className="flex gap-2">
@@ -145,9 +146,9 @@ export default function PlayHub() {
           tabIndex={-1}
           className="flex flex-col gap-1 border-l-[5px] border-[var(--warn)] bg-[var(--warn-bg)] p-4 outline-none focus:ring-2 focus:ring-[var(--warn)]"
         >
-          <p className="text-[13px] font-semibold text-[var(--warn)]">Uplink offline</p>
+          <p className="text-[13px] font-semibold text-[var(--warn)]">No answer from the game server</p>
           <p className="text-[13px] text-[var(--text-muted)]">
-            No answer from HQ right now. Rooms wait until it is back; PLAY in the main menu starts a battle against the AI without it.
+            Rooms come back when it does. Until then the button below starts a battle against the AI.
           </p>
         </div>
       )}
@@ -178,7 +179,7 @@ export default function PlayHub() {
       <SquadStrip />
       <HomeLive />
       <Link href="/matches" className="menu-link self-start">
-        All matches and live battles
+        All open rooms and live battles
       </Link>
     </>
   );

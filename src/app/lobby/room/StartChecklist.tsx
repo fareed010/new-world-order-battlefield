@@ -8,11 +8,11 @@ export default function StartChecklist({ blockers, onFix, autoFocus = false }: {
   if (blockers.length === 0)
     return (
       <p className="text-sm text-[var(--ok)]">
-        <span aria-hidden>✓ </span>Everyone is ready. The match starts automatically.
+        <span aria-hidden>✓ </span>Everyone is ready. The battle starts automatically.
       </p>
     );
   return (
-    <ul className="flex flex-col gap-1.5" aria-label="Before the match can start">
+    <ul className="flex flex-col gap-1.5" aria-label="Before the battle can start">
       {blockers.map((b) => (
         <li key={b.id} className="flex min-h-[44px] items-center gap-2 text-sm">
           <span aria-hidden className={b.done ? 'text-[var(--ok)]' : 'text-[var(--warn)]'}>

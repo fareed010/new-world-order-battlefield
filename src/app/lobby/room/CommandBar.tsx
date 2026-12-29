@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type ReactNode } from 'react';
+import type { ChatMessage } from '@/shared/types';
 import type { Blocker, CommandSubState, FocusTarget, Readiness } from '../model';
 import Button from '../ui/Button';
 import AnchoredError from '../ui/AnchoredError';
@@ -10,6 +11,13 @@ import { useDismiss } from '../ui/useDismiss';
 function names(list: string[]) {
   if (list.length <= 2) return list.join(', ');
   return `${list.slice(0, 2).join(', ')} +${list.length - 2}`;
+}
+
+/** What friends have written while the chat is off the screen: the newest line and how many are new. A tap opens the chat. */
+export interface News {
+  latest: ChatMessage;
+  count: number;
+  onOpen: () => void;
 }
 
 /** Sticky bottom bar: readiness summary (toggles the start checklist) and the one primary action. */
@@ -24,6 +32,8 @@ export default function CommandBar({
   onFix,
   searching,
   notice,
+  news,
+  asked,
 }: {
   sub: CommandSubState;
   readiness: Readiness;
@@ -38,6 +48,9 @@ export default function CommandBar({
   searching?: boolean;
   /** Why the relay took this commander's Ready away; the button then says Ready again. */
   notice?: string | null;
+  news: News | null;
+  /** Alone after "Again with": the friends who were asked and can still come. Starting without them is not the lit button. */
+  asked: readonly string[];
 }) {
   const [open, setOpen] = useState(false);
   const checklistRef = useRef<HTMLDivElement>(null);
@@ -51,6 +64,13 @@ export default function CommandBar({
   // Alone with an AI nation already in the room, readying up starts the battle at once.
   const startsNow = r.total === 1 && !searching && !blockers.some((b) => b.id === 'nations');
   const readyLabel = startsNow ? 'Deploy vs AI' : notice ? 'Ready again' : 'Ready up';
+
+  // Quieter than Ready and out of its place: it only takes something back.
+  const standDown = (
+    <Button id="ready" variant="ghost" busy={pending} busyText="Standing down…" onClick={onPrimary} className="ml-auto">
+      Stand down
+    </Button>
+  );
 
   let summary: ReactNode;
   let primary: ReactNode;
@@ -69,9 +89,22 @@ export default function CommandBar({
       summary = (
         <span>
           <span aria-hidden className="text-[var(--text-muted)]">○ </span>
-          {counts}
+          {asked.length > 0 ? `Waiting for ${names([...asked])}` : counts}
         </span>
       );
+      if (soloFix && asked.length > 0) {
+        primary = (
+          <Button id="ready" variant="primary" size="lg" busy={pending} busyText="Readying…" onClick={onPrimary} className="flex-1 sm:flex-none">
+            {readyLabel}
+          </Button>
+        );
+        secondary = (
+          <Button variant="outline" onClick={() => onFix(soloFix.target)} title={soloFix.label}>
+            {soloFix.short}
+          </Button>
+        );
+        break;
+      }
       if (soloFix) {
         primary = (
           <Button variant="primary" size="lg" onClick={() => onFix(soloFix.target)} title={soloFix.label} className="flex-1 sm:flex-none">
@@ -87,7 +120,7 @@ export default function CommandBar({
         break;
       }
       primary = (
-        <Button id="ready" variant="primary" size="lg" busy={pending} busyText="Readying…" onClick={onPrimary} className="flex-1 sm:flex-none">
+        <Button id="ready" variant={asked.length > 0 ? 'outline' : 'primary'} size="lg" busy={pending} busyText="Readying…" onClick={onPrimary} className="flex-1 sm:flex-none">
           {readyLabel}
         </Button>
       );
@@ -106,11 +139,7 @@ export default function CommandBar({
           Standing by.{waitingOthers.length ? ` Waiting on ${names(waitingOthers)}` : ''}
         </span>
       );
-      primary = (
-        <Button id="ready" variant="outline" size="lg" busy={pending} busyText="Standing down…" onClick={onPrimary} className="flex-1 sm:flex-none">
-          Stand down
-        </Button>
-      );
+      primary = standDown;
       break;
     case 'blocked':
       summary = searching ? (
@@ -121,11 +150,11 @@ export default function CommandBar({
       ) : soloFix && firstOther?.id === 'nations' ? (
         <span>
           <span aria-hidden className="text-[var(--ok)]">✓ </span>
-          Standing by. Invite a friend, or add an AI opponent
+          Standing by. {asked.length > 0 ? `Waiting for ${names([...asked])}` : 'Invite a friend, or add an AI opponent'}
         </span>
       ) : (
         <span className="text-[var(--warn)]">
-          <span aria-hidden>⚠ </span>All ready, but {firstOther ? (firstOther.clause ?? firstOther.text) : 'the match cannot start yet'}
+          <span aria-hidden>⚠ </span>All ready, but {firstOther ? (firstOther.clause ?? firstOther.text) : 'the battle cannot start yet'}
         </span>
       );
       if (!searching && firstOther?.fix) {
@@ -133,21 +162,13 @@ export default function CommandBar({
         // only undoes progress (polish loop 62).
         const fix = firstOther.fix;
         primary = (
-          <Button variant="primary" size="lg" onClick={() => onFix(fix.target)} title={fix.label} className="flex-1 sm:flex-none">
+          <Button variant={asked.length > 0 ? 'outline' : 'primary'} size="lg" onClick={() => onFix(fix.target)} title={fix.label} className="flex-1 sm:flex-none">
             {fix.short}
           </Button>
         );
-        secondary = (
-          <Button id="ready" variant="ghost" busy={pending} onClick={onPrimary}>
-            Stand down
-          </Button>
-        );
+        secondary = standDown;
       } else {
-        primary = (
-          <Button id="ready" variant="outline" size="lg" busy={pending} onClick={onPrimary} className="flex-1 sm:flex-none">
-            Stand down
-          </Button>
-        );
+        primary = standDown;
       }
       break;
     case 'reconnecting':
@@ -176,6 +197,17 @@ export default function CommandBar({
       className="lobby-bar sticky bottom-0 z-30 focus:outline-none"
     >
       <div className="flex w-full flex-col gap-2 px-[var(--edge)] pb-[max(8px,env(safe-area-inset-bottom))] pt-2">
+        <div aria-live="polite" className="empty:hidden">
+          {news && (
+            <button type="button" onClick={news.onOpen} className="bf-fade flex min-h-[44px] w-full items-center gap-3 border-l-[5px] border-[var(--cta)] bg-[rgba(207,214,221,0.14)] px-3 py-1.5 text-left hover:bg-[rgba(207,214,221,0.24)]">
+              <span className="line-clamp-2 min-w-0 flex-1 text-[15px] leading-snug text-[var(--text)] [overflow-wrap:anywhere]">
+                <b className="text-[var(--text-strong)]">{news.latest.name}:</b> {news.latest.text}
+              </span>
+              <span className="menu-word-small shrink-0 text-[var(--cta)]">{news.count} new</span>
+              <span className="sr-only">. Open chat</span>
+            </button>
+          )}
+        </div>
         {/* Always mounted, so a screen reader hears the text arrive. */}
         <p role="status" className={notice && sub === 'not-ready' ? 'border-l-2 border-[var(--warn)] bg-[var(--warn-bg)] px-3 py-2 text-[14px] text-[var(--text-strong)]' : 'sr-only'}>
           {notice && sub === 'not-ready' ? (

@@ -476,7 +476,8 @@ for (const credited of [true, false]) {
   const name = pb.techTree.structures[target.typeId]?.name;
   const got = a8.alerts.filter((a) => a.kind === 'enemy_structure_destroyed');
   if (credited) check(got.length === 1 && got[0].text === `Enemy ${name} destroyed` && got[0].tone === 'info' && got[0].tileX !== null, `enemy building destroyed line (${JSON.stringify(got)})`);
-  else check(got.length === 0, `another nation's kill is not credited (${JSON.stringify(got)})`);
+  if (credited) check(a8.razedLately(performance.now()) === 1 && a8.razedLately(performance.now() + 60_000) === 0, 'a building destroyed is not counted for the line of the fight, or for ever');
+  if (!credited) check(got.length === 0, `another nation's kill is not credited (${JSON.stringify(got)})`);
 }
 
 // The 'Alliance confirmed' voice was keyed to our own allianceId (the lowest member index): nation 0
@@ -609,6 +610,50 @@ for (const credited of [true, false]) {
   check(others === 3, `the alarm sounds ${others} times in 140 s of blows on a base of another chair`);
   check(heavy === 1, `a much heavier blow sounds it ${heavy} times`);
   check(own >= 5 && own <= 8, `the alarm sounds ${own} times in 140 s of blows on a base of the own chair`);
+
+  // Every rifleman of a war is no news: a ship or a launcher is, and what the own chair commands. The voice says no more than the screen.
+  const mine = s.state.players.find((p) => p.id === nation)!;
+  const fall = (e: Entity) => {
+    ms += 100_000;
+    const before = Math.max(-1, ...a.alerts.map((q) => q.id));
+    const voice = turn(() => {
+      e.hp = 0;
+      mine[e.kind === 'unit' ? 'unitsLost' : 'structuresLost']++;
+    });
+    return { told: a.alerts.filter((q) => q.id > before).map((q) => q.text).join(), voice: voice.includes('unit_lost') };
+  };
+  const unitOf = (fits: (e: Entity) => boolean) => s.state.entities.find((e) => e.kind === 'unit' && e.ownerId === nation && e.hp > 0 && fits(e))!;
+  const soldier = unitOf((e) => s.getUnitDef(e)?.category === 'infantry');
+  // They come on ships: this one has landed.
+  soldier.transportId = null;
+  turn(() => undefined);
+  // Under fire the same units are news as when they are lost; what is not told keeps nothing else quiet, on the screen or in the ear.
+  const under = (e: Entity, restMs = 100_000) => {
+    ms += restMs;
+    const before = a.alerts.filter((q) => q.kind === 'units_attack').map((q) => q.atMs).join();
+    const sounds = turn(() => (e.hp -= 1));
+    return { told: a.alerts.filter((q) => q.kind === 'units_attack').map((q) => q.atMs).join() !== before, alarm: sounds.includes('alarm') };
+  };
+  const vessel = unitOf((e) => e.naval);
+  const shot = under(soldier);
+  check(!shot.told && !shot.alarm, `the Navy hears that a soldier is under fire: ${JSON.stringify(shot)}`);
+  const struck = under(vessel, 1000);
+  check(struck.told && struck.alarm, `a ship under fire a second after a soldier: ${JSON.stringify(struck)}`);
+  const foot = fall(soldier);
+  check(foot.told === '' && !foot.voice, `the Navy hears of a soldier: "${foot.told}"`);
+  const ship = fall(unitOf((e) => e.naval));
+  check(/lost$/.test(ship.told) && ship.voice, `a ship is lost: "${ship.told}"`);
+
+  // A base by its own name.
+  const site = getTheatre('gulf').sites.find((q) => q.owner === 'usa')!;
+  const known = s.state.entities.find((e) => e.kind === 'structure' && e.ownerId === nation && Math.floor(e.x / SUBTILES_PER_TILE) === site.x && Math.floor(e.y / SUBTILES_PER_TILE) === site.y)!;
+  known.hp = known.maxHp;
+  ms += 100_000;
+  turn(() => undefined);
+  turn(() => (known.hp -= 100));
+  check(a.alerts.some((q) => q.kind === 'base_attack' && q.text === `${site.name} under attack`), `a base is hit: ${a.alerts.filter((q) => q.kind === 'base_attack').map((q) => q.text).join(' | ')}`);
+  const gone = fall(known);
+  check(gone.told === `${site.name} lost`, `a base is lost: "${gone.told}"`);
   Object.assign(engine, { say, playUi, playSfx });
   performance.now = clock;
 }

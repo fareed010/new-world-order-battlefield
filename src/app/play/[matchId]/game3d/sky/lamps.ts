@@ -110,10 +110,10 @@ export class Lamps {
 
   private headlight(frame: Frame, e: Entity, dark: number, from: number, air: number, time: number): void {
     const { units } = this.ctx.modules;
-    const kind = units?.anchors(e.typeId)?.motion;
+    const kind = units?.anchors(e)?.motion;
     if (!kind || kind === 'foot' || kind === 'jet' || kind === 'ship' || e.transportId !== null) return;
     const p = this.pose;
-    const size = units!.sizeOf(e.typeId);
+    const size = units!.sizeOf(e);
     if (!size || !units!.pose(e.id, p)) return;
     const flies = kind === 'helicopter';
     const on = flies || e.id === frame.view.followId ? 1 : this.awake(e, time);

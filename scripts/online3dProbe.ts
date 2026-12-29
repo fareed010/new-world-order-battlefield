@@ -38,6 +38,8 @@ export interface Probe {
   /** How many alliances of two or more there are. */
   alliances(): number;
   won(): boolean;
+  /** The buttons were up, and then the view was taken back to orbit (loop 359). */
+  liftedOff(): boolean;
   fog(): { looks: number; seen: number; hidden: number; leaks: string[] };
 }
 
@@ -110,11 +112,14 @@ export function installProbe(): void {
 
   // Pace and smoothness ---------------------------------------------------------
   let m: { t: number; tick: number; frames: number; stalled: number; jump: number; walked: number; shots: number; fireTick: number; last: { id: number; x: number; z: number; t: number } | null } | null = null;
+  let [hadButtons, lifted] = [false, false];
   const watch = (t: number) => {
     requestAnimationFrame(watch);
     const g = game();
     if (!g || g.isDisposed) return;
     checkFog(g);
+    hadButtons ||= [...document.querySelectorAll('.hud-note')].some((e) => e.textContent?.includes('Your orders work already'));
+    lifted ||= hadButtons && g.views.opening;
     if (!m) return;
     m.frames++;
     if (g.loop.stalled) m.stalled++;
@@ -210,6 +215,7 @@ export function installProbe(): void {
       for (const p of need().sim.state.players) n.set(p.allianceId, (n.get(p.allianceId) ?? 0) + 1);
       return [...n.values()].filter((c) => c > 1).length;
     },
+    liftedOff: () => lifted,
     won: () => {
       const { sim, localNationId } = need();
       const i = sim.state.players.find((p) => p.id === localNationId)?.index ?? -1;

@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { LobbyPlayer, LobbyState } from '@/shared/types';
-import { copyInvite, shareInvite, takeInviteSheetRequest, type InviteMode } from '@/lib/invite';
+import { copyText, inviteUrl, shareInvite, takeInviteSheetRequest, type InviteMode } from '@/lib/invite';
 import { relayStore } from '@/lib/relayClient';
 import Insignia from '@/app/identity/Insignia';
 import { useContacts } from '@/app/identity/useProfile';
@@ -54,6 +54,34 @@ export default function InviteSheet({ lobby, self }: { lobby: LobbyState; self: 
   );
 }
 
+/** How long a pressed button says that the link was copied. */
+const COPIED_MS = 2000;
+
+/** The browser did not let the page copy: the link itself, selected, to take by hand. */
+function LinkByHand({ url }: { url: string }) {
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, [url]);
+  return (
+    <div className="flex flex-col gap-1.5 border-l-2 border-[var(--warn)] bg-[var(--warn-bg)] px-3 py-2">
+      <label htmlFor="invite-link" className="text-[14px] text-[var(--text-strong)]">
+        Copy this link
+      </label>
+      <input
+        id="invite-link"
+        ref={field}
+        readOnly
+        value={url}
+        onFocus={(e) => e.currentTarget.select()}
+        className="min-h-[44px] w-full min-w-0 bg-[rgba(2,4,6,0.72)] px-3 text-[16px] text-[var(--text-strong)] sm:text-sm"
+      />
+      <p className="text-[13px] text-[var(--text)]">Your browser does not let the game copy it for you.</p>
+    </div>
+  );
+}
+
 function InviteBody({ lobby, self, initial }: { lobby: LobbyState; self: LobbyPlayer | null; initial: InviteMode }) {
   const contacts = useContacts();
   const code = lobby.matchId;
@@ -69,10 +97,19 @@ function InviteBody({ lobby, self, initial }: { lobby: LobbyState; self: LobbyPl
   const sent = () => {
     if (team && isHost) lobbyActions.teamInvited(lobby);
   };
-  const copy = (friend?: string) => {
-    void copyInvite(code, friend, { team });
+  const url = inviteUrl(code, team);
+  /** Whose button was pressed last ('' is Copy link), and whether the link was copied. */
+  const [answer, setAnswer] = useState<{ friend: string; ok: boolean } | null>(null);
+  useEffect(() => {
+    if (!answer?.ok) return;
+    const t = setTimeout(() => setAnswer(null), COPIED_MS);
+    return () => clearTimeout(t);
+  }, [answer]);
+  const copy = (friend = '') => {
+    void copyText(url).then((ok) => setAnswer({ friend, ok }));
     sent();
   };
+  const copied = (friend = '') => answer?.ok === true && answer.friend === friend;
   const inRoom = new Set(lobby.players.map((p) => p.name.toLowerCase()));
   const people = [...contacts.pinned.map((p) => p.name), ...contacts.recent.map((r) => r.name)]
     .filter((n, i, all) => all.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i && !inRoom.has(n.toLowerCase()))
@@ -104,7 +141,7 @@ function InviteBody({ lobby, self, initial }: { lobby: LobbyState; self: LobbyPl
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" size="lg" className="flex-1" onClick={() => copy()}>
-              Copy link
+              {copied() ? '✓ Copied' : 'Copy link'}
             </Button>
             {canShare && (
               <Button
@@ -118,11 +155,15 @@ function InviteBody({ lobby, self, initial }: { lobby: LobbyState; self: LobbyPl
               </Button>
             )}
           </div>
+          <p role="status" className="sr-only">
+            {answer?.ok ? `Invite link${answer.friend ? ` for ${answer.friend}` : ''} copied` : ''}
+          </p>
+          {answer?.ok === false && <LinkByHand url={url} />}
           {needsAi && (
             <p className="text-[13px] text-[var(--text-muted)]">
               {isHost
-                ? `A match needs two nations, so a ${aiDifficultyLabel(defaultVsAiDifficulty(loadHistory()))} AI opponent joins when your friend does.`
-                : 'A match needs two nations: ask the host to add an AI opponent.'}
+                ? `A battle needs two nations, so a ${aiDifficultyLabel(defaultVsAiDifficulty(loadHistory()))} AI opponent joins when your friend does.`
+                : 'A battle needs two nations: ask the host to add an AI opponent.'}
             </p>
           )}
           <p className="flex items-baseline gap-3 text-[14px] text-[var(--text)]">
@@ -147,7 +188,8 @@ function InviteBody({ lobby, self, initial }: { lobby: LobbyState; self: LobbyPl
                     onClick={() => copy(name)}
                     className="menu-act menu-act-small"
                   >
-                    Copy invite<span className="sr-only"> for {name}</span>
+                    {copied(name) ? '✓ Copied' : 'Copy invite'}
+                    <span className="sr-only"> for {name}</span>
                   </button>
                 </li>
               ))}

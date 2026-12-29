@@ -13,7 +13,8 @@ export type FlightKind = (typeof FLIGHT_KINDS)[number];
 export const STOCK_IDS = ['drone', 'cruise', 'ballistic', 'strike_jet', 'fighter', 'recon_drone'] as const satisfies readonly FlightKind[];
 export type StockId = (typeof STOCK_IDS)[number];
 
-export const BATTERY_IDS = ['point', 'medium', 'long'] as const;
+/** `point_far`: a point defence of its own (SIDE_NUMBERS). */
+export const BATTERY_IDS = ['point', 'point_far', 'medium', 'long'] as const;
 export type BatteryId = (typeof BATTERY_IDS)[number];
 
 export const FIRE_POLICIES = ['all', 'save', 'hold'] as const;

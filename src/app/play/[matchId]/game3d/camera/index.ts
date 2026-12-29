@@ -1,7 +1,7 @@
 /**
  * Camera module: one camera for every view. The command view hangs over the logical 2D camera and climbs
  * with its zoom until the Earth curves away; 'third' rides a boom behind a unit and 'first' looks out of
- * it. Changing view flies there from wherever the camera is; nothing ever cuts unless motion is reduced.
+ * it, and out of a drone that is flown by hand (fpv.ts). Changing view flies there from wherever the camera is; nothing ever cuts unless motion is reduced.
  */
 
 import { Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
@@ -14,6 +14,7 @@ import { closeness, flightS, passing, type Pass } from '../shotPath';
 import { lookTurn, pointOnUnit, standUp } from '../unitPoint';
 import { boomReach, clearOfHulls, insideBlock, reachPastHulls, type Block, type Hull } from './boom';
 import { Feel } from './feel';
+import { LENS, Skim, bankFor, lensFor, tiltFor } from './fpv';
 
 const COMMAND_FOV = 45;
 const THIRD_FOV = 50;
@@ -26,7 +27,7 @@ const FIRST_SIGHT_FOV = 15;
 const CIRCLE_CLEAR = 0.8;
 const CIRCLE_CLIMB = 1.6;
 /** Seconds a flight between two views takes, on the picture's own clock: slow when the match ends (toOrbit), then fast. */
-const FLIGHT_S = { toUnit: 0.95, betweenUnits: 0.6, toCommand: 0.9, eye: 0.42, toOrbit: 0.6, fromOrbit: 1.6 } as const;
+const FLIGHT_S = { toUnit: 0.95, betweenUnits: 0.6, toCommand: 0.9, eye: 0.42, toDrone: 0.45, toOrbit: 0.6, fromOrbit: 1.6 } as const;
 /** How fast the command camera catches up with panning and zooming (per second). */
 const COMMAND_EASE = 13;
 const NEAR_PLANE = { command: 0.1, unit: 0.03 } as const;
@@ -130,7 +131,8 @@ class Rig implements CameraRig {
   update(frame: Frame): void {
     const { view, camera, dt } = frame;
     const units = this.ctx.modules.units;
-    const rides = (view.mode === 'third' || view.mode === 'first') && view.followId !== null && !!units?.pose(view.followId, this.pose);
+    const fpv = view.fpv ?? null;
+    const rides = !!fpv || ((view.mode === 'third' || view.mode === 'first') && view.followId !== null && !!units?.pose(view.followId, this.pose));
     if (!rides && view.mode !== 'command' && view.followId === this.followId && (this.mode === 'third' || this.mode === 'first')) {
       // The unit has just been lost: stay and watch until the view moves on.
       this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z) + 0.25);
@@ -154,8 +156,15 @@ class Rig implements CameraRig {
     this.mode = mode;
     this.followId = view.followId;
 
+    if (fpv && !this.goggles) {
+      this.flightS = FLIGHT_S.toDrone;
+      this.skim.forget();
+      this.wide = this.lean = 0;
+    }
+    this.goggles = !!fpv;
     this.hover(frame, snap);
-    if (rides) this.ride(frame, mode === 'first', snap);
+    if (fpv) this.soar(frame, fpv);
+    else if (rides) this.ride(frame, mode === 'first', snap);
     else if (orbit) this.circle(frame, orbit);
 
     this.flight = Math.min(1, this.flight + dt / this.flightS);
@@ -286,7 +295,7 @@ class Rig implements CameraRig {
     const { view, sim, dt } = frame;
     const p = this.pose;
     const unit = sim.getEntity(view.followId!);
-    const anchors = this.ctx.modules.units!.anchors(unit?.typeId ?? '');
+    const anchors = unit && this.ctx.modules.units!.anchors(unit);
     const handling = HANDLING[anchors?.motion ?? 'tracked'];
     const cosP = Math.cos(view.lookPitch);
     this.dir.set(Math.cos(view.lookYaw) * cosP, Math.sin(view.lookPitch), Math.sin(view.lookYaw) * cosP);
@@ -330,7 +339,7 @@ class Rig implements CameraRig {
     const level = Math.min(view.lookPitch, 0);
     this.back.set(Math.cos(view.lookYaw) * Math.cos(level), Math.sin(level), Math.sin(view.lookYaw) * Math.cos(level));
     const free = boomReach(this.pivot, this.back, boom, this.blocks, this.blockCount, this.floorAt, undefined, this.solidAt);
-    const roof = p.y + (unit ? (this.ctx.modules.units!.sizeOf(unit.typeId)?.height ?? ROOF) : ROOF);
+    const roof = p.y + (unit ? (this.ctx.modules.units!.sizeOf(unit)?.height ?? ROOF) : ROOF);
     const open = this.downhill(Math.min(free, reachPastHulls(this.pivot, this.back, boom, this.hulls, this.hullCount)), view.lookPitch, roof);
     // In at once when a wall is in the way, quickly for a passing unit, and out again gently.
     if (snap || this.reach === 0) this.reach = open;
@@ -344,6 +353,62 @@ class Rig implements CameraRig {
     this.fov = MathUtils.lerp(THIRD_FOV + this.widened, THIRD_SIGHT_FOV, this.sight) + feel.fov;
     this.lookOut(p.roll * Math.cos(view.lookYaw - p.yaw) * handling.leanThird);
   }
+
+  /** Out of a drone: low over the ground and over every roof, leaning into its turns, and down into its target once it is committed. */
+  private soar(frame: Frame, fpv: NonNullable<Frame['view']['fpv']>): void {
+    const { dt, nowMs, camera, view, reducedMotion: still } = frame;
+    const ease = (rate: number) => 1 - Math.exp(-rate * dt);
+    const { x, z, dive } = fpv;
+    view.focusX = x;
+    view.focusZ = z;
+    this.roofs(frame, x, z, fpv.over);
+    let y = this.skim.update(dt, x, z, fpv.yaw, fpv.lookYaw, fpv.speed, this.floorAt, this.topAt);
+    this.wide += ((fpv.boost && !still ? LENS.boost : 0) - this.wide) * ease(6);
+    this.lean += ((still ? 0 : bankFor(fpv.turn)) - this.lean) * ease(8);
+    this.fov = lensFor(camera.aspect, this.wide);
+    let pitch = tiltFor(this.fov) + fpv.lookPitch;
+    if (dive) {
+      const k = 1 - MathUtils.smoothstep(dive.s, 0.1, 0.9);
+      y = MathUtils.lerp(y, Math.max(dive.y, this.floor(x, z)), k);
+      this.fall += (1 - this.fall) * ease(4);
+      const down = Math.atan2(dive.y - y, Math.max(0.3, Math.hypot(dive.x - x, dive.z - z)));
+      pitch = MathUtils.lerp(pitch, down, this.fall * 0.75);
+    } else this.fall = 0;
+    this.at.set(x, y, z);
+    const shake = still ? 0 : 0.0016 * (fpv.boost ? 2 : 1);
+    const t = nowMs / 1000;
+    const yaw = fpv.lookYaw + Math.sin(t * 71) * shake;
+    pitch += Math.sin(t * 93) * shake;
+    this.dir.set(Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch));
+    this.aimAt(this.ahead.copy(this.at).add(this.dir));
+    this.turn.premultiply(this.shaken.setFromAxisAngle(this.dir, this.lean));
+  }
+  private readonly skim = new Skim();
+  private goggles = false;
+  private wide = 0;
+  private lean = 0;
+  private fall = 0;
+
+  /** Buildings that the drone may come over in the next second and a half, but for the one it is meant to hit. */
+  private roofs(frame: Frame, x: number, z: number, but: number | null): void {
+    this.blockCount = 0;
+    const room = 7;
+    for (const list of [frame.structures, frame.remembered])
+      for (const e of list) {
+        const [x0, z0] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
+        if (e.id === but || x < x0 - room || x > x0 + e.tileW + room || z < z0 - room || z > z0 + e.tileH + room) continue;
+        this.block(e, x0, z0, (this.blocks[this.blockCount++] ??= { x0: 0, z0: 0, x1: 0, z1: 0, top: 0 }));
+      }
+  }
+
+  private readonly topAt = (x: number, z: number): number => {
+    let top = this.ctx.terrain.solidAt?.(x, z) ?? -Infinity;
+    for (let i = 0; i < this.blockCount; i++) {
+      const b = this.blocks[i];
+      if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1) top = Math.max(top, b.top);
+    }
+    return top;
+  };
 
   /** How far before the camera the unit is, along the look on the ground. */
   private ahead2d(): number {
@@ -485,7 +550,10 @@ class Rig implements CameraRig {
     if (near > 0.03) this.feel.struck(near, Math.atan2(dz, dx) - frame.view.lookYaw, handling);
   }
 
-  /** Buildings and other units within `room` of a point. */
+  /**
+   * Buildings and other units within `room` of a point. Over a shoulder only an enemy is in the camera's way: a friend there fades out of the
+   * picture (units/wayClear.ts), and backing off from him would end so near and high that the driven unit is half below the picture.
+   */
   private gather(frame: Frame, at: Readonly<Vector3>, room: number): void {
     this.blockCount = this.hullCount = 0;
     for (const list of [frame.structures, frame.remembered]) {
@@ -498,10 +566,11 @@ class Rig implements CameraRig {
     }
     const units = this.ctx.modules.units!;
     const p = this.other;
+    const over = frame.view.mode === 'third';
     for (const e of frame.units) {
-      if (e.id === frame.view.followId) continue;
+      if (e.id === frame.view.followId || (over && frame.relationOf(e.ownerId) !== 'enemy')) continue;
       if (Math.abs(e.x / SUBTILES_PER_TILE - at.x) > room + 1.5 || Math.abs(e.y / SUBTILES_PER_TILE - at.z) > room + 1.5) continue;
-      const size = units.sizeOf(e.typeId);
+      const size = units.sizeOf(e);
       if (!size || !units.pose(e.id, p)) continue;
       const h = (this.hulls[this.hullCount++] ??= { x: 0, z: 0, c: 1, s: 0, long: 0, wide: 0, base: 0, top: 0 });
       [h.x, h.z, h.c, h.s] = [p.x, p.z, Math.cos(p.yaw), Math.sin(p.yaw)];

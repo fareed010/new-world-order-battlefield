@@ -5,7 +5,7 @@
  * - A building the line names has its button there as soon as the money for it is banked.
  * - With money that nothing waits for and a building that trains, there is always something bright to press.
  */
-import FieldOrders, { IDLE_CREDITS, savingRoom, savingText, waitText } from '../../FieldOrders';
+import FieldOrders, { IDLE_CREDITS, lineRoom, savingText, waitText } from '../../FieldOrders';
 import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import { leadUnitOf } from '@/config/leadUnits';
@@ -25,7 +25,7 @@ function check(ok: boolean, what: string): void {
 
 const OPENING: Record<string, number> = { construction_yard: 1, power_plant: 2, refinery: 2, barracks: 1, gun_turret: 1, war_factory: 1, radar: 1 };
 const FOR_SALE = ['power_plant', 'refinery', 'barracks', 'gun_turret', 'war_factory', 'radar', 'airfield', 'tech_center', 'superweapon_site', 'naval_yard'];
-const TRAINED = ['rifleman', 'rocket_trooper', 'light_tank', 'heavy_tank', 'artillery', 'attack_helicopter', 'harvester', 'mcv', 'destroyer'];
+const TRAINED = ['rifleman', 'rocket_trooper', 'recon_buggy', 'light_tank', 'heavy_tank', 'artillery', 'attack_helicopter', 'harvester', 'mcv', 'destroyer'];
 
 interface State {
   owned: Record<string, number>;
@@ -79,10 +79,23 @@ const offers = (r: { buttons: Pressable[] }, what: RegExp) => r.buttons.some((b)
 
 // Review 3: beside 'Train 5 Rocket Troopers' a phone 390 px wide leaves 108 px, where long names lost their price.
 {
-  const room = (name: string) => savingRoom(savingText(name, 3000, 900, undefined, true))?.minWidth ?? 0;
+  const room = (name: string) => lineRoom(savingText(name, 3000, 900, undefined, true));
   check(room('Barracks') <= 108 && room('Power Plant') <= 108, 'a short name pushes the button to a line of its own');
   check(['Border Checkpoint', 'Attack Helicopter', 'Mobile Construction Vehicle'].every((n) => room(n) > 108), 'a long name stays beside the button and is cut');
-  check(savingRoom('An even fight: attack') === null, 'a line without a price is laid out as one');
+  // Loop 276: 'Army 20% ready to…' stood beside 'Train 5 missile troops', as only a price had its room. All lines of all nations: `npm run test:corners -- --only=words`.
+  check(lineRoom('Army 20% ready to attack: train more') === 'Army 20% ready'.length * 7, 'an order without a price has no room of its own');
+}
+
+// The first enemy drone: one order, one button for what stops it, after a fight and whatever stops the economy.
+{
+  const droneOrder = { text: 'Drones: keep a Sgt Stout and riflemen beside your tanks', why: 'Why.', unitId: 'light_tank' };
+  const met = look({ owned: OPENING, credits: 4000, more: { droneOrder } });
+  check(met.line.includes(droneOrder.text) && met.bright.length === 1 && /^Train 1/.test(met.bright[0].label), `the first drone: ${met.line}, ${met.shown.join(' / ')}`);
+  check(met.told?.text === undefined || (met.told.text === droneOrder.text && !!met.told.train), 'a rider is told something else');
+  const poor = look({ owned: OPENING, credits: 10, more: { droneOrder } });
+  check(poor.line.includes(droneOrder.text) && !offers(poor, /^Train/), 'without the money it is told all the same');
+  for (const [what, more] of [['a fight at the base', { fight: 'base' }], ['no harvester', { harvesters: 0 }]] as const) check(!look({ owned: OPENING, credits: 4000, more: { droneOrder, ...more } }).line.includes('Drones:'), `${what} is covered by the drones`);
+  check(!look({ owned: OPENING, credits: 4000 }).line.includes('Drones:'), 'told of drones that nobody met');
 }
 
 // The faults of review round 2, each as it stood on the screen.
@@ -94,6 +107,11 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
   check(/Build an Airfield/.test(ready.line) && ready.bright[0]?.label === 'Build Airfield' && !offers(ready, /^Train/), `an Airfield that can be paid for: ${ready.line}`);
   const saving = look({ owned: OPENING, credits: 700, more: usa });
   check(/Save for an Airfield: \$700 of/.test(saving.line) && !offers(saving, /^Train/), `an Airfield being saved for: ${saving.line}`);
+  // A newcomer watched '$939 of $1,320, about 45 s' fall to $4 and 65 s: the tanks he had just queued were paid first.
+  const queue = [939, 339, 4].map((credits) => look({ owned: OPENING, credits, queued: 5, more: { ...usa, incomePerMin: 900 } }).line);
+  check(queue.every((line) => line === queue[0]) && /Save for an Airfield \(\$[\d,]+\) after the 5 units in training/.test(queue[0]), `an Airfield saved for while five tanks take the money: ${queue.join(' / ')}`);
+  const phone = savingText('Airfield', 1320, 300, undefined, true, 40, 5);
+  check(phone === 'Airfield, after 5 units: $1,320', `a phone, five units first: ${phone}`);
   const rich = look({ owned: OPENING, credits: 13000, more: usa });
   check(rich.bright[0]?.label === 'Build Airfield' && offers(rich, /^Train/), `$13,000 and an Airfield to build: ${rich.line}`);
 }
@@ -177,6 +195,36 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
   // B in a seat: its plate says what it does, and what the army is doing stands beside it.
   const seat = look({ owned: OPENING, credits: 9000, more: { attackArmyCount: 30, attackArmyStrength: 30, attackUnderway: { live: 30, sent: 30, losing: false, gathering: true, inLine: 3 }, onOrder: () => undefined } });
   check(/(Train \d+|[Bb]uild an? )/.test(String(seat.told?.text)) && /3 of 30 units there/.test(String(seat.told?.status)) && !/forming/.test(String(seat.told?.text)), `the seat is told "${seat.told?.text}" with "${seat.told?.status}"`);
+}
+
+{
+  // 'Train about 35 more units' read 30, 28, 23, 21 as the bright button was pressed, with not one of them in the field yet.
+  const army = (credits: number, queued: number, strength = 9) => look({ owned: OPENING, credits, queued, more: { attackArmyCount: 12, attackArmyStrength: strength, enemyLevel: 'easy', enemyDefences: 2 } });
+  const pressed = [0, 2, 4].map((queued) => army(4000, queued));
+  check(pressed.every((r) => r.line.includes('Army 45% ready to attack: train more') && offers(r, /^Train \d/)), `each press of Train changes how far the army is: ${pressed.map((r) => r.line).join(' / ')}`);
+  check(/Army 45% ready to attack. Next: \d Light Tanks?/.test(army(100, 0).line), `without money nothing says what comes next: ${army(100, 0).line}`);
+  check(/Army 45% ready to attack: the rest is in training/.test(army(300, 10).line), `a queue that is enough: ${army(300, 10).line}`);
+  check(/Army 95% ready/.test(army(4000, 0, 19.9).line) && !/ready to attack/.test(army(4000, 0, 20).line), 'the count does not end where the attack begins');
+}
+
+{
+  // With $400 in the bank and the army on its way, a bright 'Train Recon Buggies' took the money for the next tank.
+  const [buggy, tank] = [UNITS.recon_buggy.cost, UNITS.light_tank.cost];
+  const between = Math.floor((buggy + tank) / 2);
+  const attack = { attackArmyCount: 40, attackArmyStrength: 40, attackUnderway: { live: 40, sent: 40, losing: false } };
+  const first = { armyCount: 1, attackArmyCount: 1, attackArmyStrength: 1 };
+  for (const [what, r] of [['an attack', look({ owned: OPENING, credits: between, more: attack })], ['the first five tanks', (() => {
+    const panel = new Panel(FieldOrders as (p: never) => unknown, false);
+    const buttons = panel.look(props({ owned: { ...OPENING, refinery: 1, radar: 0 }, credits: between, more: first }));
+    return { line: panel.line, shown: panel.shown, buttons, bright: buttons.filter((b) => b.tone === 'go') };
+  })()]] as const) check(buggy < tank && !offers(r, /Bugg|Rifle/) && r.shown.some((b) => b.startsWith(`${UNITS.light_tank.name} at $`)), `${what} with $${between}: "${r.line}" [${r.shown.join(', ')}]`);
+}
+
+{
+  // The way to the enemy has several lines: '35 of 47 units there' fell back to '0 of 48' at each of them.
+  const march = (inLine: number, onTheWay: boolean) => look({ owned: OPENING, credits: 300, more: { attackArmyCount: 47, attackArmyStrength: 40, attackUnderway: { live: 47, sent: 47, losing: false, gathering: true, onTheWay, inLine } } }).line;
+  check(march(35, true) === march(0, true) && /Army on the way: 47 units/.test(march(0, true)), `the count starts again at each leg of the march: ${march(35, true)} / ${march(0, true)}`);
+  check(/12 of 47 units there/.test(march(12, false)), `the last line does not say how many stand in it: ${march(12, false)}`);
 }
 
 {

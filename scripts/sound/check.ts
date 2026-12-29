@@ -6,6 +6,8 @@
  *   npm run test:sound -- --loud           every volume at 100 %
  *   npm run test:sound -- --battle='map=irn&t=420&seed=7'   another battle (parameters of /dev3d)
  *
+ *   npm run test:sound -- --arms            every nation's own weapons one by one: how loud, how bright, and how far apart two nations are
+ *
  * It needs Chrome and no server. Numbers find a mix that clips or buries its alerts; whether it sounds good only
  * a person can tell.
  */
@@ -13,6 +15,7 @@ import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { inSoundPage } from './browser';
 import { integrated, levelsOf } from './loudness';
+import type { ArmsSound } from './armsPage';
 import type { CueReport, Report } from './page';
 
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -99,4 +102,33 @@ function broken(r: Report): string[] {
   for (const s of r.scenes) if (s.stems.sfx! - s.stems.music! > LIMITS.musicUnderWorld) out.push(`music in "${s.name}" is ${(s.stems.sfx! - s.stems.music!).toFixed(1)} LU under the battle (at most ${LIMITS.musicUnderWorld})`);
   return out;
 }
-void main();
+
+/** Two reports of one slot nearer than this (dB, over bands and time) are the same gun to the ear: takes of one bank lie as far apart. `loud`: LU over or under the report all nations share. */
+const ARMS_LIMITS = { apart: 4, louder: 5, quieter: 11 } as const;
+async function arms(): Promise<void> {
+  calibrate();
+  const [{ rows, pcm }] = await inSoundPage('armsPage.ts', [(page) => page.evaluate(() => (window as unknown as { renderArms(): Promise<{ rows: ArmsSound[]; pcm: string }> }).renderArms())]);
+  const out = flag('out');
+  if (out) await writeFile(path.resolve(out), wavFile(Buffer.from(pcm, 'base64')));
+  const faults: string[] = [];
+  for (const role of new Set(rows.map((r) => r.role))) {
+    const [shared, ...own] = rows.filter((r) => r.role === role);
+    console.log(`\n${role.padEnd(18)}    LUFS  centre Hz   nearest to it   (shared: ${shared.loudness.toFixed(1)} LUFS, ${shared.centre.toFixed(0)} Hz)`);
+    for (const a of own) {
+      const near = own.filter((b) => b !== a).map((b) => ({ who: b.nation, by: apart(a, b) })).sort((x, y) => x.by - y.by)[0];
+      console.log(`  ${a.nation.padEnd(16)} ${n1(a.loudness)}  ${a.centre.toFixed(0).padStart(6)}      ${near ? `${near.who} ${near.by.toFixed(1)} dB` : '-'}`);
+      if (near && near.by < ARMS_LIMITS.apart) faults.push(`${role}: ${a.nation} and ${near.who} are ${near.by.toFixed(1)} dB apart (at least ${ARMS_LIMITS.apart})`);
+      const over = a.loudness - shared.loudness;
+      if (over > ARMS_LIMITS.louder || over < -ARMS_LIMITS.quieter) faults.push(`${role}: ${a.nation} is ${over.toFixed(1)} LU over the shared report (${-ARMS_LIMITS.quieter} to ${ARMS_LIMITS.louder})`);
+    }
+  }
+  console.log(faults.length ? `\nFAIL\n${faults.map((f) => `  ${f}`).join('\n')}` : '\nPASS');
+  process.exitCode = faults.length ? 1 : 0;
+}
+/** How far two sounds lie apart (dB), over octaves and time. */
+function apart(a: ArmsSound, b: ArmsSound): number {
+  let [sum, n] = [0, 0];
+  a.bands.forEach((band, i) => band.forEach((v, h) => ((sum += (Math.max(-60, v) - Math.max(-60, b.bands[i][h])) ** 2), n++)));
+  return Math.sqrt(sum / n);
+}
+void (process.argv.includes('--arms') ? arms() : main());

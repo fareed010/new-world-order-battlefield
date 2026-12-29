@@ -2,7 +2,7 @@
 
 The battlefield in `public/audio/field/` is made of **real recordings** in the public domain or under CC0 (next section; credits in `docs/loops/credits.md`). The announcer, the music and the few effects left in `public/audio/sfx/` were **generated with ElevenLabs for this project** (December 2026) on a single ElevenLabs flow (`x0RIEpgGRF72yvvt5xkH`). The interface sounds are made by a script. Nothing is sourced from other games. The runtime index is `public/audio/manifest.json`, and `src/app/audio/recorded.json` for the recordings; the planning spec (triggers, priorities, integration notes) is `docs/audio-manifest.json`.
 
-**The generated files are not in the public repository**, as ElevenLabs' terms do not allow passing them on as separate files: `.gitignore` leaves them out, and the catalog check fails for one that it does not. `next.config.ts` looks for them; without them nothing asks for them, and a few cues use the synthesised sounds of `src/app/audio/synth.ts`. `npm run test:sound` and `npm run test:war-sound` measure the whole mix, so they need the files. A free replacement goes to the same path: take its line out of `.gitignore`, and credit it in [loops/credits.md](loops/credits.md).
+**The generated files are not in the public repository**, as ElevenLabs' terms do not allow passing them on as separate files: `.gitignore` leaves them out, and the catalog check fails for one that it does not. `next.config.ts` looks for them; without them nothing asks for them, and a few cues use the synthesised sounds of `src/app/audio/synth.ts` (never the announcer: the cue beside his line has it already). `npm run test:sound` and `npm run test:war-sound` measure the whole mix, so they need the files. A free replacement goes to the same path: take its line out of `.gitignore`, and credit it in [loops/credits.md](loops/credits.md).
 
 ## The battlefield: real recordings
 
@@ -139,6 +139,8 @@ The script decodes each file again and fails on a peak at or above -1 dBFS, a DC
 | `ui_request` | 530 | Two knocks on a table and a small bell plate: somebody wants an answer. |
 | `ui_alliance_broken` | 730 | A cable parts: a hard crack, then loose fittings fall at uneven intervals. |
 
+Every alert of a battle has its sound in one table, `ALERT_TEXT` in `game/matchAudio.ts`: `cue` is required, and `null` says that it is only read (an idle harvester, ore running low, news of the map). `alert()` plays it once. News that must reach a copy without the generated files gets an interface sound: a building captured from you and the fall of an ally are `ui_alliance_broken`, the fall of an enemy `ui_notify`.
+
 `playUi` skips `ui_notify` for 300 ms after `ui_deploy`, `ui_power_ready`, `ui_unready` or `ui_alliance_broken`: the toast about the same event would play it on top.
 
 ## Sound in the 3D world
@@ -147,16 +149,20 @@ The script decodes each file again and fails on a peak at or above -1 dBFS, a DC
 
 - **Placement** (`src/app/audio/space.ts`): level by distance (each sound's `REACH` in `engine.ts` is where it is half as loud), a low-pass that closes with distance and, for a rider, behind the head, stereo side, and the delay of sound at 42 tiles a second, at most 2.4 s. From above, the near field reaches as far as the ground in mid-screen, so a general hears the fight he looks at.
 - **Crack before thump**: a bullet that passes the listener cracks at 2.3 times the speed of sound, so it is there before the report of its gun.
+- **Which gun** (`game/gunSounds.ts`): the warhead decides, as in the picture, then who carries it. Light guns of vehicles and ships are machine guns, every rocket is a rocket, and only shells sound like tank, naval or field guns. No unit has the `weapon_heli_gun` at present: helicopters fire missiles. Units with weapons of their own nation (`nativeArms`) take their report from `src/app/arsenal` instead: a recorded take at another pitch, cut dry, round by round in the rhythm of the shot, or a sound made in code.
+- **Special weapons and calls for support of a nation with weapons of its own** (`src/app/arsenal/calls.ts`): what brings them, then each blow when it is seen. Iran's wave of drones holds `drone_engine` over the place until the damage ends. Four banks of World Crisis are fetched for such a match as well.
+- **A dust storm** (Iran's superweapon): the recorded wind at 0.8 of its speed, held at the place of the storm for its 12 s, about -19 LUFS from above. It uses `wind_open`, which every copy of the repository has; `dust_storm.mp3` is not played. The 2D view, which has no listener, keeps a single blast.
 - **Echo** (`echoField.ts`): every 0.6 s the soundstage looks for slopes in twelve directions; the three strongest answer each loud report after the way there and back, from their side. Buildings close by add the clatter of a street.
 - **A near hit** (`blastInWorld`): rubble comes down, and for a rider the world goes dull and faint for about a second, with a faint ringing.
 - **Before and after**: battles out of earshot roll as `barrage_far`; after a fierce fight the music stays low for 14 s. In first person the own radio calls every 22 to 48 s, every 7 to 18 s in a fight.
-- **Made in code** (`recipes.ts`): tyres, petrol engine, servos, lift fans, hydraulics, steps, ricochet, bullet crack, shell whistle, hull hits, reloads, cases, and the marks a driver hears for a hit, a kill and a failing hull. The loops that recordings replaced are kept as stand-ins. Buffers are made when first heard, so a muted game makes none. `running.ts` says which unit uses which, how pitch and level follow speed, and how enclosed its seat is.
+- **Made in code** (`recipes.ts`): tyres, petrol engine, servos, lift fans, hydraulics, steps, ricochet, bullet crack, shell whistle, hull hits, reloads, cases, a gas turbine, a two-bladed rotor, a racing boat, a silenced rifle, a missile's soft launch, its motor and its wire, a grenade launcher, Starstreak's darts, a tank's loader, and the marks a driver hears for a hit, a kill and a failing hull. The loops that recordings replaced are kept as stand-ins. Buffers are made when first heard, so a muted game makes none. `running.ts` says which unit uses which, how pitch and level follow speed, and how enclosed its seat is.
 - **First person**: `setSurroundings` shuts the world out by the seat's `enclosed`; the own engine is heard past that filter, through the hull.
-- **Music** (`setBattleHeat`): fighting in sight opens a low-pass and raises the level; when it is fierce the tense track fades in at once.
+- **Music** (`setBattleHeat`): fighting in sight opens a low-pass and raises the level; when it is fierce the tense track fades in at once. The music of the end fades within a second when the player leaves or another scene begins.
+- **Pause**: 0.4 s after the last tick everything that lasts falls silent: engines and wind in `soundstage.ts`, the repair workshop in `MatchAudio`.
 
 ## The mix, measured
 
-`npm run test:sound` renders 112 s of a real AI battle (from above, first person, third person, a barrage of 22 reports a second, a missile strike between two ridges with a siren and a drone, two near hits beside a rider) through `AudioEngine`, `MatchAudio` and `Soundstage` on an `OfflineAudioContext`, with announcer lines and alerts on a script. It takes about 30 s, needs Chrome and no server, and fails when a limit in `scripts/sound/check.ts` is broken. `--out=<file.wav>` keeps the mix, `--loud` sets every volume to 100 %, `--battle=` picks another battle: `map=deu&seed=3&t=500&nations=4` and `map=jpn&seed=11&t=420&nations=4` have twice as many guns.
+`npm run test:sound` renders 112 s of a real AI battle (from above, first person, third person, a barrage of 22 reports a second, a missile strike between two ridges with a siren and a drone, two near hits beside a rider) through `AudioEngine`, `MatchAudio` and `Soundstage` on an `OfflineAudioContext`, with announcer lines and alerts on a script. It takes about 30 s, needs Chrome and no server, and fails when a limit in `scripts/sound/check.ts` is broken. `--out=<file.wav>` keeps the mix, `--loud` sets every volume to 100 %, `--arms` measures every nation's own weapons one by one instead: two nations of a slot must lie 4 dB apart over octaves and time. `--battle=` picks another battle: `map=deu&seed=3&t=500&nations=4` and `map=jpn&seed=11&t=420&nations=4` have twice as many guns.
 
 It also compares the recorded sounds after decoding: the far takes must have their middle frequency at 0.6 of the near ones or lower, and no two near takes of a bank may lie closer together than 1.5 dB over octaves and time.
 
@@ -177,7 +183,7 @@ What a match fetches with sound on went from 2.1 to 4.7 MB (guns and blasts firs
 
 The loudness of the world and the music includes the ducking under a script that talks far more than a match does. What keeps the balance, all in `engine.ts`:
 
-- While a line plays, alerts drop by 6 dB, the battlefield by 15 dB (and by another 10 dB around 2.4 kHz, where consonants are) and the music by 11 dB, starting 90 ms before the first word. Sounds of the battlefield go through the `world` output, alerts through `sfx`: a new sound belongs on the one that fits.
+- While a line plays, alerts drop by 6 dB, the battlefield by 15 dB (and by another 10 dB around 2.4 kHz, where consonants are) and the music by 11 dB, starting 90 ms before the first word. A line nobody can hear (Voice muted or at 0) is not spoken at all and moves nothing. Sounds of the battlefield go through the `world` output, alerts through `sfx`: a new sound belongs on the one that fits.
 - While an alert or a cue that tells something is heard, the battlefield steps back by 9 dB for as long as it lasts.
 - **Ears** (`guard.ts`): when the whole game stays louder than -15.5 LUFS for a second or so, everything is turned down slowly, by 10 dB at most, whatever the volume settings are. Single blasts pass.
 - A major attack in sight of the base has no line of its own: the announcer says the first word of `enemy_superweapon_detected`, "Warning." (cut at 0.74 s, in the pause), and the notice says who and from where.
@@ -200,6 +206,10 @@ Known to drown at times, by design: `money_tick` and `casing`.
    Voice: same trim + `loudnorm=I=-16:TP=-1.0:LRA=7`, mono 96k. Music: `loudnorm=I=-18:TP=-1.5:LRA=11`, stereo 128k.
 5. Update `durationMs` in `public/audio/manifest.json` (ffprobe the new file). Keep the whole `public/audio` folder under ~12 MB (currently ~6 MB).
 6. Never generate the same asset twice to retry a running job: each call is charged. Retry only after a reported failure, with an adjusted prompt.
+
+## When a sound does not arrive
+
+A lost connection or an answer of 500 and above, 408, 425 or 429 is not final: `AudioEngine` asks again when the browser is online, or after 4 s, then twice as long each time, at most 60 s. Music asks for itself. A 404 and a file that cannot be decoded are final for that page; the few cues with a sound in `synth.ts` use it in both cases.
 
 ## Defaults and background play
 

@@ -1,5 +1,7 @@
 import type { HudSnapshot } from './controller';
 import { AIRLIFT } from '@/config/supportPowers';
+import { PAD } from './gamepad';
+import { nationCalled } from './whoIs';
 import { remnantLiveText, remnantText } from './hudText';
 
 /**
@@ -39,18 +41,25 @@ export function topNotice<T extends { kind: NoticeKind }>(notices: readonly T[])
   return top;
 }
 
-type AimState = Pick<HudSnapshot, 'placing' | 'cursorMode' | 'attackMoveArmed' | 'moveArmed' | 'pingArmed' | 'powerTargeting'> & { powers: readonly { id: string; name: string }[] };
+type AimState = Pick<HudSnapshot, 'placing' | 'cursorMode' | 'attackMoveArmed' | 'moveArmed' | 'pingArmed' | 'powerTargeting' | 'view'> & { drones?: { aiming: boolean } | null } & { powers: readonly { id: string; name: string }[] };
 
 /** What the next click does while an order, a tool or a power is armed; null with nothing armed. */
 export function aimText(hud: AimState, touch: boolean, riding = false): string | null {
   // On a unit a press fires or turns the view: what was armed over the battlefield waits there.
   if (riding) return hud.placing ? 'Your building waits for its place in Command view' : null;
-  if (hud.placing) return touch ? 'Placing: tap the outline to build, or tap elsewhere to move it' : 'Placing structure: left-click to build, right-click / Esc to cancel';
+  if (hud.view?.pad) {
+    const { ability: a, command: b } = PAD;
+    if (hud.placing) return `Placing: ${a.name} builds, the left stick moves it, ${b.name} cancels`;
+    const what = hud.powerTargeting ? (hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power') : hud.cursorMode === 'repair' ? 'Repair' : hud.cursorMode === 'sell' ? 'Sell' : hud.attackMoveArmed ? 'Attack-move' : hud.moveArmed ? 'Move' : hud.pingArmed ? 'Ping' : hud.drones?.aiming ? 'Drone' : null;
+    return what && `${what}: aim with the left stick, ${a.name} does it, ${b.name} cancels`;
+  }
+  if (hud.placing) return touch ? 'Placing: tap the outline to build, or tap elsewhere to move it' : 'Placing: click or Enter builds, arrow keys move it, Esc cancels';
   if (hud.cursorMode === 'repair') return touch ? 'Repair: tap a damaged structure' : 'Repair mode: click a damaged structure to start/stop repairs, right-click / Esc to exit';
   if (hud.cursorMode === 'sell') return touch ? 'Sell: tap a structure' : 'Sell mode: click a structure to sell it, right-click / Esc to exit';
   if (hud.attackMoveArmed) return touch ? 'Attack-move: tap a destination' : 'Attack-move: left-click a destination, right-click / Esc to cancel';
   if (hud.moveArmed) return touch ? 'Move: tap a spot: units go there without stopping to fight' : 'Move: click a spot: units go there without stopping to fight';
   if (hud.pingArmed) return touch ? 'Ping: tap a spot' : 'Ping: click a spot, right-click / Esc to cancel';
+  if (hud.drones?.aiming) return touch ? 'Drone: tap an enemy' : 'Drone: click an enemy, right-click / Esc to cancel';
   if (hud.powerTargeting) {
     if (hud.powerTargeting === AIRLIFT.id && touch) return `Airlift, $${AIRLIFT.cost}: tap green ground, tap again to land`;
     const name = hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power';
@@ -71,8 +80,7 @@ export interface NationNotice {
 export function nationNotices(hud: Pick<HudSnapshot, 'players' | 'remnants'>): NationNotice[] {
   const out: NationNotice[] = [];
   for (const r of hud.remnants) {
-    const p = hud.players.find((x) => x.id === r.id);
-    const name = p?.countryName || p?.name || 'Enemy';
+    const name = nationCalled(hud.players, r.id);
     if (r.self)
       out.push({
         key: `remnant-${r.id}`,
@@ -85,7 +93,7 @@ export function nationNotices(hud: Pick<HudSnapshot, 'players' | 'remnants'>): N
   for (const p of hud.players) {
     if (p.abandonedInS === null || p.relation === 'self') continue;
     const end = p.relation === 'ally' ? 'leaves the field' : 'forfeits';
-    out.push({ key: `abandon-${p.id}`, kind: 'nation', text: `${p.countryName} abandoned · ${end} in ${p.abandonedInS}s`, live: `${p.countryName} abandoned: ${end} soon` });
+    out.push({ key: `abandon-${p.id}`, kind: 'nation', text: `${nationCalled(hud.players, p.id)} abandoned · ${end} in ${p.abandonedInS}s`, live: `${nationCalled(hud.players, p.id)} abandoned: ${end} soon` });
   }
   return out;
 }

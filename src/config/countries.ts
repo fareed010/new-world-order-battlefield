@@ -10,14 +10,16 @@
  * - Results are rounded to the nearest integer and clamped (see clampStat).
  */
 
-import { DOMESTIC_PARTNER, type CountryId, type PartnerId, type StructureTypeId, type UnitTypeId } from '@/shared/types';
+import { DOMESTIC_PARTNER, type CountryId, type MatchConfig, type PartnerId, type StructureTypeId, type UnitTypeId } from '@/shared/types';
 import { DOMESTIC_GRANT } from './blocs';
 import {
   BASE_STRUCTURES,
   type StructureDefinition,
 } from './structures';
+import { AIR_GUARD, ARSENALS, POSTS_AGAINST_DRONES, againstDrones, dronesOf, type AgainstDrones, type NationalArms, type NationalUnit } from './arsenal';
 import { ARMY_MODIFIERS, BIG_FIGHTS } from './bigFights';
 import { arcs } from './driving';
+import { reaches, withReach } from './reach';
 import { SUPPORT_POWERS, type SupportPowerDefinition, type SupportPowerId } from './supportPowers';
 import {
   BASE_UNITS,
@@ -213,7 +215,7 @@ export const COUNTRIES = {
     id: 'usa',
     playable: true,
     name: 'United States',
-    tagline: 'Rule the skies, strike from orbit.',
+    tagline: 'Rule the skies, strike once and hard.',
     color: '#3b82f6',
     passives: [
       {
@@ -957,8 +959,8 @@ export function getCountry(countryId: CountryId): CountryDefinition {
   return COUNTRIES[countryId];
 }
 
-/** Effect lines for one passive (economy, unit modifiers, base-unit overrides), for lobby cards / tooltips. */
-export function describePassive(p: CountryPassive): string[] {
+/** Effect lines for one passive (economy, unit modifiers, base-unit overrides), for lobby cards / tooltips, with the names of this nation's tree. */
+export function describePassive(p: CountryPassive, tree: Pick<CountryTechTree, 'units'>): string[] {
   const out: string[] = [];
   const e = p.economy ?? {};
   const pctText = (pct: number) => `${pct > 100 ? '+' : ''}${pct - 100}%`;
@@ -968,13 +970,8 @@ export function describePassive(p: CountryPassive): string[] {
   if (e.structureBuildTimePct !== undefined) out.push(`Structure build time ${pctText(e.structureBuildTimePct)}`);
   if (e.powerOutputPct !== undefined) out.push(`Power output ${pctText(e.powerOutputPct)}`);
   for (const m of p.unitModifiers ?? []) out.push(m.label);
-  out.push(...describeUnitOverrides(p.unitOverrides ?? {}));
+  out.push(...describeUnitOverrides(p.unitOverrides ?? {}, tree));
   return out;
-}
-
-/** Player-facing list of every passive bonus line across both passives. */
-export function describeCountryPassives(c: CountryDefinition): string[] {
-  return c.passives.flatMap(describePassive);
 }
 
 const STAT_LABELS: Record<string, string> = {
@@ -990,32 +987,36 @@ const STAT_LABELS: Record<string, string> = {
   splashTiles: 'splash',
 };
 
-/** Human-readable "Unit stat base -> new" lines for unit overrides (diffed against BASE_UNITS). */
-function describeUnitOverrides(overrides: Readonly<Record<UnitTypeId, UnitOverride>>): string[] {
+/** Human-readable "Unit stat base -> new" lines for unit overrides (diffed against BASE_UNITS); "Unit stat +n" for a nation's own weapon (overrideOwn). */
+function describeUnitOverrides(overrides: Readonly<Record<UnitTypeId, UnitOverride>>, { units }: Pick<CountryTechTree, 'units'>): string[] {
   const out: string[] = [];
   const fmt = (v: unknown) => (Array.isArray(v) ? v.join('/') : String(v));
+  const line = (id: UnitTypeId, key: string, prev: unknown, next: unknown) => {
+    const what = `${units[id]?.name ?? id} ${STAT_LABELS[key] ?? key}`;
+    if (prev === undefined) return `${what} ${fmt(next)}`;
+    if (!units[id]?.native) return `${what} ${fmt(prev)} → ${fmt(next)}`;
+    const more = Number(next) - Number(prev);
+    return `${what} ${more > 0 ? '+' : ''}${more}`;
+  };
   for (const id of Object.keys(overrides).sort()) {
     const o = overrides[id];
     const base = Object.prototype.hasOwnProperty.call(BASE_UNITS, id)
       ? (BASE_UNITS as Record<string, UnitDefinition>)[id]
       : undefined;
-    const name = base?.name ?? id;
     const { weapon, ...rest } = o;
     for (const key of Object.keys(rest).sort()) {
       const next = (rest as Record<string, unknown>)[key];
       const prev = base ? (base as unknown as Record<string, unknown>)[key] : undefined;
       if (prev === next) continue;
-      const label = STAT_LABELS[key] ?? key;
-      out.push(prev === undefined ? `${name} ${label} ${fmt(next)}` : `${name} ${label} ${fmt(prev)} → ${fmt(next)}`);
+      out.push(line(id, key, prev, next));
     }
-    if (weapon === null) out.push(`${name} unarmed`);
+    if (weapon === null) out.push(`${units[id]?.name ?? id} unarmed`);
     else if (weapon) {
       for (const key of Object.keys(weapon).sort()) {
         const next = (weapon as Record<string, unknown>)[key];
         const prev = base?.weapon ? (base.weapon as unknown as Record<string, unknown>)[key] : undefined;
         if (prev === next) continue;
-        const label = STAT_LABELS[key] ?? key;
-        out.push(prev === undefined ? `${name} ${label} ${fmt(next)}` : `${name} ${label} ${fmt(prev)} → ${fmt(next)}`);
+        out.push(line(id, key, prev, next));
       }
     }
   }
@@ -1033,6 +1034,12 @@ export interface ResolvedUnit extends UnitDefinition {
   replaces: UnitTypeId | null;
   /** Labels of passives that changed this unit (for tooltips). */
   appliedModifiers: readonly string[];
+  /**
+   * Set where the nation has a weapon of its own in this slot (ARSENALS, `nativeArms`; THEATRE_ARMS in World Crisis): its looks and
+   * sounds are in src/app/arsenal, in the row of the slot `as` where that is not its own id. No `trait`: nothing tells it from the
+   * others' but its name.
+   */
+  native?: { nation: PlayableCountryId; trait?: string; as?: UnitTypeId };
 }
 
 export type ResolvedStructure = StructureDefinition;
@@ -1059,7 +1066,50 @@ export interface CountryTechTree {
   startingUnits: readonly StartingUnit[];
   /** World Crisis: what each kind of base produces, instead of UnitDefinition.producedBy (theatreTechTree). */
   builds?: Readonly<Record<StructureTypeId, readonly UnitTypeId[]>>;
+  /** The same where such a base stands in a state that opened it. */
+  buildsAbroad?: Readonly<Record<StructureTypeId, readonly UnitTypeId[]>>;
 }
+
+/** The settings of a match (MatchConfig) that change what a nation builds. */
+export const TECH_RULES = ['navies', 'longGuns', 'bigFights', 'finalRules', 'nativeArms', 'drones'] as const satisfies readonly (keyof MatchConfig)[];
+export type TechRule = (typeof TECH_RULES)[number];
+/** Each of them, on or off: whoever asks for a tree has to say. */
+export type TechRules = Readonly<Record<TechRule, boolean>>;
+
+/** A rule named on a command line. */
+export function techRule(name: string): TechRule {
+  const rule = TECH_RULES.find((r) => r === name);
+  if (!rule) throw new Error(`Unknown rule ${name}: use one of ${TECH_RULES.join(', ')}`);
+  return rule;
+}
+
+export const techRulesOf = (config: Pick<MatchConfig, TechRule>): TechRules =>
+  Object.fromEntries(TECH_RULES.map((rule) => [rule, config[rule] === true])) as Record<TechRule, boolean>;
+
+/** A match without any of them. */
+export const OLD_MATCH_RULES: TechRules = Object.freeze(techRulesOf({}));
+/** The settings of a match that are only on or off. */
+type Setting = { [K in keyof MatchConfig]-?: NonNullable<MatchConfig[K]> extends boolean ? K : never }[keyof MatchConfig];
+/**
+ * The rules of every new battle, alone, in the campaign and online: whoever makes a MatchConfig spreads this (ESLint
+ * `frontline/new-battle`). A new setting has to be decided here. The host chooses `mapEvents` himself, a custom battle may do without `drones`, and World Crisis has rules
+ * and forces of its own (src/config/theatre/match.ts). A battle that has begun keeps the config it began with.
+ */
+export const NEW_BATTLE = Object.freeze({
+  airlift: true,
+  raids: true,
+  navies: true,
+  steadyWar: true,
+  longGuns: true,
+  spacing: true,
+  lastingOre: true,
+  bigFights: true,
+  finalRules: true,
+  nativeArms: true,
+  drones: true,
+} satisfies Record<Exclude<Setting, 'mapEvents'>, boolean>);
+/** What a nation builds in one; menus show playedTree. */
+export const NEW_MATCH_RULES: TechRules = Object.freeze(techRulesOf(NEW_BATTLE));
 
 /** Integer percent scaling with round-half-up. Exact for all realistic stat ranges. */
 export function applyPct(value: number, pct: number): number {
@@ -1094,7 +1144,8 @@ function applyModifier(unit: ResolvedUnit, mod: UnitStatModifier): ResolvedUnit 
   if (mod.stat.startsWith('weapon.')) {
     if (!unit.weapon) return unit; // unarmed units ignore weapon modifiers
     const key = mod.stat.slice('weapon.'.length) as ModifiableWeaponStat;
-    return { ...unit, weapon: { ...unit.weapon, [key]: scale(unit.weapon[key]) }, appliedModifiers: labels };
+    const weapon = key === 'rangeTiles' ? withReach(unit.weapon, scale) : { ...unit.weapon, [key]: scale(unit.weapon[key]) };
+    return { ...unit, weapon, appliedModifiers: labels };
   }
   const key = mod.stat as ModifiableUnitStat;
   return { ...unit, [key]: scale(unit[key]), appliedModifiers: labels };
@@ -1109,6 +1160,30 @@ function applyOverride(unit: ResolvedUnit, o: UnitOverride): ResolvedUnit {
     nextWeapon = { ...unit.weapon, ...weapon };
   }
   return { ...unit, ...rest, weapon: nextWeapon };
+}
+
+/** `o` as it reads on a nation's own weapon: what it adds to the common unit's number, it adds to the own one's. */
+function overrideOwn(own: ResolvedUnit, o: UnitOverride): UnitOverride {
+  const common = (BASE_UNITS as Readonly<Record<string, UnitDefinition>>)[own.id];
+  const add = (to: object, over: object, from: object): object =>
+    Object.fromEntries(
+      Object.entries(over).map(([key, next]) => {
+        const [now, was] = [to, from].map((u) => (u as Record<string, unknown>)[key]);
+        if (typeof now !== 'number' || typeof was !== 'number' || typeof next !== 'number') throw new Error(`${own.id}: a passive sets ${key}, which is no number to add to a nation's own weapon`);
+        return [key, now + next - was];
+      }),
+    );
+  const { weapon, ...rest } = o;
+  if (weapon === null) throw new Error(`${own.id}: a passive disarms a nation's own weapon`);
+  return { ...add(own, rest, common), ...(weapon && { weapon: add(own.weapon!, weapon, common.weapon!) }) };
+}
+
+/** A unit with the nation's row of ARSENALS. How the name reads in the plural is the pages' business (pluralUnit). */
+function applyArms(unit: ResolvedUnit, arms: NationalUnit, nation: PlayableCountryId): ResolvedUnit {
+  const own: Partial<NationalUnit> = { ...arms };
+  delete own.trait;
+  delete own.plural;
+  return { ...applyOverride(unit, own), native: { nation, trait: arms.trait } };
 }
 
 function deepFreeze<T>(obj: T): T {
@@ -1126,6 +1201,8 @@ deepFreeze(BASE_UNITS);
 deepFreeze(BASE_STRUCTURES);
 deepFreeze(COUNTRIES);
 deepFreeze(EARLIER_COUNTRIES);
+deepFreeze(ARSENALS);
+deepFreeze(AIR_GUARD);
 deepFreeze(PARTNER_GRANTS);
 deepFreeze(DOMESTIC_GRANT);
 
@@ -1153,8 +1230,14 @@ export const LONG_GUNS = deepFreeze({
 
 /** A weapon under LONG_GUNS. */
 function longGun(w: WeaponDefinition, aimedTiles: number = LONG_GUNS.aimedTiles): WeaponDefinition {
-  const rangeTiles = w.rangeTiles + LONG_GUNS.rangeTiles;
-  return { ...w, rangeTiles, ...(arcs(w) ? {} : { aimedRangeTiles: rangeTiles + aimedTiles }) };
+  const long = withReach(w, (tiles) => tiles + LONG_GUNS.rangeTiles);
+  return { ...long, ...(arcs(w) ? {} : { aimedRangeTiles: long.rangeTiles + aimedTiles }) };
+}
+
+/** An armed unit under LONG_GUNS: where it saw as far as it shot, it still does, for each of its ranges. */
+function longUnit(u: ResolvedUnit, w: WeaponDefinition): ResolvedUnit {
+  const weapon = longGun(w, u.category === 'infantry' ? LONG_GUNS.soldierAimedTiles : LONG_GUNS.aimedTiles);
+  return { ...u, weapon, sightTiles: Math.max(u.sightTiles, ...reaches(w).filter((tiles) => u.sightTiles >= tiles).map((tiles) => tiles + LONG_GUNS.rangeTiles)) };
 }
 
 /** An armed structure under LONG_GUNS; its description names the range. */
@@ -1170,8 +1253,7 @@ export function commonUnits(ids: readonly UnitTypeId[]): Record<UnitTypeId, Reso
     ids.map((id) => {
       let u: ResolvedUnit = { ...base[id], exclusive: false, replaces: null, appliedModifiers: [] };
       if (u.weapon) {
-        const weapon = longGun(u.weapon, u.category === 'infantry' ? LONG_GUNS.soldierAimedTiles : LONG_GUNS.aimedTiles);
-        u = { ...u, weapon, sightTiles: u.sightTiles >= u.weapon!.rangeTiles ? Math.max(u.sightTiles, weapon.rangeTiles) : u.sightTiles };
+        u = longUnit(u, u.weapon);
         for (const mod of ARMY_MODIFIERS) if (inScope(u, mod.scope)) u = applyModifier(u, mod);
       }
       return [id, u];
@@ -1179,7 +1261,11 @@ export function commonUnits(ids: readonly UnitTypeId[]): Record<UnitTypeId, Reso
   );
 }
 
-/** Keyed `${countryId}|${partnerId ?? ''}|${navies}|${longGuns}|${bigFights}` (design (e)). */
+export const armedAgainstDrones = <U extends { description: string }>(u: U, { gun, jamsTiles, says }: AgainstDrones = {}): U => ({
+  ...u, ...(gun && { droneGun: gun }), ...(jamsTiles !== undefined && { jamsTiles }), ...(says !== undefined && { description: `${u.description} ${says}` }),
+});
+
+/** Keyed by country, partner and every one of TECH_RULES (design (e)). */
 const techTreeCache = new Map<string, CountryTechTree>();
 
 /**
@@ -1188,8 +1274,9 @@ const techTreeCache = new Map<string, CountryTechTree>();
  * Order (each step sees the previous step's output):
  *   1. Copy every base unit.
  *   2. Drop base units replaced by an exclusive unit.
- *   3. Apply `unitOverrides` (stat replacement, weapon fields shallow-merged).
- *   4. Add exclusive units.
+ *   3. Apply the nation's row of ARSENALS (`nativeArms`), then `unitOverrides` (stat replacement, weapon fields shallow-merged;
+ *      on a unit of that row the difference from the common unit is added instead: overrideOwn).
+ *   4. Add exclusive units, each with its own entry of that row.
  *   5. Apply passive `unitModifiers` in declaration order to every in-scope unit
  *      (exclusive units included).
  *   6. Apply economy modifiers to structures (cost, build time, power output).
@@ -1205,13 +1292,22 @@ const techTreeCache = new Map<string, CountryTechTree>();
  * Result is deep-frozen and cached; callers must not mutate it.
  * Throws on unknown country or partner, or on overrides/starting units that reference unknown units.
  */
-export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | null = null, navies = false, longGuns = false, bigFights = false, finalRules = false): CountryTechTree {
+export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | null, rules: TechRules): CountryTechTree {
   if (!isCountryId(countryId)) throw new Error(`Unknown country: ${countryId}`);
   if (partnerId !== null && !isPartnerId(partnerId)) throw new Error(`Unknown partner: ${partnerId}`);
-  const key = `${countryId}|${partnerId ?? ''}|${navies}|${longGuns}|${bigFights}|${finalRules}`;
+  const key = [countryId, partnerId ?? '', ...TECH_RULES.map((rule) => rules[rule])].join('|');
   const cached = techTreeCache.get(key);
   if (cached) return cached;
+  const tree = buildTechTree(countryId, partnerId, rules, rules.nativeArms ? ARSENALS[countryId] : undefined);
+  techTreeCache.set(key, tree);
+  return tree;
+}
 
+/** The tree a nation has in a new match: what every menu shows. */
+export const playedTree = (countryId: CountryId, partnerId: PartnerId | null = null): CountryTechTree => getCountryTechTree(countryId, partnerId, NEW_MATCH_RULES);
+
+/** getCountryTechTree without its cache, with this row of ARSENALS. */
+export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId | null, { navies, longGuns, bigFights, finalRules, nativeArms, drones }: TechRules, arms: NationalArms | undefined): CountryTechTree {
   const big: Readonly<Partial<Record<PlayableCountryId, CountryDefinition>>> = BIG_COUNTRIES;
   const c: CountryDefinition = (finalRules ? undefined : ((bigFights ? undefined : EARLIER_COUNTRIES[countryId]) ?? big[countryId])) ?? COUNTRIES[countryId];
   const grant = partnerId === null ? null : getPartnerGrant(partnerId);
@@ -1238,17 +1334,25 @@ export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | 
     }
   }
 
-  // 3. overrides
+  // 3. the nation's own weapons, then overrides
+  for (const id of Object.keys(arms?.units ?? {}).sort()) {
+    if (id === AIR_GUARD.id) continue;
+    const u = units.get(id);
+    if (u) units.set(id, applyArms(u, arms!.units[id], countryId));
+    else if (!c.exclusiveUnits.some((ex) => ex.id === id)) throw new Error(`${c.id}: arsenal names unknown or replaced unit ${id}`);
+  }
   for (const id of Object.keys(c.unitOverrides).sort()) {
     const u = units.get(id);
     if (!u) throw new Error(`${c.id}: override targets unknown or replaced unit ${id}`);
-    units.set(id, applyOverride(u, c.unitOverrides[id]));
+    units.set(id, applyOverride(u, u.native ? overrideOwn(u, c.unitOverrides[id]) : c.unitOverrides[id]));
   }
 
   // 4. exclusive units
   for (const { replaces, ...ex } of c.exclusiveUnits) {
     if (units.has(ex.id)) throw new Error(`${c.id}: exclusive unit id ${ex.id} collides with an existing unit`);
-    units.set(ex.id, { ...ex, exclusive: true, replaces: replaces ?? null, appliedModifiers: [] });
+    const own: ResolvedUnit = { ...ex, exclusive: true, replaces: replaces ?? null, appliedModifiers: [] };
+    const row = arms?.units[ex.id];
+    units.set(ex.id, row ? applyArms(own, row, countryId) : own);
   }
 
   // 5. passives
@@ -1260,9 +1364,7 @@ export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | 
 
   if (longGuns) {
     for (const [id, u] of units) {
-      if (!u.weapon) continue;
-      const weapon = longGun(u.weapon, u.category === 'infantry' ? LONG_GUNS.soldierAimedTiles : LONG_GUNS.aimedTiles);
-      units.set(id, { ...u, weapon, sightTiles: u.sightTiles >= u.weapon.rangeTiles ? Math.max(u.sightTiles, weapon.rangeTiles) : u.sightTiles });
+      if (u.weapon) units.set(id, longUnit(u, u.weapon));
     }
   }
 
@@ -1270,20 +1372,40 @@ export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | 
     for (const mod of ARMY_MODIFIERS) for (const [id, u] of units) if (u.weapon && inScope(u, mod.scope)) units.set(id, applyModifier(u, mod));
   }
 
+  // Last, so that its numbers stay exactly as written.
+  if (nativeArms) {
+    const common: ResolvedUnit = { ...AIR_GUARD, exclusive: false, replaces: null, appliedModifiers: [] };
+    const row = arms?.units[AIR_GUARD.id];
+    units.set(AIR_GUARD.id, row ? applyArms(common, row, countryId) : common);
+  }
+  if (drones) {
+    const nation = arms ? countryId : null;
+    const { row, ...own } = dronesOf(nation);
+    for (const [id, u] of units) units.set(id, armedAgainstDrones(u, againstDrones(nation, id)));
+    for (const which of ['team', 'drone'] as const) {
+      const u = own[which];
+      units.set(u.id, { ...u, exclusive: false, replaces: null, appliedModifiers: [], ...(row && { native: { nation: countryId, trait: row[which].trait } }) });
+    }
+  }
+
   // 6. structures
   const structures: Record<StructureTypeId, ResolvedStructure> = {};
-  for (const base of Object.values(BASE_STRUCTURES) as StructureDefinition[]) {
+  for (const id of Object.keys(arms?.structures ?? {})) if (!(id in BASE_STRUCTURES)) throw new Error(`${c.id}: arsenal names unknown structure ${id}`);
+  for (const common of Object.values(BASE_STRUCTURES) as StructureDefinition[]) {
+    const base = { ...common, ...arms?.structures?.[common.id] };
     const s = bigFights && base.weapon ? { ...base, weapon: { ...base.weapon, damage: applyPct(base.weapon.damage, BIG_FIGHTS.defenceDamagePct) } } : base;
-    structures[s.id] = {
+    const built: ResolvedStructure = {
       ...s,
       cost: Math.max(0, applyPct(s.cost, economy.structureCostPct)),
       buildTimeTicks: s.buildTimeTicks === 0 ? 0 : Math.max(1, applyPct(s.buildTimeTicks, economy.structureBuildTimePct)),
       power: s.power > 0 ? applyPct(s.power, economy.powerOutputPct) : s.power,
       ...(longGuns && s.weapon ? longDefence(s, s.weapon) : {}),
     };
+    structures[s.id] = drones ? armedAgainstDrones(built, POSTS_AGAINST_DRONES[s.id]) : built;
   }
 
-  for (const su of c.startingUnits) {
+  const startingUnits = arms?.startingUnits ?? c.startingUnits;
+  for (const su of startingUnits) {
     if (!units.has(su.unitTypeId)) throw new Error(`${c.id}: starting unit ${su.unitTypeId} not in tech tree`);
   }
   if (c.superweapon.kind === 'spawn') {
@@ -1305,12 +1427,10 @@ export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | 
     unitIds,
     structures,
     structureIds: Object.keys(structures).sort(),
-    superweapon: c.superweapon,
+    superweapon: { ...c.superweapon, ...arms?.superweapon },
     supportPowers: c.supportPowers.map((id) => SUPPORT_POWERS[id]),
-    startingUnits: c.startingUnits,
+    startingUnits,
   };
 
-  deepFreeze(tree);
-  techTreeCache.set(key, tree);
-  return tree;
+  return deepFreeze(tree);
 }

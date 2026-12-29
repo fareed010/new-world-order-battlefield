@@ -3,25 +3,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Deploying } from '@/app/menu/Deploying';
 import { reducedMotionNow } from '@/app/shell/motion';
-import { tellArrivals } from './arrivals';
+import type { BattleBrief } from '@/lib/battleBrief';
+import { smallPictures } from '../game3d/line';
 
 const FADE_MS = 650;
 /** Sharper than this gains nothing in a picture that moves. */
 const MAX_PIXEL_RATIO = 1.5;
 
-/** Below this many Mbit/s the battlefield needs all of the line. */
-const SLOW_MBIT = 5;
-
-function wantsSmallPictures(): boolean {
-  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean; downlink?: number } };
-  return window.matchMedia('(pointer: coarse)').matches || connection?.saveData === true || (connection?.downlink ?? Infinity) < SLOW_MBIT;
-}
-
 export interface Destination {
-  /** Where the battle is, in words and on the Earth (degrees). */
-  readonly name: string;
-  /** Who fights whom. */
-  readonly who?: string;
+  readonly brief: BattleBrief;
+  /** Where the battle is on the Earth (degrees). */
   readonly lon: number;
   readonly lat: number;
   /** Seconds the match has run, and its seed: together the time of day. */
@@ -29,18 +20,16 @@ export interface Destination {
   readonly seed: number;
 }
 
-/** Covers the battlefield while it is being built: the Earth, coming closer. Fades into the match when `active` ends. */
-export function LoadingScreen({ active, to, space, doing }: { active: boolean; to: Destination; space: boolean; doing?: string }) {
+/**
+ * Covers the battlefield while it is being built: the Earth, coming closer. Fades into the match when `active` ends.
+ * `behind`: the war goes on already, so the picture alone stands behind the buttons that come after it in the page.
+ */
+export function LoadingScreen({ active, behind, to, space, doing }: { active: boolean; behind: boolean; to: Destination; space: boolean; doing?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(!active);
   if (active && gone) setGone(false);
   const { lon, lat, seconds, seed } = to;
   const start = useRef(seconds);
-
-  const [slow, setSlow] = useState<string>();
-  useEffect(() => {
-    if (active) return tellArrivals(setSlow);
-  }, [active]);
 
   useEffect(() => {
     if (active) return;
@@ -60,7 +49,7 @@ export function LoadingScreen({ active, to, space, doing }: { active: boolean; t
     // The words are enough without it.
     worker.onerror = () => canvas.remove();
     worker.postMessage(
-      { canvas: surface, width: Math.max(1, Math.round(box.clientWidth * ratio)), height: Math.max(1, Math.round(box.clientHeight * ratio)), lon, lat, seconds: start.current, seed, still: reducedMotionNow(), small: wantsSmallPictures() },
+      { canvas: surface, width: Math.max(1, Math.round(box.clientWidth * ratio)), height: Math.max(1, Math.round(box.clientHeight * ratio)), lon, lat, seconds: start.current, seed, still: reducedMotionNow(), small: smallPictures('loadingEarth') },
       [surface],
     );
     return () => {
@@ -73,12 +62,10 @@ export function LoadingScreen({ active, to, space, doing }: { active: boolean; t
   return (
     <div
       ref={host}
-      className={`fixed inset-0 z-50 overflow-hidden bg-[var(--bg)] transition-opacity duration-[650ms] motion-reduce:transition-none ${active ? '' : 'pointer-events-none opacity-0'}`}
+      className={`${behind ? 'pointer-events-none absolute' : 'fixed z-50'} inset-0 overflow-hidden bg-[var(--bg)] transition-opacity duration-[650ms] motion-reduce:transition-none ${active ? '' : 'pointer-events-none opacity-0'}`}
     >
       <div className="absolute inset-0 bg-gradient-to-t from-[var(--plate)] via-transparent to-transparent" aria-hidden />
-      <Deploying to={to.name} who={to.who}>
-        {doing ?? slow}
-      </Deploying>
+      {!behind && <Deploying brief={to.brief}>{doing}</Deploying>}
     </div>
   );
 }

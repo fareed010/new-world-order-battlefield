@@ -2,7 +2,9 @@
 import type { Simulation } from '@/engine';
 import type { ObjectiveStatus } from '@/engine/objective';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine/types';
+import type { CampaignOperation } from '@/config/campaign';
 import { BASE_STRUCTURES } from '@/config/structures';
+import { starTask } from '@/lib/campaign';
 import { TICK_RATE_HZ } from '@/shared/types';
 
 const clock = (ticks: number) => {
@@ -17,6 +19,12 @@ export function goalProgress({ goal, ticks, count }: ObjectiveStatus): string {
   const left = `${clock(goal.ticks - ticks)} to go`;
   if (count >= goal.count) return `Held: ${left}`;
   return `${goal.count > 1 ? `${count} of ${goal.count} held` : 'Not held'}, ${left}`;
+}
+
+/** The star's line, for as long as it can still be earned. */
+export function starLeft(op: CampaignOperation, tick: number): string | null {
+  const left = op.starMinutes * 60 * TICK_RATE_HZ - tick;
+  return left > 0 ? starTask(op, clock(left)) : null;
 }
 
 export interface GoalOrder {

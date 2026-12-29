@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { FIND_PLAYERS } from '@/config/playNames';
 import { ROOM_CODE_RE, parseTeam } from '@/lib/invite';
 import { getCountry } from '@/config/countries';
 import NationEmblem from '@/app/components/NationEmblem';
@@ -16,6 +17,7 @@ import { Fact } from '@/app/menu/Panel';
 import CallSignInput from '@/app/identity/CallSignInput';
 import Insignia from '@/app/identity/Insignia';
 import { useProfile } from '@/app/identity/useProfile';
+import { TERMINAL_CODES } from '@/app/lobby/errors';
 import RemovedScreen from '@/app/lobby/screens/RemovedScreen';
 import RelayDownScreen from '@/app/lobby/screens/RelayDownScreen';
 
@@ -29,22 +31,22 @@ function FailureLinks() {
         Enter a code
       </Link>
       <Link href="/matches" className={FAILURE_LINK}>
-        Browse matches
+        Browse battles
       </Link>
     </div>
   );
 }
 
-type Phase = 'countdown' | 'checking' | 'first' | 'joining' | { error: ErrorCode | 'TIMEOUT' | 'OFFLINE' };
+/** `starting`: somebody who has played before is on his way in at once. */
+type Phase = 'starting' | 'checking' | 'first' | 'joining' | { error: ErrorCode | 'TIMEOUT' | 'OFFLINE' };
 
-const AUTO_JOIN_MS = 1500;
 /** Background retries while HQ is unreachable (same backoff as /lobby): 2 s, doubling, capped at 10 s. */
 const BACKGROUND_RETRY_MIN_MS = 2000;
 const BACKGROUND_RETRY_MAX_MS = 10_000;
 
 /**
  * The invite landing (docs/player-flows.md D8, 7.4) for /join/CODE and /lobby?code=CODE. With a
- * profile from an earlier visit it auto-joins after 1.5 s (Cancel stops it); on a first visit it shows
+ * profile from an earlier visit it joins at once (Cancel undoes it); on a first visit it shows
  * one card: the generated call sign (editable) and Join room. Seats per D6, then /lobby. Before that
  * card it asks the relay whether the code is open (CHECK_CODE): an unknown, started or full briefing is
  * reported at once instead of after Join room (playtest 6).
@@ -56,7 +58,7 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
   const valid = ROOM_CODE_RE.test(code);
   /** A "Same team" link: the nation to share with whoever sent it. */
   const team = parseTeam(rawTeam);
-  const [phase, setPhase] = useState<Phase>(() => (profileExistedAtLoad() ? 'countdown' : 'checking'));
+  const [phase, setPhase] = useState<Phase>(() => (profileExistedAtLoad() ? 'starting' : 'checking'));
   /** Who invites and what the briefing is (CHECK_CODE), for the Join room card; null when unknown. */
   const [briefing, setBriefing] = useState<CodeBriefing | null>(null);
   const started = useRef(false);
@@ -86,7 +88,7 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
       if (phaseRef.current === 'joining') {
         attempts.current++;
         queued.current = false;
-        setPhase(profileExistedAtLoad() ? 'countdown' : 'first');
+        setPhase(profileExistedAtLoad() ? 'starting' : 'first');
       }
     };
   }, []);
@@ -99,7 +101,10 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
       queued.current = false;
       void join();
     }
-    return wanted() ? err : null;
+    if (wanted()) return err;
+    // Cancelled, and undone by now: the card says who invites and to what, without this player among them.
+    if (live.current && !started.current && !briefing) setBriefing((await getRelay().checkCode(code))?.briefing ?? null);
+    return null;
   };
 
   async function join() {
@@ -153,6 +158,11 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
     // eslint-disable-next-line react-hooks/exhaustive-deps -- retryJoin is stable for this code
   }, [offline]);
 
+  // The room's page comes with the invitation, not after the answer.
+  useEffect(() => {
+    if (valid) router.prefetch('/lobby');
+  }, [valid, router]);
+
   useEffect(() => {
     if (!valid || phase !== 'checking') return;
     let cancelled = false;
@@ -170,20 +180,20 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
   }, [valid, phase, code]);
 
   useEffect(() => {
-    if (!valid || phase !== 'countdown') return;
-    const t = setTimeout(() => void join(), AUTO_JOIN_MS);
+    if (!valid || phase !== 'starting') return;
+    // Not in the effect itself: a page that is mounted twice joins once.
+    const t = setTimeout(() => void join(), 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- join is stable for this code
   }, [valid, phase]);
 
-  
   if (!valid)
     return (
       <section aria-labelledby="invite-broken" className="menu-message">
         <h1 id="invite-broken">
           Broken invite
         </h1>
-        <p className="menu-message-text">Room codes are 5 characters. Ask for a new link, or take a quick match.</p>
+        <p className="menu-message-text">Room codes are 5 characters. Ask for a new link, or press {FIND_PLAYERS}.</p>
         <PlayButton />
         <FailureLinks />
       </section>
@@ -191,10 +201,11 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
 
   if (typeof phase === 'object') {
     const e = phase.error;
-    if (e === 'KICKED') return <RemovedScreen code="KICKED" onBack={() => router.replace('/play')} />;
+    // KICKED, or this page is older than the relay: only a reload helps, and a quick match would fail the same way.
+    if (e !== 'TIMEOUT' && e !== 'OFFLINE' && TERMINAL_CODES.has(e)) return <RemovedScreen code={e} onBack={() => router.replace('/play')} />;
     if (e === 'OFFLINE')
       return (
-        <RelayDownScreen context={`Can't reach HQ to join ${code}`} onRetry={() => void retryJoin()} onOffline={() => router.push(playVsAiUrl())} />
+        <RelayDownScreen context={`Can't reach the game server to join ${code}`} onRetry={() => void retryJoin()} onOffline={() => router.push(playVsAiUrl())} />
       );
     return (
       <section aria-labelledby="invite-closed" className="menu-message">
@@ -208,7 +219,7 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
                 : 'Could not join'}
         </h1>
         <p className="menu-message-text">
-          {e === 'ROOM_NOT_FOUND' ? 'Check the code, or ask for a new link. ' : ''}A quick match finds or opens another one.
+          {e === 'ROOM_NOT_FOUND' ? 'Check the code, or ask for a new link. ' : ''}Press {FIND_PLAYERS} to get into another one.
         </p>
         <PlayButton />
         {/* Same pair as the broken-link card: a mistyped code is the likely cause (playtest 5). */}
@@ -270,15 +281,8 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
         {phase === 'checking' ? `Checking room ${code}…` : `Joining room ${code}…`}
       </p>
       {phase !== 'checking' && <p className="menu-message-text">as {profile.callSign}{team ? `, same team in ${getCountry(team).name}` : ''}</p>}
-      {(phase === 'countdown' || phase === 'joining') && (
-        <button
-          type="button"
-          // Cancel during the countdown runs the first visit's code check (playtest 7): it opens the
-          // link (the header said LINKING… forever on a socket never asked for) and reports a closed
-          // or full briefing before the Join room card.
-          onClick={() => (phase === 'joining' ? cancelJoin() : setPhase('checking'))}
-          className="menu-act menu-act-plain self-start"
-        >
+      {phase !== 'checking' && (
+        <button type="button" onClick={cancelJoin} className="menu-act menu-act-plain self-start">
           Cancel
         </button>
       )}

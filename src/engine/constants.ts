@@ -132,6 +132,11 @@ export const SPACING_SLACK = 6;
  * 200-unit order used to run 200 full searches in one tick (a 100-480 ms hitch on every peer).
  */
 export const PATH_SEARCHES_PER_TICK = 12;
+/**
+ * SIM_VERSION 113: and the most tiles those searches look at in one tick; one that has begun is finished. Twelve ways across the
+ * world map were 38,000 tiles and 12-15 ms, twelve ways across a base are a few hundred.
+ */
+export const PATH_TILES_PER_TICK = 8000;
 
 export const PATH_MAX_EXPANSIONS = 4000;
 export const MAX_UNITS_PER_COMMAND = 256;

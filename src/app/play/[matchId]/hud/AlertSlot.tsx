@@ -6,12 +6,12 @@ import type { BreakNotice } from '../game/diplomacy';
 import { Bar, BarButton } from './Message';
 import { Figure, HudLabel, KeyCap, clock } from './ui';
 
-const TONE = { danger: 'err', warn: 'warn', info: 'dim' } as const;
+const TONE = { danger: 'err', warn: 'warn', info: 'dim', good: 'ok' } as const;
 
 /**
  * Attack warnings, top centre and always in the same place: the most urgent is large with its own
- * "Go there"; anything else waits in one line under it. An alliance breaking up holds the top line for
- * as long as its notice runs.
+ * "Go there", unless the view is there already; anything else waits in one line under it. An alliance breaking up holds the
+ * top line for as long as its notice runs.
  */
 export default function AlertSlot({
   alerts,
@@ -48,7 +48,7 @@ export default function AlertSlot({
   return (
     <div role="status" aria-live="polite" className={`flex w-full max-w-[420px] flex-col gap-1 ${compact ? 'items-start short:max-w-[calc(50vw-0.75rem)]' : 'items-center'}`} onPointerUp={onPointerUp}>
       {breaks.map((b) => (
-        <Bar key={b.id} tone="warn" lead className="w-full">
+        <Bar key={b.id} tone="warn" lead className="hud-enter w-full">
           <span className="min-w-0 flex-1">
             <span className="block">{b.title}</span>
             <span className="block font-sans text-[13px] font-normal normal-case leading-snug tracking-normal">{b.detail}</span>
@@ -60,26 +60,29 @@ export default function AlertSlot({
         </Bar>
       ))}
       {alerts.map((a, i) => {
-        const tone = TONE[a.tone === 'danger' || a.tone === 'warn' ? a.tone : 'info'];
-        const lead = i === 0 && !(compact && a.tone === 'info');
+        const tone = TONE[a.tone];
+        const lead = i === 0 && !(compact && (a.tone === 'info' || a.tone === 'good'));
         const wide = lead ? 'w-full' : '';
-        if (!a.placed || a.tone === 'info')
-          return (
-            <Bar key={a.id} tone={tone} lead={lead} className={wide}>
-              {a.text}
-              {others(i)}
-            </Bar>
-          );
         const key = a.id === goId ? goKey : undefined;
         return (
-          <BarButton key={a.id} tone={tone} lead={lead} className={`${wide} ${compact ? 'hud-bar-tight' : ''}`} onClick={() => onGo(a.id)} aria-keyshortcuts={key}>
-            <span className={`min-w-0 ${compact ? 'grow basis-[9.5rem]' : 'flex-1'}`}>{a.text}</span>
-            {others(i)}
-            <HudLabel className="flex shrink-0 items-center gap-1.5">
-              Go there
-              {key && <KeyCap k={key} />}
-            </HudLabel>
-          </BarButton>
+          // Around both forms of it, so that it comes in once and not again when the view gets to its place.
+          <div key={a.key} className={`hud-enter ${lead ? 'w-full' : 'max-w-full'}`}>
+            {!a.placed || a.here || a.tone === 'info' ? (
+              <Bar tone={tone} lead={lead} className={wide}>
+                {a.text}
+                {others(i)}
+              </Bar>
+            ) : (
+              <BarButton tone={tone} lead={lead} className={`${wide} ${compact ? 'hud-bar-tight' : ''}`} onClick={() => onGo(a.id)} aria-keyshortcuts={key}>
+                <span className={`min-w-0 ${compact ? 'grow basis-[9.5rem]' : 'flex-1'}`}>{a.text}</span>
+                {others(i)}
+                <HudLabel className="flex shrink-0 items-center gap-1.5">
+                  Go there
+                  {key && <KeyCap k={key} />}
+                </HudLabel>
+              </BarButton>
+            )}
+          </div>
         );
       })}
     </div>

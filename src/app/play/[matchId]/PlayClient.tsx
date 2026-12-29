@@ -1,39 +1,36 @@
 'use client';
 
-import { use, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { use, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { askSeatLiveElsewhere, getRelay, loadMatchSession, loadRejoin, navigationAllowsRestore, relayStore, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat } from '@/lib/quickPlay';
-import { dismissToast, showToast } from '@/app/toasts/toastStore';
+import { showToast } from '@/app/toasts/toastStore';
 import { isSkirmishMatchId, loadSkirmish, showsSkirmishResult, skirmishEndedCard } from '@/lib/skirmish';
 import { DISCONNECT_GRACE_MS, PARKED_HOLD_MS, nationOfSeat } from '@/shared/types';
 import HubFrame from '@/app/shell/HubFrame';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
 import SkirmishEnded from './SkirmishEnded';
-import { connectionLostCopy, regroupOfferCopy, removedWhy } from './game/hudText';
+import { connectionLostCopy, removedWhy } from './game/hudText';
 import { buildHistoryEntry } from './game/matchRecord';
 import { upgradeAbandoned, voidAbandoned } from '@/lib/history';
 import { useHistory } from '@/app/identity/useProfile';
 import type { ErrorMsg } from '@/shared/types';
 import { useArmedConfirm } from './useArmedConfirm';
 import { Deploying } from '@/app/menu/Deploying';
+import { LoadingBattlefield } from './loading/LoadingBattlefield';
 import { Message } from './hud/Message';
 import { HudButton } from './hud/ui';
 
-/** Until it is known where the battle is: the deploying screen (Deploying.tsx) with its place still empty. */
+/** The deploying screen (Deploying.tsx) while something else than a battle loads. */
 function Working({ children }: { children: string }) {
   return (
     <div className="absolute inset-0 bg-[var(--bg)]">
-      <Deploying to={'\u00a0'}>{children}</Deploying>
+      <Deploying brief={null}>{children}</Deploying>
     </div>
   );
-}
-
-function LoadingBattlefield() {
-  return <Working>Deploying</Working>;
 }
 
 // Canvas + engine bundle: browser-only and code-split from the route (Next 16: ssr:false
@@ -63,7 +60,7 @@ function safeDecode(s: string): string {
 
 export default function PlayClient() {
   // The relay socket and sessionStorage exist only in the browser.
-  use(browser('The match is driven by a browser WebSocket and sessionStorage.'));
+  use(browser('The battle is driven by a browser WebSocket and sessionStorage.'));
 
   const params = useParams<{ matchId: string }>();
   const search = useSearchParams();
@@ -80,56 +77,6 @@ export default function PlayClient() {
     if (movedTo) router.replace('/lobby');
   }, [movedTo, router]);
 
-  // A squadmate regrouped after the match (docs/player-flows.md 7.5): offer to follow them.
-  // The toast belongs to this finished match's results: it is dismissed when the player leaves them
-  // (unmount, or the relay's match is no longer this one), so a later click can never pull the
-  // player out of another battle or briefing.
-  const offer = snap.regroupOffer;
-  const regroupToasts = useRef(new Set<number>());
-  useEffect(() => {
-    if (!offer) return;
-    getRelay().clearRegroupOffer();
-    const ids = regroupToasts.current;
-    const at = getRelay().getSnapshot();
-    const copy = regroupOfferCopy(at.match, at.playerId, offer.name);
-    const id = showToast({
-      key: `regroup-${offer.code}`,
-      title: copy.title,
-      body: copy.body,
-      tone: 'info',
-      // A minute: the squadmate may read the results for a while first.
-      durationMs: 60_000,
-      actions: [
-        {
-          label: 'Join',
-          onClick: () => {
-            const now = getRelay().getSnapshot();
-            // Already somewhere else (another match, or seated in a briefing): joining would leave it.
-            if ((now.match && now.match.matchId !== matchId) || now.lobby?.phase === 'waiting') {
-              dismissToast(id);
-              ids.delete(id);
-              return;
-            }
-            void joinAndSeat({ code: offer.code }, (url) => router.replace(url));
-          },
-        },
-      ],
-    });
-    ids.add(id);
-  }, [offer, router, matchId]);
-  const liveMatchId = snap.match?.matchId ?? null;
-  useEffect(() => {
-    if (liveMatchId === matchId) return;
-    for (const id of regroupToasts.current) dismissToast(id);
-    regroupToasts.current.clear();
-  }, [liveMatchId, matchId]);
-  useEffect(() => {
-    const ids = regroupToasts.current;
-    return () => {
-      for (const id of ids) dismissToast(id);
-      ids.clear();
-    };
-  }, [matchId]);
   // A duplicated tab (its sessionStorage holds the seat, but it did not reload): ask this browser's
   // other tabs whether one is playing this match, so it says so instead of "Connection lost".
   // 'asking' until answered (at most ~0.4 s); a tab that runs the match itself never asks.
@@ -195,7 +142,7 @@ export default function PlayClient() {
       return (
         <Screen kicker="Seat in use" title="Playing in another tab" tone="warn" newBattle={false}>
           <p>
-            Match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> is live in another tab or window of this browser.
+            Battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b> is live in another tab or window of this browser.
             Switch to that tab to keep playing; you can close this one (it leaves your seat alone). Closed that tab instead? This one
             takes your seat back within a few seconds.
           </p>
@@ -210,10 +157,10 @@ export default function PlayClient() {
     }
     if (snap.leftMatchId === matchId && !snap.lastError) {
       return (
-        <Screen kicker="Seat released" title="You left this match" tone="warn">
+        <Screen kicker="Seat released" title="You left this battle" tone="warn">
           <p>
-            You left match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>. Your seat was released; start or join a new
-            battle from HQ.
+            You left battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b>. Your seat was released; start or join a new
+            battle from the main menu.
           </p>
         </Screen>
       );
@@ -248,7 +195,7 @@ export default function PlayClient() {
             >
               {seatLink ? (
                 <p>
-                  Match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was played in another tab, and only
+                  Battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was played in another tab, and only
                   that tab can take its seat back. If that tab froze or closed for too long, your seat was released and the battle
                   went on without you; it may be over by now. Start a new battle, or ask your squad for their invite link
                   or room code to regroup.
@@ -257,7 +204,7 @@ export default function PlayClient() {
                 <p>
                   {printableMatchId(matchId) ? (
                     <>
-                      Match <b className="text-[var(--text-strong)]">{printableMatchId(matchId)}</b> is not running in this tab.
+                      Battle <b className="text-[var(--text-strong)]">{printableMatchId(matchId)}</b> is not running in this tab.
                     </>
                   ) : (
                     // Playtest 12: /play/%00 printed 'Match   is not running' with an empty name.
@@ -281,7 +228,7 @@ export default function PlayClient() {
       return (
         <Screen kicker="Seat released" title="You were removed" tone="warn">
           <p>
-            {removedWhy(snap.lastError.removedBy)} A bot took your chair in match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>; start or
+            {removedWhy(snap.lastError.removedBy)} A bot took your chair in battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b>; start or
             join another battle.
           </p>
         </Screen>
@@ -309,17 +256,17 @@ export default function PlayClient() {
         <p>
           {elsewhere ? (
             <>
-              Your seat in match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> is still connected in another tab
+              Your seat in battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b> is still connected in another tab
               or window. Carry on there, or close it: this tab then takes the seat back within a few seconds.
             </>
           ) : gaveUp ? (
             <>
-              HQ did not answer in time, so your seat in match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was
+              The game server did not answer in time, so your seat in battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was
               released and the battle went on without you. Start a new battle, or ask your squad for their invite link or room code.
             </>
           ) : (
             <>
-              There is no live connection to match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>. A dropped link or
+              There is no live connection to battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b>. A dropped link or
               a page reload reconnects on its own for up to {RESUME_WINDOW} while the battle goes on; after that the seat is released.
             </>
           )}
@@ -330,8 +277,8 @@ export default function PlayClient() {
 
   if (seedHint !== null && Number(seedHint) !== live.matchSeed) {
     return (
-      <Screen kicker="Link out of date" title="Match mismatch" tone="warn">
-        <p>The link&apos;s seed does not match the running match. Go back to HQ and open the battle from your room.</p>
+      <Screen kicker="Link out of date" title="Wrong battle" tone="warn">
+        <p>The link&apos;s seed does not match the running battle. Go back to the main menu and open the battle from your room.</p>
       </Screen>
     );
   }
@@ -341,8 +288,8 @@ export default function PlayClient() {
   const nationId = nationOfSeat(live, playerId);
   if (!live.players.some((p) => p.id === nationId)) {
     return (
-      <Screen kicker="Multiplayer" title="Not in this match" tone="warn">
-        <p>This connection is not one of the players in match {live.matchId}.</p>
+      <Screen kicker="Multiplayer" title="Not in this battle" tone="warn">
+        <p>This connection is not one of the players in battle {live.matchId}.</p>
       </Screen>
     );
   }
@@ -397,7 +344,7 @@ function RejoinRefused({ matchId, error, endedAway, seen }: { matchId: string; e
         showToast(
           f.code === 'WRONG_PHASE'
             ? { key: 'regroup', title: 'Regroup not open yet', body: 'Regroup opens once the result is confirmed.', tone: 'info' }
-            : { key: 'regroup', title: 'Regroup unavailable', body: f.code === 'OFFLINE' ? 'Could not reach HQ.' : f.message, tone: 'warning' },
+            : { key: 'regroup', title: 'Regroup unavailable', body: f.code === 'OFFLINE' ? 'Could not reach the game server.' : f.message, tone: 'warning' },
         );
       });
   };
@@ -416,7 +363,7 @@ function RejoinRefused({ matchId, error, endedAway, seen }: { matchId: string; e
       }
     >
       <p>
-        Match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>: {copy.body}
+        Battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b>: {copy.body}
       </p>
     </Screen>
   );

@@ -6,13 +6,14 @@
  * over instead of jumping.
  */
 
+import { mayHit, plainReach, reachTo } from '@/config/reach';
 import { SUBTILES_PER_TILE, Terrain, coverOf, drivePose, handWeapon, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation, type Cover } from '@/engine';
 import { ABILITIES, DRIVEN_BONUS, abilityOf, aimedPct, type AbilityDefinition } from '@/config/driving';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { UnitMotion } from '../game3d/contract';
 import { HANDLING } from '../game3d/handling';
 import { flightS } from '../game3d/shotPath';
-import { drawnAt, type DrawnPlace, type DrawsUnits } from './drawnAt';
+import { drawnAt, middleOver, type DrawnPlace, type DrawsUnits, type OwnedUnit } from '../game3d/drawnAt';
 import { Gunnery } from './gunnery';
 
 const TAU = Math.PI * 2;
@@ -44,8 +45,6 @@ const REPEAT_TICKS = 20;
 /** Seconds without a key, a shot or the sight after which the unit looks after itself again: at once shooting back, or resting while its crew mends it. */
 const IDLE_RELEASE_S = 4;
 
-/** The middle of an aircraft over its lowest point, in tiles. */
-const BELLY_UP = 0.15;
 /** Looking at the sky: the aim is this far out along the look. */
 const SKY_AIM = 40;
 /** Tiles a target may stand behind the ground in front of it and still be the one meant. */
@@ -95,15 +94,15 @@ export interface PilotEyes extends DrawsUnits {
   readonly look: Readonly<Vec3>;
   groundAhead(): number | null;
   heightAt(x: number, z: number): number;
-  unitSize(typeId: string): { radius: number; height: number } | null;
+  unitSize(unit: OwnedUnit): { radius: number; height: number } | null;
   roofOf(typeId: string): number;
   /** A house of the country, not rock, stands on the closed ground at a point. */
   houseAt(x: number, z: number): boolean;
   /** The gun turns without the body. */
-  hasTurret(typeId: string): boolean;
+  hasTurret(unit: OwnedUnit): boolean;
   /** Its rider sits in a cabin that does not turn with him. */
-  cabinOf(typeId: string): boolean;
-  motionOf(typeId: string): UnitMotion;
+  cabinOf(unit: OwnedUnit): boolean;
+  motionOf(unit: OwnedUnit): UnitMotion;
 }
 
 export interface PilotHost {
@@ -126,6 +125,8 @@ export interface Sighted {
   entity: Entity | null;
   /** From the unit to the aimed point, in tiles. */
   range: number;
+  /** How far the weapon carries at what is aimed at, in tiles. */
+  reach: number;
   inRange: boolean;
   /** What is left of a shot over that distance, percent: 100 unless it is a long one. */
   hitPct: number;
@@ -205,7 +206,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private stuckY = 0;
   /** The way it is really going while a wall turns it aside, as world yaw. */
   private slideYaw: number | null = null;
-  readonly sighted: Sighted = { entity: null, range: 0, inRange: false, hitPct: 100, canHit: true, cover: null, coverIsHouse: false };
+  readonly sighted: Sighted = { entity: null, range: 0, reach: 0, inRange: false, hitPct: 100, canHit: true, cover: null, coverIsHouse: false };
   /** DriveState for the renderer, reused every frame. */
   readonly drive: { unitId: EntityId; x: number; z: number; yaw: number; aim: Aim };
 
@@ -255,7 +256,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     this.next = { x: unit.x, y: unit.y };
     this.nextHeading = unit.heading;
     this.shotTick = unit.lastFireTick;
-    this.gunnery = new Gunnery(host, unit);
+    this.gunnery = new Gunnery(host, unit, eyes);
     this.inputTick = host.sim.tick;
     this.name = host.sim.getUnitDef(unit)?.name ?? 'Your unit';
   }
@@ -279,7 +280,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   /** Out of a cabin the first look goes over the bow, not into the wall behind the seat. */
   lookOut(): void {
     const { unit, drive } = this;
-    if (this.mode === 'first' && unit && this.eyes.cabinOf(unit.typeId) && Math.abs(turnBetween(drive.yaw, this.lookYaw)) > CABIN_LOOK) this.lookYaw = drive.yaw;
+    if (this.mode === 'first' && unit && this.eyes.cabinOf(unit) && Math.abs(turnBetween(drive.yaw, this.lookYaw)) > CABIN_LOOK) this.lookYaw = drive.yaw;
   }
 
   /** Turn the look by an angle (radians, right and up positive). */
@@ -311,6 +312,18 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     if (this.driving) this.host.release(this.unitId);
     this.driving = this.trigger = this.sight = this.abilityAsked = false;
     this.sentAim = null;
+  }
+
+  /** Its drone is in his hands (dronePilot.ts): until that is over nobody steers here, and the unit is not given back. */
+  stepAside(): void {
+    this.driving = this.trigger = this.sight = this.abilityAsked = false;
+    this.sentAim = null;
+  }
+
+  /** Hands on the controls, also without a key: before a drone is launched, and when it is over. */
+  takeOver(): boolean {
+    this.inputTick = this.host.sim.tick;
+    return (this.driving ||= this.takeControls());
   }
 
   private takeControls(): boolean {
@@ -393,7 +406,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
 
   /** What has a turret, and every ship, stays as it is parked. */
   private keepsHull(u: Entity): boolean {
-    return u.naval || this.eyes.hasTurret(u.typeId);
+    return u.naval || this.eyes.hasTurret(u);
   }
 
   /** The unit's weapon as it fires in the player's hands. */
@@ -587,7 +600,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private pullAway(x: number, z: number, dt: number, u: Entity): void {
     const perTile = this.host.sim.config.tickRateHz / SUBTILES_PER_TILE;
     const v = Math.hypot(this.next.x - this.prev.x, this.next.y - this.prev.y) * perTile;
-    const left = Math.exp(-dt / HANDLING[this.eyes.motionOf(u.typeId)].gather);
+    const left = Math.exp(-dt / HANDLING[this.eyes.motionOf(u)].gather);
     const missing = Math.max(0, v - this.gathered) * left;
     this.gathered = v - missing;
     const keep = Math.exp(-dt / LATE_TAU_S);
@@ -609,7 +622,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   /** How far the hull turns this frame towards a course `off` radians away: a critically damped swing, so it starts and ends softly. */
   private swing(off: number, dt: number, u: Entity): number {
     if (dt <= 0) return 0;
-    const { swing, swingMax } = HANDLING[this.eyes.motionOf(u.typeId)];
+    const { swing, swingMax } = HANDLING[this.eyes.motionOf(u)];
     const w = 2 / swing;
     const reach = clamp(off, -swingMax * swing, swingMax * swing);
     const keep = Math.exp(-w * dt);
@@ -655,9 +668,10 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     const at = best ? nearestOn(best, this.drive.x, this.drive.z) : aim;
     s.range = Math.hypot(at.x - this.drive.x, at.z - this.drive.z);
     // The simulation measures to the target's edge and allows half a tile more.
-    s.inRange = !!weapon && s.range <= weapon.rangeTiles + 0.5;
-    s.hitPct = weapon ? aimedPct(weapon, s.range * SUBTILES_PER_TILE, best?.kind === 'structure') : 100;
-    s.canHit = !!weapon && (!best || weapon.targets.includes(best.layer));
+    s.reach = !weapon ? 0 : best ? reachTo(weapon, best) : plainReach(weapon);
+    s.inRange = !!weapon && s.range <= s.reach + 0.5;
+    s.hitPct = weapon ? aimedPct(weapon, s.range * SUBTILES_PER_TILE, best) : 100;
+    s.canHit = !!weapon && (!best || mayHit(weapon, best));
     s.cover = weapon && best && s.inRange && s.canHit ? coverOf(sim.state, u, weapon, best) : null;
     s.coverIsHouse = !!s.cover && s.cover.structureId === 0 && this.houseBehind(s.cover, u, at);
   }
@@ -678,15 +692,14 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     const was = lead.entity;
     lead.entity = null;
     if (!weapon) return;
-    const moves = (e: Entity) => e.kind === 'unit' && Math.hypot(e.x - e.prevX, e.y - e.prevY) >= LEAD_FROM && weapon.targets.includes(e.layer);
-    const reach = weapon.rangeTiles + LEAD_BEYOND;
+    const moves = (e: Entity) => e.kind === 'unit' && Math.hypot(e.x - e.prevX, e.y - e.prevY) >= LEAD_FROM && mayHit(weapon, e);
     const c = this.centre;
     if (on) lead.entity = moves(on) ? on : null;
     else {
       let least = LEAD_ANGLE;
       for (const e of sim.state.entities) {
         if (e.hp <= 0 || e.kind !== 'unit' || e.transportId !== null || !sim.isHostile(nationId, e.ownerId) || !moves(e) || !this.host.sees(e)) continue;
-        if (Math.hypot(e.x / SUBTILES_PER_TILE - this.drive.x, e.y / SUBTILES_PER_TILE - this.drive.z) > reach) continue;
+        if (Math.hypot(e.x / SUBTILES_PER_TILE - this.drive.x, e.y / SUBTILES_PER_TILE - this.drive.z) > reachTo(weapon, e) + LEAD_BEYOND) continue;
         this.middle(e, c);
         const [dx, dy, dz] = [c.x - eye.x, c.y - eye.y, c.z - eye.z];
         const cos = (dx * look.x + dy * look.y + dz * look.z) / (Math.hypot(dx, dy, dz) || 1);
@@ -704,26 +717,13 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     lead.x += (this.courseX * ticks) / SUBTILES_PER_TILE;
     lead.z += (this.courseY * ticks) / SUBTILES_PER_TILE;
     lead.y = this.eyes.heightAt(lead.x, lead.z) + up;
-    lead.inRange = Math.hypot(lead.x - this.drive.x, lead.z - this.drive.z) <= weapon.rangeTiles + 0.5;
+    lead.inRange = Math.hypot(lead.x - this.drive.x, lead.z - this.drive.z) <= reachTo(weapon, e) + 0.5;
   }
 
-  /** The middle of an entity as it is drawn: what the player aims at. */
   middle(e: Entity, out: Vec3): void {
-    let up: number;
-    if (e.kind === 'structure') {
-      out.x = e.x / SUBTILES_PER_TILE + e.tileW * 0.5;
-      out.z = e.y / SUBTILES_PER_TILE + e.tileH * 0.5;
-      up = this.eyes.roofOf(e.typeId) * 0.5;
-    } else {
-      const at = drawnAt(this.eyes, e, 1, this.drawn);
-      out.x = at.x;
-      out.z = at.y;
-      up = at.up + (e.layer === 'air' ? BELLY_UP : (this.eyes.unitSize(e.typeId)?.height ?? 0.4) * 0.55);
-    }
-    out.y = this.eyes.heightAt(out.x, out.z) + up;
+    middleOf(this.eyes, e, out);
   }
 
-  private readonly drawn: DrawnPlace = { x: 0, y: 0, up: 0 };
   private readonly centre: Vec3 = { x: 0, y: 0, z: 0 };
 
   /** Distance along the look at which it meets this entity (generously), or null. */
@@ -739,10 +739,28 @@ export class Pilot<Aim extends Vec3 = Vec3> {
       return meetsBox(eye, look, x0, y0, z0, x0 + e.tileW, y0 + 0.2 + this.eyes.roofOf(e.typeId), z0 + e.tileH);
     }
     const miss = Math.hypot(eye.x + look.x * along - c.x, eye.y + look.y * along - c.y, eye.z + look.z * along - c.z);
-    const size = this.eyes.unitSize(e.typeId);
+    const size = this.eyes.unitSize(e);
     const body = Math.max(0.16, (size?.radius ?? 0.4) * 0.75);
     return miss <= body + along * AIM_HELP ? along : null;
   }
+}
+
+const drawn: DrawnPlace = { x: 0, y: 0, up: 0 };
+
+/** The middle of an entity as it is drawn: what the player aims at. */
+export function middleOf(eyes: Pick<PilotEyes, 'unitAt' | 'roofOf' | 'unitSize' | 'heightAt'>, e: Readonly<Entity>, out: Vec3): void {
+  let up: number;
+  if (e.kind === 'structure') {
+    out.x = e.x / SUBTILES_PER_TILE + e.tileW * 0.5;
+    out.z = e.y / SUBTILES_PER_TILE + e.tileH * 0.5;
+    up = eyes.roofOf(e.typeId) * 0.5;
+  } else {
+    const at = drawnAt(eyes, e, 1, drawn);
+    out.x = at.x;
+    out.z = at.y;
+    up = at.up + middleOver(e, eyes.unitSize(e)?.height);
+  }
+  out.y = eyes.heightAt(out.x, out.z) + up;
 }
 
 function clamp(v: number, lo: number, hi: number): number {

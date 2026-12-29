@@ -38,6 +38,15 @@ export function nearest(from: Box, boxes: readonly Box[], dir: Direction): numbe
   return best;
 }
 
+/**
+ * The place of a control on the screen. A row's slider stands for the whole row. The buttons at the right end of a `data-row`
+ * do so for up and down alone, as left and right go from one of them to the next.
+ */
+export function placeOf(el: Pick<Element, 'closest' | 'getBoundingClientRect'>, dir: Direction): Box {
+  const row = dir === 'up' || dir === 'down' ? '.menu-option, [data-row]' : '.menu-option';
+  return (el.closest(row) ?? el).getBoundingClientRect();
+}
+
 /** Steps a slider or a list to the left or right, as its own arrow keys do. False for anything else. */
 export function adjust(el: Element | null, dir: Direction): boolean {
   if (dir !== 'left' && dir !== 'right') return false;
@@ -59,11 +68,12 @@ export interface PadState {
 }
 const STICK = 0.55;
 
-export function readPad(pad: Pick<Gamepad, 'axes'> & { buttons: readonly { pressed: boolean }[] }): PadState {
+/** `start`: whether Start confirms too. Not where it opens and shuts the menu itself. */
+export function readPad(pad: Pick<Gamepad, 'axes'> & { buttons: readonly { pressed: boolean }[] }, start = true): PadState {
   const down = (i: number) => pad.buttons[i]?.pressed ?? false;
   const [x = 0, y = 0] = pad.axes;
   const upright = Math.abs(y) >= Math.abs(x);
   const direction: Direction | null =
     down(12) || (upright && y < -STICK) ? 'up' : down(13) || (upright && y > STICK) ? 'down' : down(14) || x < -STICK ? 'left' : down(15) || x > STICK ? 'right' : null;
-  return { direction, confirm: down(0) || down(9), back: down(1) };
+  return { direction, confirm: down(0) || (start && down(9)), back: down(1) };
 }

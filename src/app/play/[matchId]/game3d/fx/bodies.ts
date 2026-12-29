@@ -1,9 +1,6 @@
 /** Solid things that fly, fall or lie about: missiles, shells, bombs, debris, parachutes, aircraft and wrecks. */
 
 import {
-  BoxGeometry,
-  BufferAttribute,
-  Color,
   CylinderGeometry,
   DodecahedronGeometry,
   DynamicDrawUsage,
@@ -17,67 +14,19 @@ import {
   Vector3,
   type BufferGeometry,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bendAt } from './bore';
+import { CRAFT, craft, type Craft } from './craft';
 import { rand, spread } from './random';
+import { box, merge, paint, tube, wings } from './shapes';
 
-export type Shape = 'missile' | 'shell' | 'bomb' | 'debris' | 'parachute' | 'jet' | 'transport' | 'drone' | 'hulk' | 'airframe';
+export type Shape = 'missile' | 'shell' | 'bomb' | 'debris' | 'parachute' | 'jet' | 'transport' | 'drone' | 'hulk' | 'airframe' | Craft;
 
-const CAPACITY: Readonly<Record<Shape, number>> = { missile: 64, shell: 64, bomb: 32, debris: 320, parachute: 32, jet: 4, transport: 4, drone: 4, hulk: 48, airframe: 12 };
-
-export const paint = (g: BufferGeometry, hex: number): BufferGeometry => {
-  const flat = g.index ? g.toNonIndexed() : g;
-  if (flat !== g) g.dispose();
-  const c = new Color(hex);
-  const n = flat.attributes.position.count;
-  const colors = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
-  flat.setAttribute('color', new BufferAttribute(colors, 3));
-  flat.deleteAttribute('uv');
-  return flat;
-};
-export const box = (hex: number, l: number, h: number, w: number, x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0) => {
-  const g = new BoxGeometry(l, h, w);
-  g.applyMatrix4(new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(roll, yaw, pitch, 'YZX')), new Vector3(1, 1, 1)));
-  return paint(g, hex);
-};
-/** A tube along +X. */
-export const tube = (hex: number, r0: number, r1: number, l: number, x: number, y = 0, z = 0, sides = 10) => {
-  const g = new CylinderGeometry(r1, r0, l, sides);
-  g.rotateZ(-Math.PI / 2);
-  g.translate(x, y, z);
-  return paint(g, hex);
-};
-export const merge = (parts: BufferGeometry[]): BufferGeometry => {
-  const g = mergeGeometries(parts);
-  for (const p of parts) p.dispose();
-  return g;
-};
-/** A flat swept wing pair. */
-export const wings = (hex: number, root: number, tip: number, span: number, sweep: number, x: number, y: number, thick = 0.02): BufferGeometry[] =>
-  [1, -1].map((side) => {
-    const g = new BoxGeometry(1, thick, 1);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const out = p.getZ(i) + 0.5;
-      const chord = root + (tip - root) * out;
-      p.setXYZ(i, x + p.getX(i) * chord - sweep * out, y + p.getY(i) * (1 - out * 0.5), side * out * span);
-    }
-    if (side < 0) {
-      // Mirrored: turn the faces outwards again.
-      const index = g.index!;
-      for (let i = 0; i < index.count; i += 3) {
-        const a = index.getX(i);
-        index.setX(i, index.getX(i + 2));
-        index.setX(i + 2, a);
-      }
-    }
-    g.computeVertexNormals();
-    return paint(g, hex);
-  });
+const CAPACITY: Readonly<Record<Shape, number>> = { missile: 160, shell: 64, bomb: 32, debris: 320, parachute: 32, jet: 4, transport: 4, drone: 4, hulk: 48, airframe: 12, ...CRAFT };
 
 function build(shape: Shape): BufferGeometry {
   switch (shape) {
+    default:
+      return craft(shape);
     case 'missile':
       return merge([tube(0xd8dad6, 0.022, 0.022, 0.2, 0), tube(0x3a3d3a, 0.022, 0.003, 0.06, 0.13), box(0x55584f, 0.05, 0.1, 0.006, -0.08, 0, 0), box(0x55584f, 0.05, 0.006, 0.1, -0.08, 0, 0)]);
     case 'shell':
@@ -189,8 +138,12 @@ export class Body {
   readonly turn = new Euler(0, 0, 0, 'YZX');
   readonly spin = new Vector3();
   size = 1;
+  /** Drawn as large as the missile on its launcher for whoever is near the ground; `size` is what reads from above, and what its smoke goes by. */
+  lifeSize = false;
   /** Smoke it leaves behind. */
   trail: Trail | null = null;
+  /** Times as far between two puffs of it: rockets of a long ripple share the smoke of a short one. */
+  thin = 1;
   owed = 0;
   /** Stays level instead of pointing along its flight. */
   level = false;
@@ -200,6 +153,9 @@ export class Body {
 }
 
 export type Trail = 'rocket' | 'shell' | 'burning' | 'debris' | 'contrail';
+
+/** A missile on its launcher (units/models/aircraft.ts) as a share of the flying one: its length and its thickness. */
+export const HUNG = { long: 0.52, thick: 0.36 } as const;
 
 const GRAVITY = 9;
 const SHAPES = Object.keys(CAPACITY) as Shape[];
@@ -240,9 +196,10 @@ export class Bodies {
     b.life = life;
     b.size = size;
     b.trail = null;
+    b.thin = 1;
     b.owed = 0;
     b.arc = b.sway = b.sink = 0;
-    b.level = b.loose = b.bends = false;
+    b.level = b.loose = b.bends = b.lifeSize = false;
     b.onEnd = null;
     b.turn.set(0, 0, 0);
     b.spin.set(0, 0, 0);
@@ -272,8 +229,9 @@ export class Bodies {
     return b;
   }
 
-  /** `trail` is called for every body that leaves smoke, with the stretch flown this frame in `was` and `at`. */
-  update(now: number, dt: number, trail: (b: Body) => void): void {
+  /** `trail` is called for every body that leaves smoke, with the stretch flown this frame in `was` and `at`. `above`: fromAbove() of drawnScale.ts. */
+  update(now: number, dt: number, trail: (b: Body) => void, above = 1): void {
+    const [long, thick] = [HUNG.long + (1 - HUNG.long) * above, HUNG.thick + (1 - HUNG.thick) * above];
     for (let k = 0; k < SHAPES.length; k++) {
       const shape = SHAPES[k];
       const mesh = this.meshes[shape];
@@ -298,7 +256,8 @@ export class Bodies {
         if (b.trail) trail(b);
         const left = b.life * (1 - t);
         const down = b.sink > 0 && left < b.sink ? (1 - left / b.sink) * 0.35 * b.size : 0;
-        this.s.setScalar(b.size);
+        if (b.lifeSize) this.s.set(long, thick, thick).multiplyScalar(b.size);
+        else this.s.setScalar(b.size);
         this.q.setFromEuler(b.turn);
         this.m.compose(b.at, this.q, this.s);
         this.m.elements[13] -= down;

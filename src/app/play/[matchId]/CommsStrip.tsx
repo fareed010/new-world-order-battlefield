@@ -122,7 +122,7 @@ export default function CommsStrip({
     <div
       className={idle ? 'sr-only' : 'pointer-events-none flex w-full max-w-[28rem] flex-col gap-1'}
     >
-      <ol role="log" aria-live="polite" aria-label="Match chat" className="flex flex-col gap-0.5">
+      <ol role="log" aria-live="polite" aria-label="Battle chat" className="flex flex-col gap-0.5">
         {shown.map((l) => {
           const suggestion = !!onOpenPlayers && l.channel === 'nation' && l.fromId !== snap.playerId && l.text.startsWith(SUGGESTION_PREFIX);
           return (

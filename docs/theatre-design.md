@@ -256,7 +256,10 @@ Payout: `SET_BUDGET { shares }`, **six** integers 0..100 whose sum is at most 10
 
 ## 8. Forces on the map
 
-`theatreTechTree(countryId, theatre)` returns a `CountryTechTree` with the same units and structures for both sides (no national bonuses in this mode), `supportPowers: []`, and no prerequisites. Reused units have the stats of `BASE_UNITS` after `LONG_GUNS` and `ARMY_MODIFIERS`.
+`theatreTechTree(countryId, theatre)` returns a `CountryTechTree` with the same units and structures for both sides but for the pairs of `SIDE_NUMBERS` (no national bonuses in this mode), `supportPowers: []`, and no prerequisites. Reused units have the stats of `BASE_UNITS` after `LONG_GUNS` and `ARMY_MODIFIERS`.
+
+Each side reads the names of its own weapons and sees and hears its own machines. They are in `src/config/theatre/arms.ts` (a type, a short name for the card, and the slot of `src/app/arsenal` it looks and sounds like) and nothing else: no number, and no claim. `theatreTechTree` puts them on as the last step.
+They are not in `src/config/theatre/index.ts`, so a name never changes the content hash. What a neighbour lends keeps its plain name and model (`isLent`). A side has its own numbers for a weapon only in `SIDE_NUMBERS` of `forces.ts`, with the few words its card says of it; no other card may say that it is better, and each claim is worked out from the numbers (`src/app/arsenal/__checks__/crisisArms.ts`), and a gun whose common numbers are of another kind is not drawn or heard as the nation's (`gunOf` in `src/app/arsenal/index.ts`).
 
 | Unit | Duty | Built at | Cost | Ticks | HP / armour | Speed | Sight | Weapon and launch load |
 |---|---|---|---|---|---|---|---|---|
@@ -290,6 +293,17 @@ shown: `usableCards(view, chair)` hides a card with no source on the map now and
 | `sam_medium` | DEFENCE | 1,300 | 360 | 650 / 15 | 2x2 | 6 | battery |
 | `sam_long` | DEFENCE | 2,400 | 500 | 700 / 15 | 2x2 | 7 | battery |
 | `forward_base` | DEFENCE | 2,200 | 500 | 1,200 / 20 | 3x2 | 6 | holds 3 strike_jet, 2 fighter, 1 recon_drone, 6 drone; builds ground forces and launchers |
+
+**The four pairs** (`SIDE_NUMBERS`), of equal worth; what is not named is as above. The scout has no card: the list "Ground forces" orders it. The bots buy all of it: main tanks, scouts and missile boats too (`ARMY_MIX`, `ARMOUR_LEAST` in `ai/cabinet/ground.ts`, `BOATS_LEAST` in `navy.ts`; `theatreArsenal.ts` checks it).
+
+| Slot | USA | Iran |
+|---|---|---|
+| recon_buggy | JLTV: 330, hp 380 / 15, speed 40, machine gun every 12 ticks | Safir: 235, hp 165 / 0, speed 52, ap_rocket 40, range 6, every 42 ticks, 62% against light |
+| heavy_tank | Abrams: 940, hp 970 / 38, speed 21, 84 every 48 ticks, stops two rockets or drones (back after 400 quiet ticks) | Karrar: 810, hp 825 / 34, speed 21, 70 every 43 ticks |
+| `missile_boat` | Mark VI: 570, hp 425 / 17, speed 35 | Zolfaghar: 485, hp 360 / 14, speed 43 |
+| `sam_point` | Sgt Stout: 520, battery `point` | Majid: 480, battery `point_far`: range 7, 2 shots, 30 rounds of 25 every 24 ticks; drone 50, cruise 45, jet 25, no helicopter: with 55 it shot down so many that only 39 of 100 rescues worked |
+
+**FPV drones** (`MatchConfig.drones`, off until every new battle has them; `config/theatre/drones.ts`). The Ground Forces train a drone team where they train infantry, at most two a side, and pay each launch from their purse. The rules are those of ordinary battles (`src/engine/drones.ts`), the numbers this war's own and the same for both sides; only the names differ (Archer FPV Team, Army FPV Team). A drone is never sent at a command centre or an oil terminal (`WeaponDefinition.spares`), and what belongs to a neighbour is no enemy. A `sam_point` jams within 7 tiles. The list "Ground forces" orders a team and sends its drones, and the report counts those that hit. The bots (`ai/cabinet/drones.ts`): Ground trains teams and sends drones at what is worth them and not known to be jammed, troops go for a crew they see, and Defence puts a `sam_point` where a drone comes in. Measure with `npm run crisis -- --drones`.
 
 - `BUILD_STRUCTURE` in a theatre: buildable ground in the own home zone or in a state granting at least `base`, footprint gap at most 10 from an own complete structure (sea_post excepted). No territory or power rule. At most 24 bought structures a side.
 - **Down:** a structure under 40% hp cannot launch, fire, reload, produce, export or serve as a sensor until repaired above it. So a base can be silenced without being razed. Repair is the existing `REPAIR`, by DEFENCE, from its purse.
@@ -349,12 +363,13 @@ Limits: 96 flights alive; at most 48 a side, so one side cannot fill the sky; be
 
 | `BatteryId` | Where | Range | Shots a volley | Volley every | Magazine | Cost a round | Hit chance %: drone, cruise, ballistic, hypersonic, jet, helicopter |
 |---|---|---|---|---|---|---|---|
-| `point` | sam_point | 5 | 3 | 16 | 40 | 20 | 55, 40, 0, 0, 25, 50 |
+| `point` | sam_point (USA) | 5 | 3 | 16 | 40 | 20 | 55, 40, 0, 0, 25, 50 |
+| `point_far` | sam_point (Iran) | 7 | 2 | 16 | 30 | 25 | 50, 45, 0, 0, 25, 0 |
 | `medium` | sam_medium, destroyer | 12 | 2 | 36 | 16 | 80 | 65, 60, 35, 0, 50, 60 |
 | `long` | sam_long, fleet_anchorage, carrier | 22 | 2 | 20 | 8 | 240 | 0, 45, 75, 2, 55, 40 |
 
 Recon drones count as drones, fighters as jets. Each tick, in entity id order, a battery whose volley is due and whose magazine is not empty picks the enemy flight that is tracked by its side, in range, allowed by the policy and has a chance above 0, with the soonest `legEnd`, ties by id. It fires
-`min(shots, count, magazine)` interceptors; each rolls once at once with the theatre's generator; hits lower `count`. A magazine refills one round per 20 / 80 / 160 ticks (point / medium / long), not within 40 ticks of a shot, each paid from the upkeep, then from the Defence purse; in id order while the money lasts. Magazines are full at the start; a battery that is bought comes with half of one (`Entity.battery`).
+`min(shots, count, magazine)` interceptors; each rolls once at once with the theatre's generator; hits lower `count`. A magazine refills one round per 20 / 24 / 80 / 160 ticks (point / point_far / medium / long), not within 40 ticks of a shot, each paid from the upkeep, then from the Defence purse; in id order while the money lasts. Magazines are full at the start; a battery that is bought comes with half of one (`Entity.battery`).
 
 `SET_FIRE_POLICY { policy }` (DEFENCE): `all`; `save` = long ignores drones, medium fires at them only while its magazine is more than half full; `hold` = only flights whose target is within 3 tiles of an own structure or ship. Default `save`.
 
@@ -616,9 +631,9 @@ attack at a third of that, so a war never stands still. The slowest weapon is se
 | Intelligence | Satellite, Trace, Drone, Influence, Decoy, Counter-spies | neighbours, contacts |
 
 - Always visible to all: both will bars with the own aim's progress between them, clock, incoming strip (kind, count, target, seconds), side chat's last two lines, cabinet strip (eight small seals: person, bot, open request).
-- **One best next step** per chair is lit in amber (`nextStep(view, chair)`, pure, in `game/theatre/`): what the bot would do now. `Z` or a press on it does it (Enter is chat; `Z` arms the deck today, which in a crisis is always armed). That makes a newcomer useful in the first minute.
+- **One best next step** per chair is lit in amber (`nextStep(view, chair)`, pure, in `game/theatre/`): what the bot would do now. A chair that only waits gets something free that helps now instead (`meanwhile.ts`): see the place a strike reaches next, ride a unit with an enemy before it, gather troops who stand alone, see what is under fire, unguarded or shut, watch an own strike fall. Its own check is `__checks__/meanwhile.ts`. `Z` or a press on it does it (Enter is chat; `Z` arms the deck today, which in a crisis is always armed). That makes a newcomer useful in the first minute.
 - When a person takes a chair, one line says the job for eight seconds (`CHAIR_JOBS`: Air "Find a target, send enough to get through.", Finance "Give money to whoever needs it now.", and so on). No tutorial.
-- Keys in command view (riding keeps its own): `I` opens the talk board (8 quick phrases on keys 1-8 while it is open, 5 marks for the place that was under the pointer; built as two rows of buttons, not a ring: it reads faster and fits a phone); Enter chat; Tab channel; `B` cabinet; `U` neighbours when nothing to unload is selected. Touch: a talk button with the same board, its marks go to the middle of the view; a first tap with an armed card shows what it would mean, `Go` or a second tap sends it. All keys go into `ControlsCard`.
+- Keys in command view (riding keeps its own): `I` opens the talk board (8 quick phrases on keys 1-8 while it is open, 5 marks for the place with a name nearest to the pointer that is seen beside the board: it wears the gold ring, and a click chooses another; built as two rows of buttons, not a ring: it reads faster and fits a phone); Enter chat; Tab channel; `B` cabinet; `U` neighbours when nothing to unload is selected. Touch: a talk button with the same board, its marks go to the named place nearest to the middle of the view; a first tap with an armed card shows what it would mean, `Go` or a second tap sends it. All keys go into `ControlsCard`.
 - Attack preview before confirming: path, states crossed and the standing it costs, time to arrival, known batteries on the way.
 - Results: reason in one sentence, both wills with what each side lost them to, one best number per chair, `Again` and `Change sides`.
 - The 2D renderer draws flights as marks, contacts, and batteries' ranges on selection; nothing more.
@@ -677,6 +692,9 @@ Three loops are large, so each has an order in which every step is committed, co
   `--press`, 12 matches a chair (seed 501): a step is lit half of the time or more for the President, Finance, Navy and Air on both sides and for the USA's Special Forces, 34 to 45% for the others; the longest wait is 28 s, but 36 s for Iran's Ground. A President who only takes the lit step wins 44% where the bot wins 31% (48 matches, within luck).
   With `--check` and 40 matches or more `scripts/crisis.ts` fails when over 11% goes to one base, a carrier is hit in under a third of the matches, an aim chosen 20 times is never reached, or a side wins under a third; with `--press`, when nothing is lit for more than 30 s.
   In review round 3 it also fails when a bot stays for more than 2 minutes with an aim that stands still while another would count, when a side has fewer than 2 warships besides the carrier at minute 7 or 12 in half of the matches, and with `--press` when a decision of the chair's own (no request, no waiting) is lit for less than 35% of the time. On a seed never tuned on (3300001, 100 matches): USA 44%, Iran 51%, draws 5%, median 18.8 min; two warships or more at minute 7 in 92% (USA) and 87% (Iran), at minute 12 in 88% and 82%; no aim stood still for more than 92 s while another would have counted; the strait fell at the first minute it can in 21%, always to Iran.
+  With the four pairs of loop 292, on a seed never tuned on (6100000, 200 matches): USA 49%, Iran 50%, draws 2%, median 18.4 min. The first boats (Zolfaghar 440, speed 46) had given Iran 56 to 59%. `--alike=all` plays the same seeds with common numbers, `--train=light_tank:heavy_tank` has the bots train what they never buy.
+  `--press` also says how long a chair only waits (20 matches, seed 5700000): Ground 43 and 57%, Finance 40 and 46%, Defence 46 and 49%. Four points more of the budget change nothing, and twice the homeland income still leaves 39 to 56%: prices do not cure it, only something to do without money would.
+  Since a wait gives way to a free act (8 matches a chair, seed 7100000) a chair only waits for 14% of the time at most (Defence of the USA), the others for 0 to 9%, and never longer than 20 s; `--check --press` fails from 15%.
 - Tone: `tone.ts` and `docs:check` also read every string in `src/config/theatre/` and `QUICK_TEXT`; whoever writes `src/lib/crisis.ts` (129) adds it to both. New banned stems for these: atomic, chemical, biological, civilian as a target, and names of present-day operations. Words used on screen: strike, launch, intercept, base, crew; never "kill" for people.
 - 130: `npm run test:crisis` (3 browsers through the menu, one joining late, one reloading, one leaving), `test:long` in the busiest minute of a recorded bot match.
 

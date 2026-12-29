@@ -3,32 +3,38 @@
  * Reads the frame, keeps a little animation state per building, and fills one instanced batch per type.
  */
 
-import { Color, Frustum, Group, Matrix4, Quaternion, Vector3 } from 'three';
+import { Color, Frustum, Matrix4, Quaternion, Vector3, type Group } from 'three';
 import { afloat, aimOf, defOf, isStructureType, type StructureTypeId } from './kinds';
+import type { PlayableCountryId } from '@/config/countries';
+import { isLent } from '@/config/theatre/arms';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
-import type { Frame, GuidedPose, ModuleContext, ModuleExports, StructureVisuals } from '../contract';
+import type { Frame, GuidedPose, ModuleContext, ModuleExports, Spare, StructureVisuals, UnitPose } from '../contract';
+import { nationOf } from '../arms';
+import { bodyAt } from '../drawnAt';
 import { breathe, inSlices } from '../offthread';
 import { Batch, Shape, kitsOf, type Look } from './batch';
 import { Earthworks, SUNK } from './earthworks';
 import { Exits, type Gate } from './exits';
-import { Scars, WHOLE, heightOn, suffer, towards, type Blow, type Relief, type Wound } from './damage';
+import { WHOLE, heightOn, suffer, towards, type Blow, type Scars, type Wound } from './damage';
 import { Eye, House, NationParts } from './house';
 import { Kit, SHADE_SIZE } from './kit';
 import { Launches } from './launches';
 import { LIFE_MODELS, Life, type Mood } from './life';
 import type { SharedUniforms } from './material';
 import { MODEL_IDS, modelOf } from './models';
+import { BATTERY_NATIONS, OWN_IDS, ownModel, partsOf, type Battery, type OwnId } from './modelsBattery';
 import { BAY, CRANE_HEIGHT, scaffoldBay, siteCrane } from './modelsField';
-import { mechanismAt, styleOf, styleTexture } from './nations';
+import { mechanismAt, styleOf } from './nations';
 import { chunk, roofWreck, scrap, wreckage } from './modelsRuin';
 import { Ruins } from './ruins';
-import { crisis, launches, lineup, nations, night, ruins, stages } from './scenes';
+import { batteries, batteryRuins, crisis, crisisBatteries, launches, lineup, nations, night, ownLaunches, ruins, stages } from './scenes';
 import { FLIGHT_S, flownFar } from './silo';
-import { Parting } from './sight';
+import type { Parting } from './sight';
 import { Smoke } from './smoke';
+import { Stock } from './stock';
 import { CLEAR_S, Threat, chargeLeft, siloOpen, type Post } from './threat';
-import { PICTURES, SurfaceTextures, shadeTexture } from './textures';
+import { PICTURES, shadeTexture, type SurfaceTextures } from './textures';
 
 /** How far batteries raise their launchers against what flies. */
 const FLIGHT_PITCH = 0.85;
@@ -68,6 +74,8 @@ const LOBBED = 0.5;
 interface Building extends Gate, Post {
   readonly id: EntityId;
   type: StructureTypeId;
+  /** The nation of its owner, if that one's own weapons are switched on. */
+  native: PlayableCountryId | undefined;
   w: number;
   d: number;
   x: number;
@@ -97,19 +105,24 @@ const seedOf = (id: number) => {
 };
 const ease = (now: number, goal: number, k: number) => now + (goal - now) * k;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+/** The nation's own missile battery that stands there, if it is one. */
+const batteryAt = (b: Pick<Building, 'type' | 'native'>): Battery | null => ownModel(b.type, b.native);
 const wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Structures implements StructureVisuals {
-  readonly object = new Group();
+  readonly object: Group;
   readonly ready: Promise<void>;
   private readonly houses = {} as Record<StructureTypeId, House>;
+  /** What nations with their own weapons build otherwise. */
+  private readonly batteries = new Map<OwnId, House>();
+  private readonly ownSite: House;
   private readonly eye = new Eye();
-  private readonly parting = new Parting();
+  private readonly parting: Parting;
   private readonly scaffold: Batch;
   private readonly crane: Batch;
   private readonly wreckage: Shape;
   private readonly roofWreck: Batch;
-  private readonly scars = new Scars();
+  private readonly scars: Scars;
   private readonly ruins: Ruins;
   private readonly textures: SurfaceTextures;
   private readonly shared: SharedUniforms;
@@ -133,28 +146,25 @@ export class Structures implements StructureVisuals {
   private readonly one = new Vector3(1, 1, 1);
   private readonly size = new Vector3();
   private readonly up = new Vector3(0, 1, 0);
-  private readonly spare: Look = { r: 1, g: 1, b: 1, line: BUILT, damage: 0, light: 0, dim: 0, yaw: 0, pitch: 0, recoil: 0, door: 0, clock: 0, wind: 0, seed: 0, scar: 0, style: 0 };
+  private readonly blank: Look = { r: 1, g: 1, b: 1, line: BUILT, damage: 0, light: 0, dim: 0, yaw: 0, pitch: 0, recoil: 0, door: 0, clock: 0, wind: 0, seed: 0, scar: 0, style: 0 };
   private frame: Frame | null = null;
   private frameNo = 0;
+  private sparing: Spare = 0;
+  /** Seconds of a frame that was left out. */
+  private missed: number | null = null;
+  private readonly stood = new Matrix4();
   private seconds = 0;
 
   constructor(
     private readonly ctx: ModuleContext,
-    kits: readonly (readonly Kit[])[] = MODEL_IDS.map((id) => kitsOf(modelOf(id))),
+    stock = Stock.full(ctx.quality),
     smoke = new Smoke(ctx.quality),
   ) {
-    this.textures = new SurfaceTextures(ctx.quality === 'low' ? 2 : 8);
-    this.shared = {
-      uColor: { value: this.textures.color },
-      uSurface: { value: this.textures.surface },
-      uShade: { value: null },
-      uScars: { value: this.scars.texture },
-      uStyles: { value: styleTexture() },
-      uNight: { value: 0 },
-      uTime: { value: 0 },
-      uSightEnd: { value: this.parting.end },
-      uSightRoom: { value: this.parting.room },
-    };
+    const { models } = stock;
+    const batteries = [...stock.batteries];
+    // The last layer is flat: nothing stands round the props.
+    const flat = models.length + batteries.length;
+    ({ object: this.object, textures: this.textures, scars: this.scars, parting: this.parting, shared: this.shared } = stock);
     const props = [
       { w: 1, d: 1, build: scaffoldBay, parts: 'cut' as const },
       { w: 1, d: 1, build: siteCrane, parts: 'cut' as const },
@@ -162,29 +172,30 @@ export class Structures implements StructureVisuals {
       { w: 1, d: 1, build: chunk },
       ...LIFE_MODELS.map((m) => ({ ...m, parts: 'whole' as const })),
     ];
-    const reliefs = MODEL_IDS.map((id, i): Relief => {
-      const { w, d } = modelOf(id);
-      return { w, d, map: kits[i][0].heightMap(w, d, SHADE_SIZE) };
-    });
-    // The last layer is flat: nothing stands round the props.
-    this.shared.uShade.value = shadeTexture([...reliefs.map((r) => r.map), new Float32Array(SHADE_SIZE * SHADE_SIZE)]);
-    const parts = new NationParts(this.shared, this.object, this.all);
+    this.shared.uShade.value = shadeTexture([...models, ...batteries.map(([, m]) => m)].map((m) => m.relief.map).concat(new Float32Array(SHADE_SIZE * SHADE_SIZE)));
+    const parts = new NationParts(this.shared, this.object, this.all, stock.ownSites);
     MODEL_IDS.forEach((id, i) => {
-      const shape = new Shape(modelOf(id), kits[i], i, this.shared, this.object);
+      const { shape, relief } = models[i];
       this.all.push(...shape.levels);
-      this.houses[id] = new House(id, shape, reliefs[i], parts, this.eye);
+      this.houses[id] = new House(id, shape, relief, parts, this.eye);
     });
+    for (const [id, { shape, relief }] of batteries) {
+      this.all.push(...shape.levels);
+      this.batteries.set(id, new House(partsOf(id)[0], shape, relief, parts, this.eye));
+    }
+    const site = models[MODEL_IDS.indexOf('superweapon_site')];
+    this.ownSite = new House('superweapon_site', site.shape, site.relief, parts, this.eye, stock.ownSites);
     const batches = props.map((s) => {
       const k = new Kit();
       s.build(k);
-      return new Batch(s, k, MODEL_IDS.length, this.shared, this.object);
+      return new Batch(s, k, flat, this.shared, this.object);
     });
     const [scaffold, crane, roofs, chunks] = batches;
     [this.scaffold, this.crane, this.roofWreck] = [scaffold, crane, roofs];
     const heap = { w: 1, d: 1, build: wreckage };
-    this.wreckage = new Shape(heap, kitsOf(heap), MODEL_IDS.length, this.shared, this.object);
+    this.wreckage = new Shape(heap, kitsOf(heap), flat, this.shared, this.object);
     const torn = { w: 1, d: 1, build: scrap };
-    const steel = new Shape(torn, kitsOf(torn), MODEL_IDS.length, this.shared, this.object);
+    const steel = new Shape(torn, kitsOf(torn), flat, this.shared, this.object);
     this.all.push(...this.wreckage.levels, ...steel.levels);
     this.life = new Life(ctx, batches.slice(-LIFE_MODELS.length));
     this.exits = new Exits(ctx);
@@ -196,7 +207,7 @@ export class Structures implements StructureVisuals {
     this.launches = new Launches(ctx, this.threat, smoke);
     this.object.add(this.smoke.mesh, this.threat.object);
     this.ruins = new Ruins(ctx, {
-      house: (type) => this.houses[type],
+      house: (b) => this.houseOf(b),
       wreckage: this.wreckage,
       scrap: steel,
       eye: this.eye,
@@ -227,11 +238,12 @@ export class Structures implements StructureVisuals {
   muzzle(id: EntityId, out: Vector3): boolean {
     const b = this.buildings.get(id);
     if (!b || !b.live || !b.complete || b.drawn !== this.frameNo) return false;
-    const batch = this.houses[b.type].full;
+    const batch = this.houseOf(b).full;
     const e = this.frame?.sim.getEntity(id);
     if (!e || !batch.muzzles.length) return false;
-    // Tubes take turns.
-    const m = batch.muzzles[Math.max(0, e.lastFireTick) % batch.muzzles.length];
+    // Tubes take turns, shot by shot.
+    const every = this.frame?.sim.getStructureDef(e)?.weapon?.cooldownTicks ?? 1;
+    const m = batch.muzzles[Math.floor(Math.max(0, e.lastFireTick) / every) % batch.muzzles.length];
     const { pivot: p, args } = batch.parts[batch.gunPart];
     // The upright axis it turns on.
     const [, ax, az] = args;
@@ -253,6 +265,16 @@ export class Structures implements StructureVisuals {
     this.life.crowded = level < 2;
   }
 
+  spare(level: Spare): void {
+    this.sparing = level;
+  }
+
+  /** What a building is drawn as: its type's model, or what its owner's nation has instead. */
+  private houseOf({ type, native }: Pick<Building, 'type' | 'native'>): House {
+    if (type === 'superweapon_site' && native) return this.ownSite;
+    return (native && this.batteries.get(`${type}@${native}`)) || this.houses[type];
+  }
+
   private typeOf(typeId: string): StructureTypeId {
     return isStructureType(typeId) ? typeId : 'barracks';
   }
@@ -261,7 +283,21 @@ export class Structures implements StructureVisuals {
   // Frame
   // -------------------------------------------------------------------------
 
+  /** Seen from a camera that stands still, dishes and smoke may move every other frame. While it moves, buildings come into view. */
+  private rests({ camera, dt }: Frame): boolean {
+    const still = this.stood.equals(camera.matrixWorldInverse);
+    this.stood.copy(camera.matrixWorldInverse);
+    if (!still || this.sparing < 2 || this.missed !== null) return false;
+    this.missed = dt;
+    return true;
+  }
+
   update(frame: Frame): void {
+    if (this.rests(frame)) return;
+    if (this.missed !== null) {
+      frame = Object.create(frame, { dt: { value: frame.dt + this.missed } }) as Frame;
+      this.missed = null;
+    }
     this.frame = frame;
     this.frameNo++;
     this.seconds += frame.dt;
@@ -284,8 +320,8 @@ export class Structures implements StructureVisuals {
     this.blows(frame);
     this.exits.update(frame, this.buildings);
 
-    for (const e of frame.structures) this.live(e, frame);
-    for (const e of frame.remembered) this.remembered(e, frame);
+    for (const e of frame.structures) if (this.stands(e)) this.live(e, frame);
+    for (const e of frame.remembered) if (this.stands(e)) this.remembered(e, frame);
     for (const b of this.buildings.values()) if (b.drawn !== this.frameNo) this.gone(b, frame);
     this.ruins.update(frame, this.seconds);
     this.earth.end();
@@ -297,6 +333,11 @@ export class Structures implements StructureVisuals {
     this.scars.end();
   }
 
+  /** A building that has come into sight stands there as soon as its ground is level. */
+  private stands(e: Readonly<Entity>): boolean {
+    return this.buildings.has(e.id) || !this.ctx.terrain.moving(e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE, e.tileW, e.tileH);
+  }
+
   private track(e: Readonly<Entity>, frame: Frame): Building {
     let b = this.buildings.get(e.id);
     if (!b) {
@@ -304,12 +345,13 @@ export class Structures implements StructureVisuals {
       b = {
         id: e.id,
         type: this.typeOf(e.typeId),
+        native: undefined,
         w: e.tileW,
         d: e.tileH,
         x: e.x / SUBTILES_PER_TILE + e.tileW / 2,
         z: e.y / SUBTILES_PER_TILE + e.tileH / 2,
         y: 0,
-        look: { ...this.spare, seed, clock: seed * 40, wind: seed * 9, yaw: 0.9 + (seed - 0.5) * 1.6 },
+        look: { ...this.blank, seed, clock: seed * 40, wind: seed * 9, yaw: 0.9 + (seed - 0.5) * 1.6 },
         rate: 1,
         idle: 0,
         heading: seed * Math.PI * 2,
@@ -339,7 +381,11 @@ export class Structures implements StructureVisuals {
     b.look.g = c.g;
     b.look.b = c.b;
     // Neutral buildings stay what they were, whoever holds them.
-    b.look.style = defOf(b.type).role === 'tech' ? 0 : styleOf(frame.sim.findPlayer(e.ownerId)?.countryId);
+    const owner = frame.sim.findPlayer(e.ownerId);
+    b.look.style = defOf(b.type).role === 'tech' ? 0 : styleOf(owner?.countryId);
+    // What a neighbour lends is his.
+    b.native = frame.theatre && isLent(frame.theatre.def.sites, { x: Math.floor(e.x / SUBTILES_PER_TILE), y: Math.floor(e.y / SUBTILES_PER_TILE) }) ? undefined : nationOf(owner?.techTree);
+    if (batteryAt(b)?.aim.still) b.look.yaw = 0;
     return b;
   }
 
@@ -370,7 +416,7 @@ export class Structures implements StructureVisuals {
     const b = this.track(e, frame);
     const { look } = b;
     const { dt } = frame;
-    const house = this.houses[b.type];
+    const house = this.houseOf(b);
     b.live = true;
     b.seenS += dt;
     // What an enemy's building is doing inside stays unknown, as in the 2D view.
@@ -427,7 +473,7 @@ export class Structures implements StructureVisuals {
     look.dim = fresh ? dim : ease(look.dim, dim, 1 - Math.exp(-frame.dt * 2.5));
     look.light = 0;
     look.recoil = b.type === 'superweapon_site' ? -1 : 0;
-    look.line = e.complete || e.buildTimeTicks <= 0 ? BUILT : 0.03 + (e.constructionProgress / e.buildTimeTicks) * this.houses[b.type].height(look.style);
+    look.line = e.complete || e.buildTimeTicks <= 0 ? BUILT : 0.03 + (e.constructionProgress / e.buildTimeTicks) * this.houseOf(b).height(look.style);
     this.wound(b, 0);
     this.earth.keep(b, frame);
     if (this.draw(b, frame) && frame.theatre && frame.state.tick - e.lastHitTick < BURNS_TICKS) this.fumes(b, e, frame);
@@ -435,8 +481,8 @@ export class Structures implements StructureVisuals {
 
   /** Put a building in its batch; false when it is out of view. */
   private draw(b: Building, frame: Frame): boolean {
-    const house = this.houses[b.type];
-    const reach = Math.hypot(b.w, b.d) / 2 + house.height(b.look.style) + (b.launchS < Infinity ? flownFar(mechanismAt(b.look.style), b.launchS) : 0);
+    const house = this.houseOf(b);
+    const reach = Math.hypot(b.w, b.d) / 2 + house.height(b.look.style) + (b.launchS < Infinity ? flownFar(mechanismAt(b.look.style, !!b.native), b.launchS) : 0);
     this.at.set(b.x, b.y, b.z);
     if (!this.inView(this.at, reach + SHADOW_REACH)) return false;
     const near = frame.camera.position.distanceTo(this.at) < DETAIL_RANGE[frame.quality];
@@ -480,13 +526,13 @@ export class Structures implements StructureVisuals {
   private wound(b: Building, dt: number): void {
     // Seen for the first time already damaged: the holes are simply there.
     const settled = b.seenS <= dt;
-    suffer(this.houses[b.type].relief(b.look.style), b.wounds, b.look.seed, b.complete ? b.look.damage : 0, b.blowS < BLOW_S ? b.blow : null, settled ? 0 : dt);
+    suffer(this.houseOf(b).relief(b.look.style), b.wounds, b.look.seed, b.complete ? b.look.damage : 0, b.blowS < BLOW_S ? b.blow : null, settled ? 0 : dt);
   }
 
   /** What fell in under a hole in the roof, and out under a hole in a wall. */
   private wreck(b: Building): void {
-    const relief = this.houses[b.type].relief(b.look.style);
-    const look = this.spare;
+    const relief = this.houseOf(b).relief(b.look.style);
+    const look = this.blank;
     look.r = b.look.r;
     look.g = b.look.g;
     look.b = b.look.b;
@@ -519,10 +565,14 @@ export class Structures implements StructureVisuals {
   // Defences
   // -------------------------------------------------------------------------
 
+  private readonly groundAt = (x: number, z: number): number => this.ctx.terrain.heightAt(x, z);
+  private readonly aimPose: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
+
   private aim(b: Building, e: Entity, frame: Frame): void {
     const { look } = b;
     const { sim, state, dt } = frame;
-    const { missile, drop, rest, lights } = aimOf(b.type);
+    const own = batteryAt(b);
+    const { missile, drop, rest, lights, still } = own?.aim ?? aimOf(b.type);
     const sinceShot = e.lastFireTick < 0 ? 1e6 : (state.tick - e.lastFireTick + frame.alpha) / TICKS_PER_SECOND;
     this.threat.guard(b, e, frame, sinceShot);
     const targetId = e.targetId ?? (sinceShot < 2 ? e.lastFireTargetId : null) ?? b.watch;
@@ -533,16 +583,19 @@ export class Structures implements StructureVisuals {
     let aimed: Vector3 | null = null;
     const round = frame.theatre?.intercepts.findLast((i) => i.batteryId === e.id);
     if (e.complete && target && target.hp > 0 && frame.sees(target)) {
-      const half = target.kind === 'structure' ? 0.5 : 0;
-      const dx = target.x / SUBTILES_PER_TILE + target.tileW * half - b.x;
-      const dz = target.y / SUBTILES_PER_TILE + target.tileH * half - b.z;
-      const flat = Math.hypot(dx, dz);
-      const ground = this.ctx.terrain.heightAt(b.x + dx, b.z + dz);
-      const lift = ground + (target.layer === 'air' ? 1.6 : 0.2) - (b.y + 0.35);
+      aimed = this.mark;
+      if (target.kind === 'structure') {
+        const [x, z] = [target.x / SUBTILES_PER_TILE + target.tileW / 2, target.y / SUBTILES_PER_TILE + target.tileH / 2];
+        aimed.set(x, this.groundAt(x, z), z);
+      } else {
+        const at = bodyAt(this.ctx.modules.units, target, frame.alpha, this.groundAt, this.aimPose);
+        aimed.set(at.x, at.y, at.z);
+      }
+      aimed.y += 0.15;
+      const [dx, dz] = [aimed.x - b.x, aimed.z - b.z];
       yaw = Math.atan2(dz, dx);
-      pitch = Math.max(-0.18, Math.min(1.2, Math.atan2(lift, flat))) + (missile ? 0.2 : 0);
+      pitch = Math.max(-0.18, Math.min(1.2, Math.atan2(aimed.y - (b.y + 0.35), Math.hypot(dx, dz)))) + (missile ? 0.2 : 0);
       b.idle = 0;
-      aimed = this.mark.set(b.x + dx, ground + (target.layer === 'air' ? 1.6 : 0.1), b.z + dz);
     } else if (e.complete && round) {
       // A flight it has just fired at.
       yaw = Math.atan2(round.y / SUBTILES_PER_TILE - b.z, round.x / SUBTILES_PER_TILE - b.x);
@@ -554,9 +607,9 @@ export class Structures implements StructureVisuals {
       if (b.idle > 4) yaw += Math.sin(b.idle * 0.35 + look.seed * 6) * dt * 0.35;
     }
     const k = 1 - Math.exp(-dt * 9);
-    look.yaw = wrap(look.yaw + wrap(yaw - look.yaw) * k);
+    look.yaw = still ? 0 : wrap(look.yaw + wrap(yaw - look.yaw) * k);
     look.pitch = ease(look.pitch, drop ? 0 : pitch, k);
-    if (e.complete && lights) this.threat.defence(b, missile, aimed);
+    if (e.complete && lights) this.threat.defence(b, missile, aimed, own?.light);
     look.recoil = missile ? 0.05 * Math.exp(-sinceShot * 7) : sinceShot < 0.45 ? 0.018 * (0.5 + 0.5 * Math.sin(sinceShot * 75)) : 0;
   }
 
@@ -576,7 +629,7 @@ export class Structures implements StructureVisuals {
     look.recoil = -1;
     if (!e.complete || !owner) return;
     const { superweapon } = owner.techTree;
-    const works = mechanismAt(look.style);
+    const works = mechanismAt(look.style, !!b.native);
     b.launchS += dt;
     if (!frame.reducedMotion && b.launchS > FLIGHT_S)
       for (const ev of sim.getPowerEvents(state.tick - 4)) {
@@ -603,7 +656,7 @@ export class Structures implements StructureVisuals {
   }
 
   private readiness(b: Building, e: Entity, frame: Frame): Mood {
-    if (b.launchS < mechanismAt(b.look.style).vent) return 'cover';
+    if (b.launchS < mechanismAt(b.look.style, !!b.native).vent) return 'cover';
     const owner = frame.sim.findPlayer(e.ownerId);
     const left = owner ? chargeLeft(owner) : Infinity;
     return left < CLEAR_S ? 'cover' : left < 60 ? 'drill' : 'calm';
@@ -615,7 +668,7 @@ export class Structures implements StructureVisuals {
 
   private site(b: { readonly type: StructureTypeId; readonly x: number; readonly y: number; readonly z: number; readonly w: number; readonly d: number; readonly look: Look }, progress: number): void {
     if (b.w * b.d < 2) return;
-    const look = this.spare;
+    const look = this.blank;
     look.r = b.look.r;
     look.g = b.look.g;
     look.b = b.look.b;
@@ -650,7 +703,7 @@ export class Structures implements StructureVisuals {
 
   private fumes(b: Building, e: Readonly<Entity>, frame: Frame): void {
     if (this.at.set(b.x, b.y, b.z).distanceTo(frame.camera.position) > SMOKE_RANGE) return;
-    const batch = this.houses[b.type].full;
+    const batch = this.houseOf(b).full;
     const { look } = b;
     const { windX, windZ } = this.ctx.env;
     const time = frame.reducedMotion ? look.seed * 10 : this.seconds;
@@ -711,22 +764,30 @@ export class Structures implements StructureVisuals {
 }
 
 export const pictures = PICTURES;
+const BASE_BATTERIES = BATTERY_NATIONS.map((nation): OwnId => `missile_emplacement@${nation}`);
 
 export async function create(ctx: ModuleContext): Promise<StructureVisuals> {
-  const kits: Kit[][] = [];
-  await inSlices(MODEL_IDS, (id) => kits.push(kitsOf(modelOf(id))));
+  // Only what somebody in this match can build.
+  const own = new Set((ctx.state?.players ?? []).flatMap((p) => OWN_IDS.filter((id) => partsOf(id)[1] === nationOf(p.techTree) && p.techTree.structures[partsOf(id)[0]])));
+  const stock = new Stock(ctx.quality, [...own]);
+  await inSlices(MODEL_IDS, (id) => stock.add(id));
+  await inSlices(stock.own, (id) => stock.addBattery(id));
   await breathe();
   const smoke = new Smoke(ctx.quality);
   await breathe();
-  return new Structures(ctx, kits, smoke);
+  return new Structures(ctx, stock, smoke);
 }
 
 export const scenes: ModuleExports<'structures'>['scenes'] = {
   nations: (ctx) => nations(ctx, new Structures(ctx)),
   lineup: (ctx) => lineup(ctx, new Structures(ctx)),
   crisis: (ctx) => crisis(ctx, new Structures(ctx)),
+  crisisBatteries: (ctx) => crisisBatteries(ctx, new Structures(ctx, Stock.full(ctx.quality, OWN_IDS))),
   stages: (ctx) => stages(ctx, new Structures(ctx)),
   night: (ctx) => night(ctx, new Structures(ctx)),
   launches: (ctx) => launches(ctx, new Structures(ctx)),
   ruins: (ctx) => ruins(ctx, new Structures(ctx)),
+  batteryRuins: (ctx) => batteryRuins(ctx, new Structures(ctx, Stock.full(ctx.quality, BASE_BATTERIES))),
+  batteries: (ctx) => batteries(ctx, new Structures(ctx, Stock.full(ctx.quality, BASE_BATTERIES))),
+  ownLaunches: (ctx) => ownLaunches(ctx, new Structures(ctx, Stock.full(ctx.quality, BASE_BATTERIES))),
 };

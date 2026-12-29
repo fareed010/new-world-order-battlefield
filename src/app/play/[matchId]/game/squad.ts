@@ -5,6 +5,7 @@
  */
 
 import { MCV_UNIT_ID, SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation } from '@/engine';
+import { mayHit } from '@/config/reach';
 import { MAX_UNITS_PER_COMMAND } from '@/engine/constants';
 import type { EntityId } from '@/shared/types';
 
@@ -98,7 +99,7 @@ export class Squad {
   give(order: SquadOrder, lead: Leader, target: Entity | null, aim: { x: number; z: number }): number {
     const { sim } = this.host;
     let units = this.members(lead);
-    if (order === 'attack' && target) units = units.filter((e) => sim.getUnitDef(e)!.weapon!.targets.includes(target.layer));
+    if (order === 'attack' && target) units = units.filter((e) => mayHit(sim.getUnitDef(e)!.weapon!, target));
     if (!units.length) return 0;
     let sent: boolean;
     if (order === 'follow') sent = this.march(units, lead, true);

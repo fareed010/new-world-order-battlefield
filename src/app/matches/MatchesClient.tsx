@@ -4,7 +4,8 @@ import { useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { relayStore } from '@/lib/relayClient';
 import { roomList } from '@/lib/roomList';
-import { PLAY_VS_AI, createPrivateBriefing, playVsAiUrl } from '@/lib/quickPlay';
+import { FIND_PLAYERS } from '@/config/playNames';
+import { createPrivateBriefing } from '@/lib/quickPlay';
 import MatchCard from '@/app/components/MatchCard';
 import { useJoinListed } from '@/app/components/useJoinListed';
 import { HomeLive, LiveBattles } from '@/app/home/HomeLive';
@@ -46,13 +47,13 @@ export default function MatchesClient() {
         {list.matches.length > 0 && <MatchFilters value={filters} onChange={setFilters} />}
         <p aria-live="polite" className={shown.length > 0 ? 'sr-only' : 'menu-empty'}>
           {list.status === 'offline'
-            ? 'No answer from HQ. Rooms come back when it does.'
+            ? 'No answer from the game server. Rooms come back when it does.'
             : list.status === 'loading'
               ? 'Looking for rooms…'
               : shown.length === 0
                 ? list.matches.length > 0
                   ? 'No room like that right now.'
-                  : 'Nobody is waiting. Open a room, or take a quick match.'
+                  : `Nobody is waiting. Open a room, or press ${FIND_PLAYERS}.`
                 : `${shown.length} ${shown.length === 1 ? 'room' : 'rooms'}`}
         </p>
         {shown.length > 0 && (
@@ -65,14 +66,9 @@ export default function MatchesClient() {
           </ul>
         )}
         {list.status === 'offline' ? (
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => roomList.refresh()} className="menu-act">
-              Try again
-            </button>
-            <button type="button" data-sfx="deploy" onClick={() => router.push(playVsAiUrl())} className="menu-act menu-act-plain">
-              {PLAY_VS_AI}
-            </button>
-          </div>
+          <button type="button" onClick={() => roomList.refresh()} className="menu-act menu-act-plain self-start">
+            Try again
+          </button>
         ) : holding ? null : (
           <Order label={creating ? 'Creating…' : 'Open a room'} note="Anyone can join it" disabled={creating} onClick={() => void create()} />
         )}

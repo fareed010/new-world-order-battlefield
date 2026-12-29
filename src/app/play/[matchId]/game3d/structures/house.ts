@@ -9,9 +9,9 @@ import { Shape, UNMOVED, kitsOf, levelAt, type Base, type Batch, type Look } fro
 import type { Relief } from './damage';
 import { FITTED, Kit, SHADE_SIZE, type Fit, type Level } from './kit';
 import type { SharedUniforms } from './material';
-import { MECHANISMS, type Mechanism } from './silo';
+import { MECHANISMS, OWN_MECHANISMS, type Mechanism } from './silo';
 import { LANDMARKS, ROOFS } from './modelsNation';
-import { siloWorks } from './modelsSilo';
+import { BUILDS, siloWorks } from './modelsSilo';
 import { mechanismAt, roofFits, standFit, styleAt, type Landmark, type RoofForm } from './nations';
 
 /** Where everything is seen from this frame. */
@@ -49,7 +49,8 @@ export class NationParts {
 
   private readonly silos: ReadonlyMap<Mechanism, { shape: Shape; kit: Kit }>;
 
-  constructor(shared: SharedUniforms, parent: Group, all: Batch[]) {
+  /** `own`: some nation in this match has its own weapons. */
+  constructor(shared: SharedUniforms, parent: Group, all: Batch[], own: boolean) {
     const make = (build: (k: Kit) => void) => {
       const kits = kitsOf({ w: 1, d: 1, build });
       const shape = new Shape({ w: 1, d: 1, build }, kits, 0, shared, parent);
@@ -58,13 +59,16 @@ export class NationParts {
     };
     this.roofs = mapKeys(ROOFS, (r) => make(r.build));
     this.towers = mapKeys(LANDMARKS, make);
-    this.silos = new Map(Object.values(MECHANISMS).map((m) => [m, make((k) => siloWorks(k, m))]));
+    const silos = new Map(Object.values(MECHANISMS).map((m) => [m, make((k) => siloWorks(k, m))]));
+    // Works that look the same and are only fired in another way are drawn as one.
+    if (own) for (const m of Object.values(OWN_MECHANISMS)) silos.set(m, silos.get(Object.values(MECHANISMS).find((c) => BUILDS[c.drill] === BUILDS[m.drill])!) ?? make((k) => siloWorks(k, m)));
+    this.silos = silos;
   }
 
-  extras(type: StructureTypeId, style: number, { w, d, shade }: Base): Extra[] {
+  extras(type: StructureTypeId, style: number, { w, d, shade }: Base, own: boolean): Extra[] {
     const a = styleAt(style);
     const on = (fit: Fit): Base => ({ fit, w, d, shade });
-    const silo = type === 'superweapon_site' ? [{ ...this.silos.get(mechanismAt(style))!, base: on(UNMOVED) }] : [];
+    const silo = type === 'superweapon_site' ? [{ ...this.silos.get(mechanismAt(style, own))!, base: on(UNMOVED) }] : [];
     if (!a) return silo;
     const stand = standFit(type);
     return [...silo, ...roofFits(type, a.roofForm).map((fit) => ({ ...this.roofs[a.roofForm], base: on(fit) })), ...(stand ? [{ ...this.towers[a.landmark], base: on(stand) }] : [])];
@@ -86,6 +90,8 @@ export class House {
     private readonly bare: Relief,
     private readonly parts: NationParts,
     private readonly eye: Eye,
+    /** Belongs to a nation whose own weapons are switched on. */
+    private readonly own = false,
   ) {}
 
   get full(): Batch {
@@ -98,7 +104,7 @@ export class House {
   }
 
   private dress(style: number): Dressed {
-    const extras = this.parts.extras(this.type, style, this.full.base);
+    const extras = this.parts.extras(this.type, style, this.full.base, this.own);
     const { w, d, map } = this.bare;
     const relief = { w, d, map: map.slice() };
     let height = this.full.height;

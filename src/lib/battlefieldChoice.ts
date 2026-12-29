@@ -6,7 +6,8 @@
 import { homelandOf } from '@/config/maps/battlefields';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { RANDOM_MAP_ID, WORLD_MAP_ID, isBattlefieldId, type BattlefieldId, type MapId } from '@/config/maps/catalog';
-import type { CountryId } from '@/shared/types';
+import { isAIDifficultyId, type AIDifficultyId, type CountryId } from '@/shared/types';
+import { defaultSkirmishDifficulty, type HistoryEntry } from './history';
 import { localStore } from './localStore';
 
 export const HOMELAND = 'homeland';
@@ -27,3 +28,12 @@ export function rivalsFor(nation: CountryId, mapId: MapId, battlesFought: number
   const others = PLAYABLE_NATION_ORDER.filter((id) => id !== nation);
   return mapId === WORLD_MAP_ID ? others : [others[battlesFought % others.length]];
 }
+
+/** The level follows the battles won. */
+export const AS_YOU_WIN = 'as-you-win';
+export type LevelChoice = AIDifficultyId | typeof AS_YOU_WIN;
+
+/** How strong the rivals of every quick battle are. Kept on this device. */
+export const levelChoice = localStore<LevelChoice>('rts.battle.level', () => AS_YOU_WIN, (raw) => (raw === AS_YOU_WIN || isAIDifficultyId(raw) ? raw : null));
+
+export const levelFor = (choice: LevelChoice, history: readonly HistoryEntry[]): AIDifficultyId => (choice === AS_YOU_WIN ? defaultSkirmishDifficulty(history) : choice);

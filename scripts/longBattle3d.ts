@@ -10,7 +10,7 @@
  *
  * Four hard AIs fight; seed 7 lasts 17 minutes, most others 12 to 14, with up to 200 units (--seed=6 --minutes=13). Between the minutes of the match the simulation runs as fast as it can; at each full minute
  * the camera stands over the thickest of the player's own units and the match runs at its real speed for three seconds.
- * Fails when any of those comes below 45 frames a second, or on an error on the page.
+ * Fails when any of those comes below 45 frames a second, when a drawing program is built after the loading screen (warmup.ts), or on an error on the page.
  * Not part of check:all: other programs on the graphics card count against it, so it takes both browser slots.
  */
 import { mkdirSync } from 'node:fs';
@@ -61,6 +61,7 @@ async function main(): Promise<void> {
       await sleep(3000);
       const quality = await ask<string>(page, 'begin()');
       let lowest = Infinity;
+      let late: string[] = [];
       const cdp = await page.context().newCDPSession(page);
       const slowBy = (rate: number) => cdp.send('Emulation.setCPUThrottlingRate', { rate });
       for (let minute = 1; minute <= MINUTES; minute++) {
@@ -76,11 +77,15 @@ async function main(): Promise<void> {
         console.log(`${String(minute).padStart(2)} min  ${String(p.fps).padStart(3)} fps (95% of frames within ${p.p95} ms, worst ${p.worst}), ${s.units} units, ${p.near} near the camera, step ${p.step} of Auto (${quality}), ${p.drawCalls} calls, ${(p.triangles / 1e6).toFixed(2)} M triangles, script ${p.cpuMs} ms`);
         if (!COSTS && p.fps < LEAST_FPS) faults.push(`minute ${minute}: ${p.fps} frames a second`);
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `minute-${minute}.jpg`), type: 'jpeg', quality: 75 });
+        // Before the costs: hiding parts of the picture one by one builds programs that no battle needs.
+        late = await ask<string[]>(page, 'late()');
         if (COSTS && minute === COSTS_AT_MINUTE) {
           for (const [name, ms] of await ask<[string, number][]>(page, `costs(${JSON.stringify(EFFORTS)})`)) console.log(`    ${ms.toFixed(2).padStart(6)} ms  ${name}`);
           break;
         }
       }
+      console.log(`drawing programs built after the loading screen: ${late.length}`);
+      if (late.length) faults.push(`built after the loading screen, where each may stop the picture: ${late.join(', ')} (game3d/warmup.ts)`);
       console.log(`lowest ${lowest} fps; ${((performance.now() - t0) / 1000).toFixed(0)} s`);
     } finally {
       await browser.close();

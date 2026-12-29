@@ -26,7 +26,7 @@ export function useJoinListed() {
       roomList.drop(listingId);
       roomList.refresh();
     } else if (err === 'OFFLINE') {
-      showToast({ title: 'Uplink offline', body: 'Could not reach HQ. Try again, or play vs AI.', tone: 'warning' });
+      showToast({ title: 'Uplink offline', body: 'Could not reach the game server. Try again, or play vs AI.', tone: 'warning' });
     }
   };
   return { busy, join, mine };

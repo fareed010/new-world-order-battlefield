@@ -23,9 +23,10 @@
 import { type ClientMessage, type ServerMessage } from '@/shared/types';
 import { createRelay, DISCONNECT_GRACE_MS, PARKED_HOLD_MS, type Relay, type RelayConnection, type RelayOptions } from '../../../server/relay';
 import { SOCKET_OPEN, type RelaySocket } from '../../../server/socket';
-import { RelayClient, getRelay, loadRejoin, type RegroupFailure } from '../relayClient';
+import { RelayClient, friendsStillHere, getRelay, loadRejoin, type RegroupFailure } from '../relayClient';
 import { isMuted, mutesInRoom, toggleMuted } from '../muted';
-import { askBeforeJoinLeaves, quickPlay } from '../quickPlay';
+import { JOIN_ANSWER_MS, askBeforeJoinLeaves, awaitReopen, createPrivateBriefing, joinAndSeat, quickPlay } from '../quickPlay';
+import { ERROR_COPY, TERMINAL_CODES } from '@/app/lobby/errors';
 import { readFileSync } from 'node:fs';
 import { join as joinPath } from 'node:path';
 import { dismissAllToasts, toastStore } from '@/app/toasts/toastStore';
@@ -294,7 +295,28 @@ async function main() {
     const snap2 = a.getSnapshot();
     assert(snap2.lobby?.phase === 'waiting' && !snap2.match, 'a is in the new room');
     assert(snap2.playerId !== seat && snap2.lobby.hostId === snap2.playerId, 'moving on adopts the fresh connection id');
-    assert(b.getSnapshot().regroupOffer?.code === snap2.lobby.matchId, "the squadmate is offered a's room");
+    assert(b.getSnapshot().regroupWaiting?.code === snap2.lobby.matchId, "the squadmate is offered a's room");
+  });
+
+  await test('after a private battle: the friends still at the report, and who was asked into the new room', async () => {
+    const { a, b } = await startMatch();
+    const { match, lobby, playerId } = a.getSnapshot();
+    const id = match!.matchId;
+    const other = b.getSnapshot().playerId!;
+    const name = lobby!.players.find((p) => p.id === other)!.name;
+    const here = (settings: Partial<NonNullable<typeof lobby>['settings']>) =>
+      friendsStillHere({ ...a.getSnapshot().lobby!, settings: { ...lobby!.settings, listed: false, quickPlay: false, ...settings } }, id, playerId).join();
+    assert(here({}) === name, `a friend still there is named (got "${here({})}")`);
+    assert(here({ listed: true }) === '' && here({ quickPlay: true }) === '', 'after a battle open to strangers nobody is');
+    assert(friendsStillHere(lobby, 'OTHER', playerId).length === 0, 'nor in another room than that of the battle');
+    for (const c of [a, b]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: match!.players[0].id }] } as unknown as ClientMessage);
+    await settle();
+    await a.regroup(500);
+    await settle();
+    const room = a.getSnapshot().lobby!.matchId;
+    assert(a.squadAsked(room)?.names.join() === name && a.squadAsked(id) === null, 'the new room knows who was asked');
+    const left = friendsStillHere({ ...b.getSnapshot().lobby!, settings: { ...lobby!.settings, listed: false, quickPlay: false } }, id, other);
+    assert(left.length === 0, `whoever went ahead is no longer at the report (got "${left.join()}")`);
   });
 
   await test('polish 26: a post-finish drop still gets the squad offer after the last squadmate regrouped', async () => {
@@ -307,13 +329,13 @@ async function main() {
     await settle(80);
     assert(a.getSnapshot().status === 'open', 'reconnected plainly');
     assert(socketOf(a).sent.some((m) => m.type === 'REGROUP' && (m as { watch?: boolean }).watch === true), 'the plain reconnect proves its seat (REGROUP watch)');
-    assert(a.getSnapshot().lastError === null && a.getSnapshot().regroupOffer === null, 'the watch raises no error and no offer yet');
+    assert(a.getSnapshot().lastError === null && a.getSnapshot().regroupWaiting === null, 'the watch raises no error and no offer yet');
     // b is the last connected seat: its regroup destroys the finished room.
     const moved = await b.regroup(500).catch((f: RegroupFailure) => f);
     assert(!('code' in moved) && moved.kind === 'moved', `b moves (got ${JSON.stringify(moved)})`);
     await settle();
     const code = b.getSnapshot().lobby?.matchId;
-    assert(code !== undefined && a.getSnapshot().regroupOffer?.code === code, `a is offered b's room (got ${JSON.stringify(a.getSnapshot().regroupOffer)})`);
+    assert(code !== undefined && a.getSnapshot().regroupWaiting?.code === code, `a is offered b's room (got ${JSON.stringify(a.getSnapshot().regroupWaiting)})`);
     const result = await a.regroup(500).catch((f: RegroupFailure) => f);
     assert('kind' in result && result.kind === 'offer' && result.code === code, `a's own Regroup lands on b's room (got ${JSON.stringify(result)})`);
   });
@@ -328,7 +350,7 @@ async function main() {
     assert(code === 'WRONG_PHASE', `expected WRONG_PHASE, got ${code}`);
   });
 
-  await test("regroup() resolves with a squadmate's offer and raises no offer toast", async () => {
+  await test("regroup() resolves with a squadmate's offer and raises no second one", async () => {
     const { a, b } = await startMatch();
     // Finish the match on the relay: both seats report match_over (the relay's result vote).
     const winnerId = a.getSnapshot().match!.players[0].id;
@@ -339,12 +361,11 @@ async function main() {
     const first = await a.regroup(500).catch((f: RegroupFailure) => f);
     assert(!('code' in first) && first.kind === 'moved', `the first regroup moves its sender (got ${JSON.stringify(first)})`);
     await settle();
-    // b saw a's offer (a squadmate's regroup: shown as a toast); dismiss it, then b presses Regroup itself.
-    assert(b.getSnapshot().regroupOffer !== null, "a squadmate's regroup is offered");
-    b.clearRegroupOffer();
+    const offered = b.getSnapshot().regroupWaiting;
+    assert(offered !== null, "a squadmate's regroup is offered");
     const second = await b.regroup(500);
     assert(second.kind === 'offer', `expected an offer, got ${second.kind}`);
-    assert(b.getSnapshot().regroupOffer === null, 'own regroup answer is not shown as an offer toast');
+    assert(b.getSnapshot().regroupWaiting === offered, 'the answer to an own regroup is no second offer');
   });
 
   await test('lockstep traffic sent while a regroup is in flight earns no WRONG_PHASE toast (playtest 3)', async () => {
@@ -752,7 +773,7 @@ async function main() {
     const code = b.getSnapshot().lobby!.matchId;
     await settle();
     snap = a2.getSnapshot();
-    assert(snap.regroupOffer?.code === code, `the released seat gets b's regroup offer (got ${JSON.stringify(snap.regroupOffer)})`);
+    assert(snap.regroupWaiting?.code === code, `the released seat gets b's regroup offer (got ${JSON.stringify(snap.regroupWaiting)})`);
     const r = await a2.regroup().catch((f: RegroupFailure) => { throw new Error(`a2 regroup: ${f.code} ${f.message}`); });
     assert(r.kind === 'offer' && r.code === code, `Regroup answers with the squad's room (got ${JSON.stringify(r)})`);
     // No parking (polish loop 33: a parked seat still votes, so b alone could not end the battle).
@@ -1208,6 +1229,36 @@ async function main() {
     assert(lobby?.phase === 'waiting' && a.isSquadBriefing(lobby.matchId), 'the new room is a squad room');
   });
 
+  for (const how of ['quick match', 'code', 'create'] as const) {
+    await test(`an answer that comes after "the game server did not answer" leaves nobody in a room (${how})`, async (r) => {
+      const host = client();
+      await host.connect();
+      host.createRoom('HOST', { listed: true });
+      await settle();
+      const code = host.getSnapshot().lobby!.matchId;
+      const late = getRelay();
+      await late.ensureConnected(1000);
+      await settle();
+      net.latencyMs = JOIN_ANSWER_MS + 300;
+      const went: string[] = [];
+      dismissAllToasts();
+      if (how === 'quick match') await quickPlay((url) => went.push(url));
+      else if (how === 'code') await joinAndSeat({ code }, (url) => went.push(url));
+      else await createPrivateBriefing();
+      assert(toastStore.getSnapshot().some((x) => x.title === 'The game server did not answer'), 'he is told that nobody answered');
+      net.latencyMs = 0;
+      await settle(900);
+      const there = host.getSnapshot().lobby!.players.map((p) => p.name);
+      assert(r.roomCount === 1 && there.join() === 'HOST', `only the host waits in a room (${r.roomCount} rooms, ${there})`);
+      assert(late.getSnapshot().lobby === null && !went.length, `and his own page knows of no room (${late.getSnapshot().lobby?.matchId}, ${went})`);
+      // The next try is an ordinary one.
+      await joinAndSeat({ code }, (url) => went.push(url));
+      assert(late.getSnapshot().lobby?.matchId === code && went.join() === '/lobby', 'the next try gets him in');
+      dismissAllToasts();
+      late.disconnect();
+    });
+  }
+
   await test('polish 62: PLAY while hosting a waiting room asks first and sends no QUICK_PLAY until confirmed', async () => {
     const relay = getRelay();
     await relay.connect();
@@ -1232,7 +1283,7 @@ async function main() {
     toast.actions!.find((a) => a.label === 'Back to room')!.onClick();
     assert(navigated.join() === '/lobby', `Back to room goes to the lobby (${navigated})`);
     assert(!sent.includes('QUICK_PLAY'), 'Back to room sends no QUICK_PLAY');
-    toast.actions!.find((a) => a.label === 'Leave and quick play')!.onClick();
+    toast.actions!.find((a) => a.label === 'Leave and find players')!.onClick();
     await settle(80);
     assert(sent.includes('LEAVE_ROOM') && sent.includes('QUICK_PLAY'), `confirming leaves then quick plays (${sent})`);
     relay.send = realSend;
@@ -1286,6 +1337,35 @@ async function main() {
     relay.send = realSend;
     dismissAllToasts();
     relay.disconnect();
+  });
+
+  await test('loop 215: an invite opened on a page older than the relay asks for a reload, not for a quick match', async (relay) => {
+    // The relay was updated: to it, everything this page sends comes from the version before.
+    const connect = relay.connect;
+    const stale = (ws: Parameters<typeof connect>[0], address?: string) => {
+      const conn = connect(ws, address);
+      return {
+        ...conn,
+        message: (data: string) => {
+          const m = JSON.parse(data) as { protocolVersion?: number };
+          conn.message(JSON.stringify(m.protocolVersion === undefined ? m : { ...m, protocolVersion: m.protocolVersion - 1 }));
+        },
+      } as ReturnType<typeof connect>;
+    };
+    net.relay = { ...relay, connect: stale } as Relay;
+    const page = getRelay();
+    const status = (await page.checkCode('ABCDE'))?.status;
+    assert(status === 'PROTOCOL_MISMATCH', `the code check says that the page is old (${status})`);
+    const joined = await joinAndSeat({ code: 'ABCDE' }, () => {}, { toastErrors: false });
+    assert(joined === 'PROTOCOL_MISMATCH', `so does the join of a returning player (${joined})`);
+    assert(await awaitReopen('ABCDE', { stillWanted: () => true, intervalMs: 5, totalMs: 200 }), 'a squad that waits for its room to reopen does not wait in vain');
+    page.disconnect();
+    const src = readFileSync(joinPath(__dirname, '..', '..', 'app', 'join', 'InviteLanding.tsx'), 'utf8');
+    const screen = src.indexOf('TERMINAL_CODES.has(e)) return <RemovedScreen');
+    assert(screen > 0 && screen < src.indexOf('to get into another one'), 'the invite page shows the screen with Reload before it offers a quick match');
+    const lobby = readFileSync(joinPath(__dirname, '..', '..', 'app', 'lobby', 'LobbyClient.tsx'), 'utf8');
+    assert(/TERMINAL_CODES\.has\(err\.code\) && !lobby && inviteCode === null\) \{/.test(lobby), '/lobby?code= leaves the refusal to the invite page (it went round for ever)');
+    assert(ERROR_COPY.PROTOCOL_MISMATCH.action?.kind === 'reload' && TERMINAL_CODES.has('VERSION_MISMATCH'), 'and that screen has Reload');
   });
 
   await test('polish 62: a debounced host edit flushed by Ready does not leave its draft stuck once answered', async () => {

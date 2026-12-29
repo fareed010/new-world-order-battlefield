@@ -21,7 +21,8 @@ export interface Running {
   enclosed: number;
 }
 
-const RUNNING = {
+/** How each kind of machine sounds. A nation's own weapon may name one of these, or bring one of its own (src/app/arsenal). */
+export const RUNNING = {
   tank: {
     layers: [
       { sound: 'run_tank', made: 'diesel', level: [0.42, 0.85], pitch: [0.72, 1.35] },
@@ -61,6 +62,11 @@ const RUNNING = {
     reach: 6.5,
     enclosed: 0.85,
   },
+  fpv: {
+    layers: [{ sound: null, made: 'scream', level: [0.6, 1], pitch: [0.8, 1.15] }],
+    reach: 6.5,
+    enclosed: 0,
+  },
   ship: {
     layers: [
       { sound: 'run_ship', made: 'ship', level: [0.4, 0.75], pitch: [0.8, 1.2] },
@@ -87,19 +93,33 @@ const RUNNING = {
   },
 } as const satisfies Record<string, Running>;
 
+/** The same kind of machine in another voice: higher or deeper (1 = as it is). */
+export const voiced = (machine: Running, pitch: number): Running => ({
+  ...machine,
+  layers: machine.layers.map((l) => ({ ...l, pitch: [l.pitch[0] * pitch, l.pitch[1] * pitch] as const })),
+});
+
 /** Unit types that do not sound like the rest of their kind. */
 const BY_TYPE: Readonly<Record<string, keyof typeof RUNNING>> = {
   recon_buggy: 'buggy',
   dingo_raider: 'buggy',
   raijin_walker: 'walker',
   talon_vtol: 'jet',
+  fpv_drone: 'fpv',
   gunboat: 'boat',
   hover_transport: 'hovercraft',
 };
 
-/** Null = it goes on its own feet. */
-export function runningOf(typeId: string, def: { readonly category: UnitCategory; readonly armorClass: string }): Running | null {
-  const own = BY_TYPE[typeId];
+/** What the sound of a unit's own movement depends on. */
+export interface Mover {
+  readonly id: string;
+  readonly category: UnitCategory;
+  readonly armorClass: string;
+}
+
+/** What every nation shares: the game asks runningOf in src/app/arsenal. Null = it goes on its own feet. */
+export function commonRunning(def: Mover): Running | null {
+  const own = BY_TYPE[def.id];
   if (own) return RUNNING[own];
   switch (def.category) {
     case 'infantry':
@@ -114,8 +134,8 @@ export function runningOf(typeId: string, def: { readonly category: UnitCategory
 }
 
 /** Feet: tiles between two footfalls, the sound of one, and how far it carries. Null = no feet. */
-export function footfallOf(typeId: string, def: { readonly category: UnitCategory; readonly armorClass: string }): { stride: number; sound: 'step' | 'stomp'; reach: number; level: number } | null {
-  if (typeId === 'raijin_walker') return { stride: 0.44, sound: 'stomp', reach: 3.5, level: 0.8 };
+export function footfallOf(def: Mover): { stride: number; sound: 'step' | 'stomp'; reach: number; level: number } | null {
+  if (def.id === 'raijin_walker') return { stride: 0.44, sound: 'stomp', reach: 3.5, level: 0.8 };
   if (def.category !== 'infantry') return null;
   return { stride: 0.27, sound: 'step', reach: 1.6, level: def.armorClass === 'none' ? 0.4 : 0.6 };
 }

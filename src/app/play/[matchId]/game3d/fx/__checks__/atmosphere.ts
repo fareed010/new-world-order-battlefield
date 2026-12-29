@@ -12,6 +12,7 @@ import type { Stage } from '../stage';
 import './firing';
 import './movers';
 import './flights';
+import './scars';
 
 const SIZE = 80;
 const DT = 1 / 30;

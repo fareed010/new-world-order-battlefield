@@ -3,7 +3,7 @@
  * is up: shader programs, compiled side by side by the driver, and textures.
  */
 
-import { BackSide, BufferGeometry, DoubleSide, FrontSide, Material, Mesh, MeshDepthMaterial, PointLight, Scene, ShaderMaterial, Texture, type Camera, type Object3D, type WebGLRenderer, type WebGLRenderTarget } from 'three';
+import { BackSide, DoubleSide, FrontSide, Light, Material, Mesh, MeshDepthMaterial, PlaneGeometry, Scene, Texture, type Camera, type InstancedMesh, type MeshStandardMaterial, type Object3D, type WebGLRenderer, type WebGLRenderTarget } from 'three';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { breathe, inSlices } from './offthread';
 
@@ -25,9 +25,8 @@ const COMPILE_MS = 8000;
 
 type Compiler = Omit<Warmth, 'passes' | 'veils'>;
 
-/** Programs of what is drawn alone, away from the lights and the haze of the scene: into a shadow map, a probe or a post pass. */
-async function compileApart({ renderer, camera, target, over }: Compiler, meshes: readonly (readonly [Mesh, Material])[]): Promise<unknown> {
-  const nowhere = new Scene();
+/** Programs of what is drawn alone, away from the haze of the scene: into a probe or a post pass (`nowhere`), or by its lights into a shadow map. */
+async function compileApart({ renderer, camera, target, over }: Compiler, meshes: readonly (readonly [Mesh, Material])[], nowhere = new Scene()): Promise<unknown> {
   const compiled: Promise<unknown>[] = [];
   await inSlices(meshes, ([mesh, material]) => {
     if (over()) return;
@@ -56,46 +55,62 @@ export async function compileModule(to: Compiler, object: Object3D): Promise<voi
 /** Which faces throw the shadow, as WebGLShadowMap chooses them. */
 const SHADOW_SIDE = { [FrontSide]: BackSide, [BackSide]: FrontSide, [DoubleSide]: DoubleSide } as const;
 
+/** three makes another program of the same material for a mesh that differs in one of these. */
+function build(mesh: Mesh): string {
+  const { isInstancedMesh, instanceColor } = mesh as Partial<InstancedMesh>;
+  const { normal, color } = mesh.geometry.attributes;
+  return [isInstancedMesh, !!instanceColor, !!normal, color?.itemSize].join();
+}
+
+/** What throws a mesh's shadow, made ready as WebGLShadowMap does it before each draw. */
+function shadowOf({ material, customDepthMaterial }: Mesh): Material {
+  const { side, shadowSide, map, alphaMap, alphaTest } = material as MeshStandardMaterial;
+  return Object.assign(customDepthMaterial ?? new MeshDepthMaterial(), { side: shadowSide ?? SHADOW_SIDE[side], map, alphaMap, alphaTest });
+}
+
+/** The lights of a scene without its haze: a shadow map is drawn with these, and a program is made for a number of lights. */
+function lightsOf(scene: Scene): Scene {
+  const lights: Object3D[] = [];
+  scene.traverseVisible((o) => {
+    if (o instanceof Light) lights.push(o);
+  });
+  const lit = new Scene();
+  lit.traverseVisible = (each) => lights.forEach(each);
+  return lit;
+}
+
 export async function warmUp(to: Warmth): Promise<void> {
   const { renderer, scene, camera, target, passes, veils, over } = to;
   const seen = new Set<Material>();
+  const met = new Set<string>();
   const drawn: Mesh[] = [];
   const apart: [Mesh, Material][] = [];
-  const flashes: Object3D[] = [];
-  scene.traverseVisible((o) => {
-    if (o instanceof PointLight) flashes.push(o);
-  });
+  const shadows: [Mesh, Material][] = [];
+  const first = (...what: unknown[]) => met.size < met.add(what.join()).size;
   scene.traverse((o) => {
     const mesh = o as Mesh;
     if (!mesh.material || Array.isArray(mesh.material)) return;
     const { material, customDepthMaterial } = mesh;
-    if (mesh.castShadow && customDepthMaterial && !seen.has(customDepthMaterial)) {
-      seen.add(customDepthMaterial);
-      apart.push([mesh, customDepthMaterial]);
-    }
-    if (seen.has(material)) return;
+    const kind = build(mesh);
     seen.add(material);
-    drawn.push(mesh);
-    if (mesh.castShadow && !customDepthMaterial) apart.push([mesh, new MeshDepthMaterial({ side: material.shadowSide ?? SHADOW_SIDE[material.side] })]);
+    if (first(material.id, kind)) drawn.push(mesh);
+    // With a material of its own for it, it may throw one later: some do only while the camera is near.
+    if (!mesh.castShadow && !customDepthMaterial) return;
+    if (customDepthMaterial) seen.add(customDepthMaterial);
+    if (first('shadow', customDepthMaterial?.id ?? material.id, kind)) shadows.push([mesh, shadowOf(mesh)]);
   });
   for (const v of veils) if (v instanceof Mesh && v.material instanceof Material) apart.push([v, v.material]);
-  const triangle = new BufferGeometry();
-  for (const m of passes.flatMap(materialsOf)) apart.push([new Mesh(triangle), m]);
+  // As the full-screen triangle of a pass: corners and places on the picture, nothing else.
+  const sheet = new PlaneGeometry().deleteAttribute('normal');
+  for (const m of passes.flatMap(materialsOf)) apart.push([new Mesh(sheet), m]);
   const compiled: Promise<unknown>[] = [];
   await inSlices(drawn, (mesh) => {
     if (over()) return;
     renderer.setRenderTarget(target);
     compiled.push(renderer.compileAsync(mesh, camera, scene));
-    // From orbit the battlefield is hidden and its flashes with it, and a program is made for a number of lights:
-    // what draws the sky and the Earth is needed for both.
-    if (mesh.material instanceof ShaderMaterial) {
-      for (const l of flashes) l.visible = !l.visible;
-      compiled.push(renderer.compileAsync(mesh, camera, scene));
-      for (const l of flashes) l.visible = !l.visible;
-    }
     renderer.setRenderTarget(null);
   });
-  compiled.push(compileApart(to, apart));
+  compiled.push(compileApart(to, apart), compileApart(to, shadows, lightsOf(scene)));
   await orTooLong(Promise.all(compiled));
 
   const textures = new Set<Texture>();

@@ -41,6 +41,8 @@ commands do. The full contract, with the drawing budget, is [loops/00-contract.m
 - `frame.ts` turns the match into the `Frame` that modules read, and is the one place that applies fog of war. Never read
   `SimState` around it, or hidden enemies show.
 - `heightAt(x, z)` from the terrain is the only source of ground height. 1 unit is 1 tile, X east, Z south, Y up.
+- `drawnAt.ts` is the only source of how high a unit is drawn, for aim, bars, marks, shots and sounds alike. What flies at a
+  height of its own gets it in `flightUp` there; the lint rule `frontline/flight-height` refuses a number elsewhere.
 - `pacing.ts` lowers the drawing effort when frames come slowly. `BattleView.ts` is what `GameController` draws through.
 - **2D fallback:** `useBattleWorld.ts` keeps the 2D canvas (`game/renderer.ts`) without WebGL2, when 3D cannot be built, or
   when the player picks 2D. The HUD and orders work on both, so try a HUD or input change in both.
@@ -87,6 +89,7 @@ Advice is client code. It reads the simulation, respects fog, and acts only thro
 | `game/selfDrive.ts`, `game/squad.ts`, `game/rideChoice.ts` | R, the squad, and which unit V takes |
 
 `ordersLine.ts` in `game/__checks__` goes through thousands of states of the line: with money and a producer there is always something to press.
+`npm run test:corners -- --only=words,desk` lays out every line of every nation in a real browser, on phones and on a desktop: no word is cut, split or covered. Its states are in `scripts/orderLines.ts`.
 `npm run standin` plays whole battles by pressing only what the line shows, so run it after a change to any of these.
 
 ## 2. Nations, seats, roles and alliances (engine model)
@@ -109,9 +112,9 @@ The full design is [superpowers-design.md](superpowers-design.md); the step-by-s
 - **Skirmish modes** (`src/lib/skirmish.ts`, `planSkirmish`): `ffa` (the default, builds the legacy config byte
   for byte), `open`, `balanced`, `blocs`, `locked`. Online rooms use `RoomSettings.diplomacy`: `off` (default),
   `open`, `blocs`, `locked`.
-- **Starting places**: a map's `spawns`, or its `starts` in matches with `finalRules` (Brazil, China, Japan, Russia, United Kingdom), where two equal
+- **Starting places**: a map's `spawns`, or its `starts` in matches with `finalRules` (Brazil, China, Japan, Russia, United Kingdom, World War), where two equal
   nations win about as often from either of the first two. The relay draws which of them a room's first nation takes, and swaps
-  them when two nations regroup after a match.
+  them when two nations regroup after a match. World War has `manyStarts` too, for three nations or more.
 - **AI**: `src/config/ai.ts` holds four difficulty profiles, `easy`, `medium`, `normal` and `hard`, once for each generation of rules;
   `aiProfiles` picks the table, and new matches play by `FINAL_AI_DIFFICULTIES`. The AI issues
   ordinary commands through the same queue; online AI nations run on every client (LocalAIDriver) and are
@@ -127,11 +130,14 @@ The full design is [superpowers-design.md](superpowers-design.md); the step-by-s
 | `FEED_SCHEMA_VERSION` | `src/shared/types.ts` | The public feed gains a field. Additive only; see [feed-schema.md](feed-schema.md). |
 
 **Match settings.** A rule change never alters an old match: it goes behind an optional field of `MatchConfig`, absent = as before, and its numbers
-go into a file of their own in `src/config`. New matches carry all of them: `mapEvents` (if chosen), `airlift`, `raids`, `navies`, `steadyWar`, `longGuns`, `spacing`,
-`lastingOre`, `bigFights` (`bigFights.ts`) and `finalRules` (`finalRules.ts`: gunners who need time to find a driver's range, road speed,
-the long war; the nations' present bonuses, even starting places and AI levels depend on it too). World Crisis has `theatre` instead and builds its
-config in one place, `src/config/theatre/match.ts`. A new setting has to be switched on in `src/lib/skirmish.ts` and `server/relay.ts`, and
-in the scripts that build a config of their own: `balance.ts`, `fights.ts`, `standIn.ts` and `/dev3d`. Hash new state only when it is set.
+go into a file of their own in `src/config`. Every new battle spreads `NEW_BATTLE` (`countries.ts`), the one place where a setting is
+switched on: `airlift`, `raids`, `navies`, `steadyWar`, `longGuns`, `spacing`, `lastingOre`, `bigFights` (`bigFights.ts`), `finalRules` (`finalRules.ts`: gunners who need
+time to find a driver's range, road speed, the long war; the nations' present bonuses, even starting places and AI levels depend on it too), `nativeArms`
+(`src/config/arsenal`: each nation's own weapons) and `drones` (FPV drones; a custom battle can go without). A new setting does not compile until it is decided there, and ESLint (`frontline/new-battle`) refuses a config that leaves
+`NEW_BATTLE` out. `mapEvents` is the host's choice. A battle that has begun keeps its config, also when it is reloaded or rejoined. World Crisis has `theatre` instead and builds its
+config in one place, `src/config/theatre/match.ts`: both sides have the common weapons there, but for the pairs of `SIDE_NUMBERS` (`config/theatre/forces.ts`); its FPV drones follow `drones` too, with numbers of their own (`config/theatre/drones.ts`). A setting that changes what a nation builds
+is also named in `TECH_RULES` (`countries.ts`); menus show `playedTree`. To see what one changes: `npm run balance -- --without=nativeArms`, `npm run standin -- --without=nativeArms`,
+`/dev3d?arms=0`; one that is still off: `--with=`. Hash new state only when it is set.
 
 **Golden baseline.** `src/engine/__checks__/golden.json` holds fixed-seed per-part hash sequences (3 seeds × 2
 configs, ticks 0..6000). `npm run test:determinism` asserts them on every run. Legacy free-for-all and skirmish
@@ -154,15 +160,16 @@ While working, `npm run check:all` runs the first four side by side, in about a 
 do. It compiles the checks once (`scripts/checkBundle.ts`), keeps ESLint's result for unchanged files, and starts what took
 longest last time first; `-- --times` lists every part, `-- --only=det` runs some. The first run on a fresh clone takes longer.
 
-Before every commit `.githooks/pre-commit` runs `npm run check:commit`: the files being committed are typechecked by themselves, about
-ten seconds, so a file left out or a line of somebody's unfinished work does not reach the branch. `npm install` sets the hook up.
+Before every commit `.githooks/pre-commit` runs `npm run check:commit`: the files being committed are typechecked by themselves, in ten
+seconds on a quiet machine and up to forty on a busy one (at once when no code is staged), so a file left out or a line of somebody's unfinished work does not reach the branch. `npm install` sets the hook up.
 GitHub runs `check:all` and the build on every push (`.github/workflows/check.yml`).
 
 `npm run check:for` names which of the reports and browser tests below the changed files need (`scripts/checksFor.ts`), and with `-- --run` runs the short ones.
 Claude Code finds its skills and agents for this project in `.claude/`: `/fix`, `/feature`, `/faster`, `/balance`, `/work`, `/verify` and `/break-it`.
 
-The reports and browser tests below are not part of these. The browser tests (`test:online3d`, `test:crisis`, `test:soak`, `test:long`, `test:corners`, `test:sound`, `test:war-sound`, and the reports `test:play` and
-`test:fight`) need Chrome, and start the dev server when it is not running.
+The reports and browser tests below are not part of these. The browser tests (`test:online3d`, `test:crisis`, `test:soak`, `test:long`, `test:corners`, `test:menus`, `test:sound`, `test:war-sound`, and the reports `test:play` and
+`test:fight`) need Chrome, and start the dev server when it is not running. It stands on port 3100, or on `DEV_PORT`: in a worktree run
+`DEV_PORT=3417 npm run test:corners`, with any free port, so that your own code is tested. A server that serves another folder is refused.
 
 `npm run balance` plays AI-vs-AI duels between every pair of nations and prints win rates and match length (a report,
 not a check). Run it after changes to `src/config` or the AI: 45-55% per nation, 65-75% for a level against the one below (`-- --versus=normal,hard`) and 10-18 minutes are the aim.
@@ -179,14 +186,16 @@ they get (a report; `bigFights` in the determinism checks holds the bounds). Run
 changes to `src/config/bigFights.ts`, and with and without `-- --without=finalRules` after changes to `src/config/finalRules.ts`.
 `npm run standin` has a player who only follows Field orders play skirmishes at every level, and prints how many he wins and how
 much money lies unused. With `-- --campaign` (or `--campaign=dry-wind,grey-channel`) he plays the operations instead, and presses
-Send army where the goal is to hold buildings. Run it after changes to `src/config/campaign.ts` or to what Field orders say. The aim at Regular is 45-65%; he wins far more (see
+Send army where the goal is to hold buildings; `--levels=easy,medium,normal` plays them at every level the campaign offers. Run it after changes to `src/config/campaign.ts` or to what Field orders say. The aim at Regular is 45-65%; he wins far more (see
 [loops/README.md](loops/README.md)). Compare runs on the same seeds, and expect 40 battles to swing by several wins.
 
 `npm run test:soak` plays three whole matches in one tab, in about five minutes. Run it after changes to the 3D
 view, the results or anything that lives as long as a match.
 
-`npm run test:long` watches the frame rate through fifteen minutes of a four-nation battle, in about four minutes. Run it after
-changes to what is drawn or to `pacing.ts`; with `-- --costs` it lists what each step of Auto and each part of the picture
+`npm run test:long` watches the frame rate through fifteen minutes of a four-nation battle, in about four minutes. It also
+fails when a drawing program is built after the loading screen, as each may stop the picture: a mesh that first appears in
+battle needs a hidden sample in the scene from the start (`warmup.ts`, `fx/prizes.ts`). Run it after changes to what is drawn or
+to `pacing.ts`; with `-- --costs` it lists what each step of Auto and each part of the picture
 saves. It waits until no other browser test runs, but other programs that use the graphics card still count against it.
 
 `npm run test:fight` stages the same fight in the command view at three screen sizes, at dusk, at night, in snow and in the
@@ -201,7 +210,11 @@ speed over a slow line, and fails if the two games differ or one shows what fog 
 
 `npm run test:corners` plays the corners that ordinary play seldom reaches, in about two minutes: no WebGL2, a snowy night
 on low graphics with reduced motion, a graphics card lost while loading and on a unit, the nation's fall on a unit, leaving from one, and
-five small screens on which no button may cover another. Run it after touching how a match starts, ends or falls back to 2D, or where the battle's buttons stand (`-- --only=lost` picks a case).
+five small screens on which no button may cover another. FPV drones are sent and suffered
+there too, by mouse, finger, gamepad and in 2D. Run it after touching how a match starts, ends or falls back to 2D, or where the battle's buttons stand (`-- --only=lost` picks a case).
+
+`npm run test:menus` goes through the menus at a desktop and at phone sizes: what is in sight, what "More below" hides, whether a button
+shows that it is pressed, how often a setting sounds, whether the first picture is that of the live scene, and what stands on the loading screen. `--only=press,sound` runs parts of it.
 
 `npm run test:online3d` takes one to two minutes. Two real browsers and an AI nation play one 3D match through the real relay over a line with 150 to 200 ms delay
 each way: they drive, shoot, one falls, one page reloads, one line is cut, an alliance forms and wins. It fails
@@ -229,11 +242,37 @@ Before a release, follow that checklist.
 - **A country trait or unit:** edit `src/config/countries.ts`. The content hash changes by itself. Update
   [country-facts.md](country-facts.md) and the nations table in [player-guide.md](player-guide.md); the docs
   check tells you what is missing. Its lead unit and plan are in
-  `src/config/leadUnits.ts`; copy a changed plan into the guide's plan table by hand. If stats move, re-record `STATS_FINGERPRINT` in
+  `src/config/leadUnits.ts`; copy changed words into the guide's table by hand (the docs check compares them). If stats move, re-record `STATS_FINGERPRINT` in
   `src/engine/__checks__/tone.ts` with a note.
+- **FPV drones** (`drones`): every number is in `src/config/arsenal/drones.ts`, every rule of a flight in `src/engine/drones.ts`; a team's launch is an ordinary attack (`WeaponDefinition.sends`, `Simulation.launchDrones`).
+  A drone is a unit in the layer `air` with `Entity.flight`; only a `droneGun` hits it, so ask `mayHit(weapon, target)` (`src/config/reach.ts`), never the layer. What a player or the AI is told before a launch comes from
+  `Simulation.droneForecast`, which knows only what that nation knows. `drones.ts` in `__checks__` keeps the rules; `droneArrival.ts` says how many arrive beside which escort: change a gun and look there first.
+  What a person sees and is told from above is in `game/droneDesk.ts` (words, which team answers, the button, the warning; its `DroneWatch` is stepped every tick, as a drone whose flight is over is there for one
+  tick only) and `game/droneMarks.ts` (rings and marks, over 3D and 2D alike). A flight's end reaches both pictures as `RenderInput.droneFx`; `firedOf` answers null for a launch, or a rocket would cross the map. A drone in the
+  air is not picked, selected or counted as army (`pick`, `mayCommandUnit`).
+  Flown by hand they are in `game/dronePilot.ts` (from the press at the team to the view from above; it shows the drone where the input just sent will have it, by the simulation's own `stepFlight`), owned by `ViewControl.sortie`;
+  the camera's height, lens and lean are in `game3d/camera/fpv.ts`, everything written over the picture in `game/goggles.ts`. One press is one drone: only `DronePilot.press()` sends a launch, and it waits for the simulation's answer.
+  Why a flight ended is told by `endWords` alone, to the pilot and on the map; `DroneWatch.tally` counts launches, hits and drones shot down for the report. Every drone's mark is in `taken`, so a new label on the map goes through `keepOut.ts` or it hides one.
+  How a computer player uses them is in `src/engine/ai/DroneForce.ts`, its numbers in `src/config/ai.ts` (`AI_DRONES`). `npx tsx src/engine/__checks__/droneMatches.ts --table --seed=<a new one> --jobs=3` plays about 3,400 whole matches
+  and prints everything that must come out beside its bounds: losses by worth and by number, what a launch and a team bring back, arrival, dead teams, who wins with drones against without, and what the switch does to
+  each nation. `--play=both,one,nations`, `--levels=` and `--matches=` take a part of it; `--why` says how teams die and drones miss. Tune on some seeds, judge on others. `droneWorth.ts` keeps what equal money and one
+  launch do; `droneAi.ts` keeps the rules of the orders. `droneAbuse.ts` keeps what tricks do not bring, and `droneHand.ts` in
+  `game/__checks__` lets a stand-in fly every launch by hand in whole battles (its flags are in its head). The one Field order about the first enemy drone is `game/droneLesson.ts`.
+- **A nation's own weapon** (`nativeArms`): `russia` is the example. Its name, numbers, `trait` and `plural` go into the nation's file in `src/config/arsenal`, its sound, shot and
+  silhouette into the nation's block in the file of its slot in `src/app/arsenal` (`foot`, `tracks`, `wheels`, `guards`, `air`, `sea`), where whatever is left out stays common; `at` is a second gun
+  against one class of target, `every` gives it only one shot in so many. A `report` takes a sound and its rate, a dry end (`cutS`), what follows it (`then`), and with `each` one take for every round of the `shot`: picture and sound share
+  its rhythm (`rhythmOf`). A `salvo` has as many rockets as the model has muzzles. `voices.ts` beside `arms.ts` fails when two nations sound or fire alike in a slot; `npm run test:sound -- --arms` measures how far apart they are. A nation has all of its armed units or none; its `air_guard` is laid over `airGuard.ts` last, so its numbers are final. `src/engine/__checks__/arsenal.ts` computes every claim of a card ("Cheapest") and names a row that breaks a rule. Judge it in whole matches:
+  `npm run balance -- --levels=easy,medium,normal`, 45-55% for each nation; even fights of one slot (`npm run fights -- --only=slots`) do not make even matches, but none should be won more than about 80% of the time.
+  `src/app/arsenal/__checks__/arms.ts` names a row for something that does not exist and words that do not fit the card.
+  Its drone, its Drone Team and what each of its vehicles has against drones are rows of `DRONE_ROWS` and `OWN_GUNS` in `src/config/arsenal/drones.ts`; a nation without a row has the common ones. Their icons are in `src/app/arsenal/drones.tsx`.
+  Its special weapon, its calls for support and the missile battery of its base have their looks and sounds in `src/app/arsenal/calls.ts`, by the id of the power, never their numbers; `calls.ts` in `__checks__` fails when one is missing or alike,
+  when a blow falls outside the circle, or when what is seen and what is heard differ. To see one: `/dev3d?module=fx,terrain&scene=russia.airstrike`.
+  The names of both are in the nation's file in `src/config/arsenal` (`structures`, `superweapon`: words, no numbers). The battery's shape is in `game3d/structures/modelsBattery.ts`, one muzzle to a tube; the launch site keeps
+  that of everybody unless `OWN_MECHANISMS` in `silo.ts` has another, as many leaving as fall. `batteries.ts` in `__checks__` fails when two batteries look alike from above. To see them: `/dev3d?module=structures&scene=batteries`, `scene=ownLaunches`.
+  To see the card: `/dev3d?cards=1`, with the longest words `/dev3d?cards=longest`; `__cardFaults()` in the console says what is cut off.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks
-  reachability and fairness, of `starts` as well. Measure the first two places with `npm run balance -- --mirror --maps=<id>`.
+  reachability and fairness, of `starts` and `manyStarts` as well. Measure the first two places with `npm run balance -- --mirror --maps=<id>`.
 - **World Crisis:** see "World Crisis" in section 1. Bump `SIM_VERSION`, run `npm run crisis` on a new seed, and correct [theatre-design.md](theatre-design.md) in the same commit.
 - **A map event:** numbers in `src/config/mapEvents.ts`, rules in `src/engine/mapEvents.ts` (own random stream; hashed only
   when `MatchConfig.mapEvents` is set), picture in `game3d/fx/prizes.ts`. To see one: `/dev3d?events=1`, then

@@ -124,7 +124,7 @@ export function LiveBattles() {
         Live battles
       </h2>
       {battles.length === 0 ? (
-        <p className="menu-empty">{snap.status === 'live' ? 'The front is quiet.' : snap.status === 'connecting' ? 'Calling the front…' : 'No news from the front: HQ does not answer.'}</p>
+        <p className="menu-empty">{snap.status === 'live' ? 'The front is quiet.' : snap.status === 'connecting' ? 'Calling the front…' : 'No news from the front: the game server does not answer.'}</p>
       ) : (
         <ul className="menu-options">
           {battles.slice(0, 9).map((b) => {

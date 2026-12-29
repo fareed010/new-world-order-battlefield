@@ -75,9 +75,9 @@ export function checkFormation(): void {
     assert.ok(astray / looks / SOLDIERS < 0.15, `${who} soldiers on the march: ${((astray / looks / SOLDIERS) * 100).toFixed(0)}% walk between the files: see formation.ts`);
     assert.ok(deep < 0.12, `${who} units march ${deep.toFixed(2)} tiles into a wall: see isOpen() in formation.ts`);
     if (!foe) {
-      const tank = units.bodyOf('heavy_tank').long;
+      const tank = units.bodyOf({ typeId: 'heavy_tank', ownerId: 'a' }).long;
       for (const [id, least] of Object.entries(LONGER)) {
-        const n = units.bodyOf(id).long / tank;
+        const n = units.bodyOf({ typeId: id, ownerId: 'a' }).long / tank;
         assert.ok(n >= least, `${id} is drawn ${n.toFixed(1)} heavy tanks long, at least ${least} are believable: see scale in models/naval.ts`);
       }
     }
@@ -86,7 +86,7 @@ export function checkFormation(): void {
 
   const ship = unit(1, 'destroyer', 'a', 6, shore + 0.1, true);
   let ashore = 0;
-  const { long, wide, ahead } = new Units({ terrain, modules: {}, state: { players: [] }, env: { daylight: 1 }, quality: 'low', camera, veils: [] } as unknown as ModuleContext).bodyOf('destroyer');
+  const { long, wide, ahead } = new Units({ terrain, modules: {}, state: { players: [] }, env: { daylight: 1 }, quality: 'low', camera, veils: [] } as unknown as ModuleContext).bodyOf(ship);
   run([ship], terrain, false, 6, ([p], t) => {
     if (t > 4) ashore = Math.max(ashore, shore - p.z + Math.abs(Math.sin(p.yaw)) * long + Math.cos(p.yaw) * wide - Math.sin(p.yaw) * ahead);
   }).dispose();

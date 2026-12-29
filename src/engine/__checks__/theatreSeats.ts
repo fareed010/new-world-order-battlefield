@@ -212,7 +212,7 @@ function checkMoney(): void {
   const defence = m.purse(IRAN, CHAIR_DEFENCE);
   m.step([['def', { type: 'BUILD_STRUCTURE', structureTypeId: 'sam_point', position: spot }], ['gro', { type: 'BUILD_STRUCTURE', structureTypeId: 'sam_point', position: { x: 76, y: 70 } }]]);
   const sam = at('sam_point');
-  check(sam && units('sam_point') === 1 && defence - m.purse(IRAN, CHAIR_DEFENCE) === 500, 'a battery is placed by Defence alone and paid from its purse');
+  check(sam && units('sam_point') === 1 && defence - m.purse(IRAN, CHAIR_DEFENCE) === m.sim.getPlayer(IRAN).techTree.structures.sam_point.cost, 'a battery is placed by Defence alone and paid from its purse');
   check(!m.sim.canPlaceStructure(IRAN, 'sam_point', { x: 26, y: 40 }) && m.sim.canPlaceStructure(USA, 'sam_point', { x: 34, y: 73 }) && m.sim.getBuildZone(USA)[73 * 128 + 34] === 1, 'only on open ground: at home or where bases were opened');
   m.step([['def', { type: 'SELL', structureId: army.id }], ['def', { type: 'SELL', structureId: sam.id }]]);
   check(army.hp > 0 && units('sam_point') === 0 && m.purse(IRAN, CHAIR_DEFENCE) > defence - 500, 'only what was bought can be sold');

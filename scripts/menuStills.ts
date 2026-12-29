@@ -5,7 +5,8 @@
  *   npx tsx scripts/menuStills.ts --only=iran,russia   some of them
  *   npx tsx scripts/menuStills.ts --try=DIR --shape=wide --size=1440x810   pictures to look at, as PNG, elsewhere
  *
- * Run it after any change to src/app/menu/scene/ or to what the battle's render modules look like.
+ * Run it after any change to src/app/menu/scene/ or to what the battle's render modules look like. `npm run test:menus -- --only=stills`
+ * fails while a still is not the picture of the live scene.
  */
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -15,12 +16,19 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import sharp from 'sharp';
 import NationEmblem from '../src/app/components/NationEmblem';
 import { STILL_SIZE, type StillShape } from '../src/app/menu/scene/poster';
-import { MENU_NATIONS } from '../src/app/menu/scene/posters';
+import { MENU_NATIONS, type MenuNation } from '../src/app/menu/scene/posters';
 import { emblemUrl, stillUrl } from '../src/app/menu/scene/stills';
 import { GPU_ARGS, ORIGIN, ROOT, ensureServer, ignoreHotUpdates } from './devServer';
 import { acquireLock } from './processLock';
 
-const MOST_BYTES = 180_000;
+/** The menu's first picture is loaded by everybody, on slow lines too: the most bytes of each. */
+const MOST_BYTES: Readonly<Record<MenuNation, Record<StillShape, number>>> = {
+  usa: { wide: 157_800, tall: 144_400 },
+  china: { wide: 151_900, tall: 98_100 },
+  united_kingdom: { wide: 146_600, tall: 111_200 },
+  russia: { wide: 100_900, tall: 47_800 },
+  iran: { wide: 149_800, tall: 124_300 },
+};
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const only = flag('only')?.split(',');
 const nations = MENU_NATIONS.filter((n) => !only || only.includes(n));
@@ -29,12 +37,12 @@ const shapes = (['wide', 'tall'] as const).filter((s) => !flag('shape') || flag(
 const inPublic = (url: string) => path.join(ROOT, 'public', url);
 
 /** The best quality that fits. */
-async function webp(png: Buffer, [w, h]: readonly [number, number]): Promise<Buffer> {
-  for (let quality = 86; quality > 30; quality -= 4) {
+async function webp(png: Buffer, [w, h]: readonly [number, number], most: number): Promise<Buffer> {
+  for (let quality = 86; quality > 30; quality -= 2) {
     const out = await sharp(png).resize(w, h).webp({ quality, effort: 6, smartSubsample: true }).toBuffer();
-    if (out.length <= MOST_BYTES) return out;
+    if (out.length <= most) return out;
   }
-  throw new Error('no quality fits');
+  throw new Error(`no quality fits ${most} bytes: raise MOST_BYTES or show less`);
 }
 
 async function main(): Promise<void> {
@@ -68,7 +76,7 @@ async function main(): Promise<void> {
         const png = await page.screenshot();
         await page.close();
         const file = trial ? path.join(trial, `${nation}-${shape}.png`) : inPublic(stillUrl(nation, shape));
-        writeFileSync(file, trial ? png : await webp(png, still));
+        writeFileSync(file, trial ? png : await webp(png, still, MOST_BYTES[nation][shape]));
         console.log(`${file} ${Math.round(statSync(file).size / 1000)} KB (live after ${Date.now() - t0} ms)`);
       }
   } finally {

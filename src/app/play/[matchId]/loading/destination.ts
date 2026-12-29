@@ -7,7 +7,7 @@ import { tileToLonLat } from '@/config/maps/georef';
 const STEPPE = [67, 48] as const;
 
 /** Where a battle on this map comes down: the middle of a country, or on the world map the player's own capital. */
-export function destinationOf(mapId: string, countryId: string): { name: string; lon: number; lat: number } {
+export function destinationOf(mapId: string, countryId: string): { lon: number; lat: number } {
   const map = isMapId(mapId) ? getMapCatalogEntry(mapId) : null;
   const [lon, lat] =
     mapId === WORLD_MAP_ID && Object.hasOwn(COUNTRY_FACTS, countryId)
@@ -15,5 +15,5 @@ export function destinationOf(mapId: string, countryId: string): { name: string;
       : map && isEarthMapId(mapId)
         ? tileToLonLat(mapId, map.width / 2, map.height / 2)
         : STEPPE;
-  return { name: map?.name ?? 'Battlefield', lon, lat };
+  return { lon, lat };
 }

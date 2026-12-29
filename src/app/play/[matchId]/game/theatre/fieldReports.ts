@@ -6,9 +6,8 @@ import type { Entity, LocalCommand } from '@/engine';
 import { FLIGHTS } from '@/config/theatre';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import type { TilePos } from '@/shared/types';
-import { pluralUnit } from '../hudText';
 import type { Report } from './strikes';
-import { distance, foeWords, middleOf, nameOf, placeWords, secondsOf, tileOf, type Crisis } from './view';
+import { distance, foeWords, middleOf, nameOf, placeWords, secondsOf, tileOf, unitCount, unitWords, type Crisis, type Foe } from './view';
 
 /** A place on the ground is reached from this many tiles. */
 const THERE = 6;
@@ -19,6 +18,10 @@ const TAKE_UP_TICKS = 100;
 /** From order to order nobody follows more groups than this. */
 const MARCHES = 4;
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+/** Seconds until the slowest of a group is there. */
+export const wayThere = (c: Crisis, group: readonly Entity[], to: TilePos): number =>
+  Math.max(0, ...group.map((e) => secondsOf((distance(tileOf(e), to) * SUBTILES_PER_TILE * DETOUR) / Math.max(1, c.sim.getUnitDef(e)?.speed ?? 1))));
 
 interface March {
   id: number;
@@ -58,7 +61,7 @@ export class MarchWatch {
     this.marches = this.marches.filter((m) => !m.ids.some((id) => ids.includes(id))).slice(1 - MARCHES);
     const m = { id: this.nextId++, ids, sent: ids.length, to: { ...cmd.target }, foeId: foe?.id ?? null, name: foe ? foeWords(c, foe) : (placeWords(c, cmd.target).name ?? 'the place'), since: c.view.tick };
     this.marches.push(m);
-    return `${m.sent} to ${m.name}, about ${this.seconds(c, m, group)} s`;
+    return `${unitCount(m.sent)} to ${m.name}, about ${this.seconds(c, m, group)} s`;
   }
 
   /** Those under way, for the list of what is out. */
@@ -66,7 +69,7 @@ export class MarchWatch {
     return this.marches.map((m) => {
       const group = this.group(c, m.ids);
       const lead = group[0];
-      return { id: -m.id, what: `${group.length} troops`, place: m.name, seconds: lead ? this.seconds(c, m, group) : 0, at: lead ? tileOf(lead) : m.to, to: m.to };
+      return { id: -m.id, what: unitCount(group.length), place: m.name, seconds: lead ? this.seconds(c, m, group) : 0, at: lead ? tileOf(lead) : m.to, to: m.to };
     });
   }
 
@@ -84,18 +87,17 @@ export class MarchWatch {
     const group = this.group(c, m.ids);
     const lost = m.sent - group.length;
     const also = lost ? `, ${lost} of ${m.sent} lost` : '';
-    if (!group.length) return { text: `Our ${m.sent} were lost on the way to ${m.name}`, tone: 'err', at: m.to };
+    if (!group.length) return { text: m.sent === 1 ? `Our unit was lost on the way to ${m.name}` : `Our ${m.sent} units were lost on the way to ${m.name}`, tone: 'err', at: m.to };
     if (m.foeId !== null && !c.foes.some((e) => e.id === m.foeId)) return { text: `${capital(m.name)} fell to our troops${also}`, tone: 'ok', at: m.to };
     if (c.view.tick - m.since < TAKE_UP_TICKS || group.some((e) => e.order !== 'idle')) return null;
     const there = group.filter((e) => distance(tileOf(e), m.to) <= THERE * 2).length;
-    if (there) return { text: `${there} reached ${m.name}${also}`, tone: 'ok', at: m.to };
-    return { text: `Our ${group.length} stopped before ${m.name}${also}`, tone: 'warn', at: tileOf(group[0]) };
+    if (there) return { text: `${unitCount(there)} reached ${m.name}${also}`, tone: 'ok', at: m.to };
+    return { text: `${group.length === 1 ? 'Our unit' : `Our ${group.length} units`} stopped before ${m.name}${also}`, tone: 'warn', at: tileOf(group[0]) };
   }
 
   private readonly group = (c: Crisis, ids: readonly number[]): Entity[] => c.own.filter((e) => e.kind === 'unit' && ids.includes(e.id));
   /** Until the slowest is there. */
-  private readonly seconds = (c: Crisis, m: March, group: readonly Entity[]): number =>
-    Math.max(...group.map((e) => secondsOf((distance(tileOf(e), m.to) * SUBTILES_PER_TILE * DETOUR) / Math.max(1, c.sim.getUnitDef(e)?.speed ?? 1))));
+  private readonly seconds = (c: Crisis, m: March, group: readonly Entity[]): number => wayThere(c, group, m.to);
 }
 
 /** A drone looks around for so long before it reports. */
@@ -150,10 +152,10 @@ export function seenAt(c: Crisis, at: TilePos): Report {
   const place = placeWords(c, at);
   if (!near.length) return { text: `Our drone sees nothing ${place.where}`, tone: 'warn', at };
   const lead = near.find((e) => e.kind === 'structure') ?? near[0];
-  const kinds = new Map<string, number>();
+  const kinds = new Map<string, Foe[]>();
   // A base has a name of its own, a vehicle is one of a number.
   const bases = near.filter((e) => e !== lead && e.kind === 'structure').map((e) => nameOf(c, e));
-  for (const e of near) if (e.kind === 'unit' && e !== lead) kinds.set(nameOf(c, e), (kinds.get(nameOf(c, e)) ?? 0) + 1);
-  const rest = [...[...kinds].map(([name, n]) => `${n} ${pluralUnit(name, n).toLowerCase()}`), ...bases].slice(0, 3);
+  for (const e of near) if (e.kind === 'unit' && e !== lead) kinds.set(nameOf(c, e), [...(kinds.get(nameOf(c, e)) ?? []), e]);
+  const rest = [...[...kinds.values()].map((es) => `${es.length} ${unitWords(c, es[0], es.length)}`), ...bases].slice(0, 3);
   return { text: `${capital(foeWords(c, lead))}: ${rest.length ? rest.join(', ') : 'nothing else beside it'}`, tone: 'ok', at: middleOf(lead), target: true };
 }

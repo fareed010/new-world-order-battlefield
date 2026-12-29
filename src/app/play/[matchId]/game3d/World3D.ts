@@ -47,7 +47,7 @@ import { LIGHT, ScenePass } from './scenePass';
 import { Soundstage } from './soundstage';
 import { lightenShadows } from './sunShade';
 import { compileModule, warmUp } from './warmup';
-import { Arrivals } from '../loading/arrivals';
+import { Arrivals, PATIENCE_MS } from '../loading/arrivals';
 
 type Loader<N extends ModuleName> = () => Promise<ModuleExports<N>>;
 export type ModuleLoaders = { readonly [N in ModuleName]?: Loader<N> };
@@ -96,9 +96,7 @@ const MAX_PIXEL_RATIO: Readonly<Record<Quality, number>> = { low: 1, medium: 1.2
 const MIN_PIXEL_RATIO = 0.75;
 const MSAA_SAMPLES: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 2 };
 
-/** Once nothing has arrived for this long, the battle goes on without what is missing. A slow line that still brings something is waited for. */
-const PATIENCE_MS = 45_000;
-/** And after this long in any case. */
+/** After this long, or once nothing has arrived for PATIENCE_MS, the battle goes on without what is missing. A slow line that still brings something is waited for. */
 const MOST_PATIENCE_MS = 300_000;
 
 /** A point nearer than this to the camera's plane (tiles) has no place on the screen. */
@@ -113,7 +111,7 @@ export class World3D {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(45, 1, 0.1, 4000);
   readonly view: ViewState = { mode: 'command', followId: null, lookYaw: 0, lookPitch: 0, sight: 0, focusX: 0, focusZ: 0, altitude: 0, globeBlend: 0 };
-  readonly env: Environment = { sunDirection: new Vector3(-0.5, 0.75, -0.4).normalize(), timeOfDay: 10, daylight: 1, windX: 0.6, windZ: 0.25, rain: 0, wet: 0, snow: 0, mist: new Color(0.6, 0.63, 0.66) };
+  readonly env: Environment = { sunDirection: new Vector3(-0.5, 0.75, -0.4).normalize(), timeOfDay: 10, daylight: 1, windX: 0.6, windZ: 0.25, shut: 0, airTint: new Color(1, 1, 1), rain: 0, wet: 0, snow: 0, mist: new Color(0.6, 0.63, 0.66) };
   readonly modules: Partial<ModuleTypes> = {};
   readonly failures = new Map<ModuleName, unknown>();
   readonly stats: WorldStats = { fps: 0, drawCalls: 0, triangles: 0, geometries: 0, textures: 0, cpuMs: 0 };
@@ -206,6 +204,13 @@ export class World3D {
     void this.load(opts.modules ?? ALL_MODULES).then(() => {
       if (this.stage === 'loading') this.stage = 'waking';
     });
+  }
+
+  /** How much of the loading is done, 0 to 1: every part built, then woken, then the graphics card warm. */
+  get loaded(): number {
+    if (this.stage === 'drawing') return 1;
+    const there = MODULE_NAMES.filter((n) => this.modules[n] || this.failures.has(n)).length;
+    return (there + this.awake) / (2 * MODULE_NAMES.length + 1);
   }
 
   get terrain(): Terrain {
@@ -310,7 +315,10 @@ export class World3D {
   /** Draw less than everything, so a slow machine keeps its frame rate. */
   setEffort(effort: Effort): void {
     this.effort = effort;
-    for (const name of MODULE_NAMES) this.modules[name]?.lighten?.(effort.lighten);
+    for (const name of MODULE_NAMES) {
+      this.modules[name]?.lighten?.(effort.lighten);
+      this.modules[name]?.spare?.(effort.spare);
+    }
     this.picture.smooth(effort.smooth);
     this.resize();
   }

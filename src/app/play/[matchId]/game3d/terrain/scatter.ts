@@ -254,12 +254,14 @@ export class Scatter {
 
   /** Keep the copies in an area on the ground after it was levelled. `sunk` = how deep a copy of a given size sits. */
   settle(x0: number, z0: number, x1: number, z1: number, heightAt: (x: number, z: number) => number, sunk = 0): void {
-    const { data } = this;
-    for (let p = 0; p < data.length; p += FLOATS) {
-      if (data[p] < x0 || data[p] > x1 || data[p + 2] < z0 || data[p + 2] > z1) continue;
-      data[p + 1] = heightAt(data[p], data[p + 2]) - data[p + 3] * sunk;
-      this.stale = true;
-    }
+    const { data, across } = this;
+    const [first, last] = [this.cellAt(x0, z0), this.cellAt(x1, z1)];
+    for (let row = first - (first % across); row <= last; row += across)
+      for (let p = this.start[row + (first % across)] * FLOATS; p < this.start[row + (last % across) + 1] * FLOATS; p += FLOATS) {
+        if (data[p] < x0 || data[p] > x1 || data[p + 2] < z0 || data[p + 2] > z1) continue;
+        data[p + 1] = heightAt(data[p], data[p + 2]) - data[p + 3] * sunk;
+        this.stale = true;
+      }
   }
 
   /** Knock down every standing copy within `radius` of a point, away from it. */

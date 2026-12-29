@@ -10,6 +10,7 @@ import { DRIVE_BODY_RADIUS } from '../constants';
 import { stepDrive, type DrivePose } from '../drive';
 import { Simulation } from '../Simulation';
 import { Terrain, type Entity, type PlayerState } from '../types';
+import { spotted } from './spotted';
 
 function fail(msg: string): never {
   console.error(`FAIL: standRoom: ${msg}`);
@@ -38,7 +39,7 @@ function siege(typeId: string, count: number, gap: number): { crowded: number; h
     u.y = u.prevY = (ty + Math.floor(i / 4)) * S + 128;
     units.push(u);
   }
-  sim.step([{ type: 'ATTACK', unitIds: units.map((u) => u.id), targetId: target.id, playerId: 'n-0', tick: sim.tick + 1, seq: 0 } as GameCommand]);
+  sim.step([{ type: 'ATTACK', unitIds: units.map((u) => u.id), targetId: spotted(sim, 'n-0', target.id), playerId: 'n-0', tick: sim.tick + 1, seq: 0 } as GameCommand]);
   const since = new Map<string, number>();
   let crowded = 0;
   for (let t = 0; t < 700; t++) {

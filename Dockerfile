@@ -9,4 +9,5 @@ COPY server ./server
 COPY src ./src
 USER node
 # Not through npm: then a stop reaches the relay itself.
-CMD ["node", "--import", "tsx", "server/index.ts"]
+# The heap has its own limit, below the machine's memory (fly.toml): server/__checks__/process.ts adds them up.
+CMD ["node", "--max-old-space-size=320", "--import", "tsx", "server/index.ts"]

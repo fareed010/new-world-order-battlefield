@@ -4,7 +4,7 @@
  * enough of it would get through.
  */
 import { BATTERIES, FLIGHTS, HIT_CLASSES, LANE_WEIGHTS, STOCK_IDS, STRIKE_TYPES, priceOf, type AimId, type StockId } from '@/config/theatre';
-import { WARHEAD_VS } from '@/config/units';
+import { vsPct } from '@/config/units';
 import type { EntityId, TilePos } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, type Entity } from '../../types';
 import { willOf } from '../../theatre/aims';
@@ -85,7 +85,10 @@ const SIZES = [25, 50, 100] as const;
 const SALVO: Readonly<Partial<Record<StockId, number>>> = { ballistic: 6 };
 const KINDS: readonly StockId[] = STOCK_IDS.filter((k) => FLIGHTS[k].damage > 0).sort((a, b) => FLIGHTS[a].speed - FLIGHTS[b].speed);
 
-function defOf(ctx: ChairContext, typeId: string) {
+/** What a side knows: all that is asked here of a bot, or of a screen that reckons as it does. */
+type Knows = Pick<ChairContext, 'sim' | 'view' | 'nationId'>;
+
+function defOf(ctx: Knows, typeId: string) {
   const { techTree } = ctx.sim.getPlayer(ctx.nationId);
   return techTree.structures[typeId] ?? techTree.units[typeId];
 }
@@ -93,7 +96,7 @@ function defOf(ctx: ChairContext, typeId: string) {
 const techUnit = (ctx: ChairContext, typeId: string) => ctx.sim.getPlayer(ctx.nationId).techTree.units[typeId];
 
 /** Batteries of the enemy that are known and work. */
-export function batteries(ctx: ChairContext) {
+export function batteries(ctx: Knows) {
   return ctx.view.contacts.flatMap((c) => {
     const id = defOf(ctx, c.typeId)?.airDefence;
     return id && c.hpPct >= 40 ? [{ x: c.x, y: c.y, spec: BATTERIES[id] }] : [];
@@ -110,7 +113,7 @@ export function passes(a: Readonly<TilePos>, b: Readonly<TilePos>, c: Readonly<T
 }
 
 /** What of a combined attack should get through, per kind, in hundredths. `from`: where most of it starts. */
-function leak(parts: readonly { kind: StockId; count: number; from: Readonly<TilePos> }[], at: Readonly<TilePos>, around: ReturnType<typeof batteries>): number[] {
+export function leak(parts: readonly { kind: StockId; count: number; from: Readonly<TilePos> }[], at: Readonly<TilePos>, around: ReturnType<typeof batteries>): number[] {
   const left = parts.map((p) => p.count * 100);
   for (const { x, y, spec } of around) {
     const seen = parts.map((p, i) => (spec.chances[HIT_CLASSES.indexOf(FLIGHTS[p.kind].hitClass)] > 0 && left[i] > 0 && passes(p.from, at, { x, y }, spec.rangeTiles - 1) ? p.count : 0));
@@ -148,7 +151,7 @@ export function planStrike(ctx: ChairContext, sources: readonly Entity[], shareP
       const reach = FLIGHTS[kind].rangeTiles ** 2;
       const able = from.filter((s) => loadOf(s.e, kind) > 0 && distSq(s.at, c) <= reach);
       const loaded = able.reduce((n, s) => n + loadOf(s.e, kind), 0);
-      const each = Math.floor((Math.floor((FLIGHTS[kind].damage * WARHEAD_VS.he_shell[cls]) / 100) * (100 - def.armor)) / 100);
+      const each = Math.floor((Math.floor((FLIGHTS[kind].damage * vsPct({ warhead: 'he_shell' }, cls)) / 100) * (100 - def.armor)) / 100);
       const room = from.filter((s) => distSq(s.at, c) <= reach).reduce((n, s) => n + (s.e.load ? (techUnit(ctx, s.e.typeId)?.launches?.[kind] ?? 0) : 0), 0);
       const least = Math.min(SALVO[kind] ?? 1, Math.max(1, room));
       if (loaded < least) return [];

@@ -21,6 +21,8 @@ export interface Kill {
 export interface Highlights {
   best: Kill | null;
   longest: Kill | null;
+  /** The best kill by the units of each duty (World Crisis: the chair that commands them). */
+  byDuty: Map<number, Kill>;
   /** Kills of units while this seat drove them. */
   driven: number;
   /** This seat drove a unit at some time. */
@@ -56,7 +58,7 @@ export class HighlightLog {
   private readonly seen = new Map<EntityId, Seen>();
   private readonly fallen: Seen[] = [];
   private readonly scorers: { by: Seen; count: number; target: EntityId | null }[] = [];
-  readonly result: Highlights = { best: null, longest: null, driven: 0, drove: false, tally: emptyTally() };
+  readonly result: Highlights = { best: null, longest: null, byDuty: new Map(), driven: 0, drove: false, tally: emptyTally() };
   private road: { id: EntityId; x: number; y: number; tiles: number } | null = null;
 
   constructor(
@@ -142,6 +144,8 @@ export class HighlightLog {
       if (victim.entity.kind === 'unit' && what?.weapon && shooter?.cost) tally.upset = Math.max(tally.upset, Math.floor(kill.cost / shooter.cost));
     }
     if (!result.best || kill.cost > result.best.cost) result.best = kill;
+    const duty = shooter?.duty ?? 0;
+    if (kill.cost > (result.byDuty.get(duty)?.cost ?? -1)) result.byDuty.set(duty, kill);
     if (!result.longest || kill.tiles > result.longest.tiles) result.longest = kill;
   }
 }
@@ -154,12 +158,17 @@ export interface HighlightCard {
 
 const doer = (k: Kill): string => (k.driven ? `by you, driving the ${k.unit}` : `by your ${k.unit}`);
 
-/** `strike`: in a World Crisis the best strike stands where the longest shot of a unit does elsewhere. */
-export function highlightCards(h: Highlights, strike?: { what: string; target: string; km: number; fate: string } | null): HighlightCard[] {
+/** The best kill of the units these chairs command. */
+export const killOf = (h: Highlights, chairs: number): Kill | null => [...h.byDuty].filter(([duty]) => (duty & chairs) !== 0).map(([, k]) => k).sort((a, b) => b.cost - a.cost)[0] ?? null;
+
+/** `crisis`: in a World Crisis the best strike stands where the longest shot of a unit does elsewhere, and only the units of the own chairs are "yours". */
+export function highlightCards(h: Highlights, crisis?: { strike: { what: string; target: string; km: number; fate: string } | null; chairs: number }): HighlightCard[] {
   const out: HighlightCard[] = [];
+  const strike = crisis?.strike;
+  const best = crisis ? killOf(h, crisis.chairs) : h.best;
   if (strike) out.push({ label: 'Best strike', value: strike.target, detail: `${strike.what}${strike.km ? ` from ${strike.km.toLocaleString('en-US')} km away` : ''}: ${strike.fate}` });
-  if (h.best) out.push({ label: 'Best kill', value: h.best.victim, detail: doer(h.best) });
-  if (strike === undefined && h.longest && h.longest.tiles > 1) out.push({ label: 'Longest shot', value: `${h.longest.tiles} tiles`, detail: `${h.longest.victim}, ${doer(h.longest)}` });
+  if (best) out.push({ label: 'Best kill', value: best.victim, detail: doer(best) });
+  if (!crisis && h.longest && h.longest.tiles > 1) out.push({ label: 'Longest shot', value: `${h.longest.tiles} tiles`, detail: `${h.longest.victim}, ${doer(h.longest)}` });
   if (h.driven) {
     out.push({
       label: 'Your driven kills',

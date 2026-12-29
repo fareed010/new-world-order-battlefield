@@ -6,11 +6,11 @@
  * choice after a loss is the player's.
  */
 
-import { SUBTILES_PER_TILE as S, type Entity, type LocalCommand, type MapEvent } from '@/engine';
+import { NEUTRAL_OWNER_ID, SUBTILES_PER_TILE as S, type Entity, type LocalCommand, type MapEvent } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
 import { airliftRefusal } from '@/engine/airlift';
-import { LandingGround } from '../airliftPlan';
-import { frontRide } from '../rideChoice';
+import { LandingGround, planAirlift } from '../airliftPlan';
+import { afterLoss, frontRide } from '../rideChoice';
 import { Squad } from '../squad';
 import type { BattleView } from '../../game3d/BattleView';
 
@@ -84,6 +84,24 @@ async function main(): Promise<void> {
   const buggy = spawn('recon_buggy', bx - 4, by);
   run(2);
   c.centerOnTile(bx, by);
+
+  // Space goes to what an alert tells of, not to where something was a minute ago, nor to an event that has ended.
+  {
+    const audio = (c as unknown as { audio: { alert(kind: string, x: number, y: number, nowMs: number): void; alertLog: unknown[] } }).audio;
+    const space = (kind: string, age: number) => {
+      audio.alertLog.length = 0;
+      audio.alert(kind, 20 * S, 20 * S, performance.now() - age);
+      c.centerOnTile(bx, by);
+      const { x, y } = (c as unknown as { cam: { x: number; y: number } }).cam;
+      press(' ');
+      const now = (c as unknown as { cam: { x: number; y: number } }).cam;
+      return now.x !== x || now.y !== y;
+    };
+    check(space('unit_lost', 3000), 'Space does not go to where a unit was lost just now');
+    check(!space('unit_lost', 60_000), 'Space goes to where a unit was lost a minute ago');
+    check(!space('event_prize', 3000), 'Space goes to an event that is over');
+    audio.alertLog.length = 0;
+  }
 
   // V with nothing selected: something quick on wheels, not the soldier who happens to be nearest.
   press('v');
@@ -580,10 +598,11 @@ async function main(): Promise<void> {
   (c as unknown as { minimapOpen(): boolean }).minimapOpen = () => true;
   tap(PAD_BUTTON.back);
   check(views.wholeMap, 'Back does not show the whole map');
-  const { minimapLayout } = await import('../renderer');
+  const { minimapLayout, minimapPoint } = await import('../renderer');
   const L = minimapLayout(sim.state, 360);
   const to = { x: bx + 4, y: by + 6 };
-  c.driveToMapPoint(((to.x - to.y) * 32 - L.minX) * L.k, (to.x + to.y + 1) * 16 * L.k, 360);
+  const spot = minimapPoint(L, to.x + 0.5, to.y + 0.5);
+  c.driveToMapPoint(spot.x, spot.y, 360);
   const heading = views.course as { x: number; y: number } | null;
   check(heading?.x === to.x + 0.5 && heading.y === to.y + 0.5 && !views.wholeMap, `a tap on the map sends the unit to ${JSON.stringify(heading)}, or leaves the map open`);
   views.toggleCourse();
@@ -611,8 +630,41 @@ async function main(): Promise<void> {
   press('2');
   check(views.mourning, 'a key pressed as the unit fell already chose');
   await new Promise((r) => setTimeout(r, 500));
-  press('2');
+  // P stops the battle there too, and the choice waits with it.
+  {
+    const left = () => c.buildHudSnapshot().view?.fallen?.inS;
+    const clock = performance.now;
+    const before = left();
+    press('p');
+    check(c.isPaused, 'P does not pause while the player chooses where to go next');
+    c.togglePause(true);
+    performance.now = () => clock.call(performance) + 20_000;
+    check(left() === before && c.buildHudSnapshot().view?.fallen?.held, `20 s of pause leave ${left()} of ${before} s to choose`);
+    press('p');
+    check(!c.isPaused, 'P does not end the pause while the player chooses');
+    c.togglePause(false);
+    run(1);
+    check(views.mourning, 'a pause uses up the time to choose');
+    await new Promise((r) => setTimeout(r, 500));
+    press('2');
+    performance.now = clock;
+  }
   check(views.pilot?.unitId === options[1]?.id, 'the second choice does not take the second unit');
+
+  // Three rifles beside each other were three cards that said the same.
+  {
+    const [x, y] = [home.x, home.y];
+    const kept = own().filter((e) => e.typeId === 'rifleman').map((e) => [e, e.hp] as const);
+    for (const [e] of kept) e.hp = 0;
+    const rifles = [0, 1, 2].map((i) => spawn('rifleman', x + i, y + 9));
+    const cards = () => afterLoss(sim, rifles, x, y + 9, new Set()).map((o) => o.id);
+    check(cards().length === 1, `three rifles side by side are ${cards().length} choices`);
+    rifles[1].hp = Math.floor(rifles[1].maxHp / 3);
+    rifles[2].y += 15 * S;
+    check(cards().length === 3, `a whole, a badly hit and a distant rifle are ${cards().length} choices`);
+    for (const e of rifles) e.hp = 0;
+    for (const [e, hp] of kept) e.hp = hp;
+  }
 
   // Y: the ridden unit flies back to where the last one fell, its player with it.
   {
@@ -657,6 +709,25 @@ async function main(): Promise<void> {
       check(near && field.tiles[near.y * field.width + near.x] === 1, 'no way is shown from a refused spot to one that works');
       me.powerCooldowns[slot] = wait;
     }
+    // 'not under fire', 'already near': the button's reasons were riddles. Each says what to do or to wait for.
+    {
+      const slot = me.techTree.supportPowers.findIndex((p) => p.kind === 'airlift');
+      const [wait, hit, at] = [me.powerCooldowns[slot], ridden.lastHitTick, [ridden.x, ridden.y]];
+      me.powerCooldowns[slot] = 0;
+      [ridden.x, ridden.y] = [home.x * S + S / 2, (home.y + 4) * S + S / 2];
+      const note = (near: { x: number; y: number }) => {
+        const plan = planAirlift(sim, 'me', 'me', ridden.id, near);
+        return plan.ok ? 'ok' : plan.note;
+      };
+      ridden.lastHitTick = sim.tick;
+      check(note({ x: home.x, y }) === 'wait: under fire', `under fire the Airlift says ${note({ x: home.x, y })}`);
+      ridden.lastHitTick = -1000;
+      const beside = note({ x: home.x, y: home.y + 6 });
+      check(beside === 'front is close: drive', `with the front beside it the Airlift says ${beside}`);
+      [ridden.x, ridden.y] = at;
+      ridden.lastHitTick = hit;
+      me.powerCooldowns[slot] = wait;
+    }
     // What R offers reads as a sentence, whatever the compass calls it.
     for (const l of (c as unknown as { landmarks(): { label: string; name: string }[] }).landmarks()) check(/^(the|your) /.test(l.name) && l.name !== `the ${l.label.toLowerCase()}` || l.label === 'ENEMY', `R says "drive to ${l.name}"`);
 
@@ -664,16 +735,16 @@ async function main(): Promise<void> {
     const airlift = () => c.buildHudSnapshot().view!.airlift;
     check(airlift()?.ready === false && airlift()!.wait > 0, 'the Airlift does not say when it is ready again');
     me.powerCooldowns[me.techTree.supportPowers.findIndex((p) => p.kind === 'airlift')] = 0;
-    check(airlift()?.note === 'from your own land', `away from home the Airlift says ${airlift()?.note}`);
+    check(airlift()?.note === 'only from your land', `away from home the Airlift says ${airlift()?.note}`);
     views.frame(performance.now(), 16, 1);
     ridden.hp = 0;
     run(1);
     check(c.buildHudSnapshot().view!.fallen?.airlift === sim.getUnitDef(dearer)!.name, 'the choice after a loss does not offer the flight back');
     await new Promise((r) => setTimeout(r, 500));
     pad.connected = true;
-    tap(9);
+    tap(11);
     run(4);
-    check(views.pilot?.unitId === dearer.id && Math.abs(dearer.y / S - y) <= 3, `Start after a loss does not fly the next unit back (${dearer.y / S} for ${y})`);
+    check(views.pilot?.unitId === dearer.id && Math.abs(dearer.y / S - y) <= 3, `R3 after a loss does not fly the next unit back (${dearer.y / S} for ${y})`);
     pad.connected = false;
   }
 
@@ -821,10 +892,139 @@ async function main(): Promise<void> {
     for (const e of [soldier, gun]) e.hp = 0;
   }
 
+  // Deploy and Unload were on the keyboard only: a thumb and a gamepad had no button for them (loop 334).
+  {
+    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+    Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+    const doc = (g.document ??= {}) as { hasFocus?: () => boolean };
+    doc.hasFocus ??= () => true;
+    const push = (button: number) => {
+      for (const on of [true, false]) {
+        pad.buttons[button] = { pressed: on, value: on ? 1 : 0 };
+        views.frame(performance.now(), 16, 1);
+      }
+      run(4);
+    };
+    const said = () => (c as unknown as { hint: { text: string } | null }).hint?.text ?? '';
+    const near = (land: boolean) => {
+      for (let y = 6; y < sim.state.height - 6; y++) for (let x = 6; x < sim.state.width - 6; x++) if (sim.canLandFrom({ x, y }) === land) return { x, y };
+      return { x: 6, y: 6 };
+    };
+    const load = (at: { x: number; y: number }) => {
+      const boat = spawn('hover_transport', at.x, at.y);
+      for (let i = 0; i < 3; i++) spawn('rifleman', at.x, at.y).transportId = boat.id;
+      views.enter(boat);
+      return boat;
+    };
+    const aboard = (id: number) => sim.passengersOf(id).length;
+    const by = near(true);
+    for (const how of ['the button', 'L3'] as const) {
+      const boat = load(by);
+      const deed = c.buildHudSnapshot().view?.deed;
+      check(deed?.what === 'unload' && deed.count === 3, `a transport with 3 aboard offers ${JSON.stringify(deed)}`);
+      if (how === 'L3') push(10);
+      else {
+        views.doDeed();
+        run(4);
+      }
+      check(aboard(boat.id) === 0, `${how} leaves ${aboard(boat.id)} of 3 aboard at the shore`);
+      check(c.buildHudSnapshot().view?.deed === null, 'an empty transport still offers to unload');
+      views.leave();
+      boat.hp = 0;
+      run(2);
+    }
+    // Out at sea nothing happened, and nobody said why.
+    const { tiles } = sim.state;
+    const kept = tiles.slice();
+    tiles.fill(2);
+    const boat = load({ x: 30, y: 30 });
+    views.doDeed();
+    check(aboard(boat.id) === 3 && /shore/.test(said()), `far from land the player is told "${said()}"`);
+    tiles.set(kept);
+    views.leave();
+    boat.hp = 0;
+    run(2);
+    const tank = spawn('light_tank', home.x + 3, home.y + 8);
+    views.enter(tank);
+    check(c.buildHudSnapshot().view?.deed === null, 'a tank offers to deploy');
+    views.leave();
+    Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [] });
+    views.frame(performance.now(), 16, 1);
+  }
+
   // Broke with a full queue: one press empties it.
   c.cancelQueues();
   run(3);
   check(barracks.productionQueue.length === 0, 'cancelling the queues leaves units in them');
+
+  // A ridden MCV that set up a base, or an Engineer who took a derrick, was 'lost: hit from out of sight'.
+  {
+    const cc = c as unknown as { hint: { text: string } | null; cam: { x: number; y: number }; loop: { issue(cmd: LocalCommand): boolean } };
+    const free = (r: number): { x: number; y: number } | null => {
+      const taken = (tx: number, ty: number) => sim.state.entities.some((e) => e.hp > 0 && tx >= Math.floor(e.x / S) - r && tx <= Math.floor(e.x / S) + Math.max(1, e.tileW) + r && ty >= Math.floor(e.y / S) - r && ty <= Math.floor(e.y / S) + Math.max(1, e.tileH) + r);
+      for (let y = 8; y < sim.state.height - 8; y++) for (let x = 8; x < sim.state.width - 8; x++) if (!taken(x, y)) return { x, y };
+      return null;
+    };
+    const stand = (what: string, at: { x: number; y: number }, text: string, id: number) => {
+      const { hint, cam } = cc;
+      check(!views.mourning && views.pilot === null, `${what}: the ride ends as a loss`);
+      check(hint?.text === text, `${what}: the player is told "${hint?.text}", not "${text}"`);
+      check(sim.getEntity(id) === undefined, `${what}: setup: the unit is still there`);
+      const off = { x: cam.x, y: cam.y };
+      c.centerOnTile(at.x, at.y);
+      check(Math.hypot(cam.x - off.x, cam.y - off.y) < 1, `${what}: the command view does not stand over the building`);
+    };
+    const yards = () => sim.state.entities.filter((e) => e.kind === 'structure' && e.ownerId === 'me' && e.hp > 0 && sim.getStructureDef(e)?.role === 'construction');
+    const spot = free(4)!;
+    views.leave();
+    const mcv = spawn('mcv', spot.x, spot.y);
+    views.enter(mcv);
+    run(2);
+    const before = yards().length;
+    press('f');
+    run(4);
+    const base = yards().at(-1)!;
+    check(yards().length === before + 1, 'setup: F does not deploy the ridden MCV');
+    stand('an MCV deployed', { x: base.x / S + base.tileW / 2, y: base.y / S + base.tileH / 2 }, 'Base set up', mcv.id);
+
+    const field = free(4)!;
+    const tech = sim.getPlayer('me').techTree.structures.oil_derrick ?? { ...sim.getPlayer('me').techTree.structures.power_plant, id: 'oil_derrick' };
+    const derrick = (sim as unknown as { placeStructure(...args: unknown[]): Entity }).placeStructure({ id: NEUTRAL_OWNER_ID }, tech, field.x, field.y, true);
+    const engineer = spawn('engineer', field.x - 2, field.y);
+    run(1);
+    views.enter(engineer);
+    cc.loop.issue({ type: 'ATTACK', unitIds: [engineer.id], targetId: derrick.id });
+    run(60);
+    check(derrick.ownerId === 'me', 'setup: the Engineer does not take the derrick');
+    stand('a derrick taken', { x: derrick.x / S + derrick.tileW / 2, y: derrick.y / S + derrick.tileH / 2 }, `${sim.getStructureDef(derrick)?.name} captured`, engineer.id);
+
+    // Shot on the way to it, or with a base going up elsewhere, he is lost all the same.
+    const second = spawn('mcv', spot.x + 12, spot.y);
+    views.enter(second);
+    run(2);
+    second.hp = 0;
+    run(2);
+    check(views.mourning, 'a ridden MCV that is shot is no loss');
+    views.leave();
+  }
+
+  // 'You have the wheel' was said to a soldier on foot, and stood over the word DEFEAT.
+  {
+    const told = () => (c as unknown as { hint: { text: string } | null }).hint?.text ?? '';
+    for (const [typeId, sent, back] of [['rifleman', /^Walking to/, 'You are in control'], ['light_tank', /^Driving to/, 'You have the wheel'], ['destroyer', /^Sailing to/, 'You have the helm'], ['attack_helicopter', /^Flying to/, 'You have the stick']] as const) {
+      views.leave();
+      const u = spawn(typeId, home.x + 3, home.y + 8);
+      views.enter(u);
+      run(2);
+      views.driveTo({ x: u.x / S + 12, y: u.y / S, label: 'the test', kind: 'place' });
+      check(sent.test(told()), `a ${typeId} sent on is told "${told()}"`);
+      views.toggleCourse();
+      check(told() === back, `a ${typeId} stopped is told "${told()}"`);
+    }
+    for (const e of sim.state.entities) if (e.ownerId === 'me') e.hp = 0;
+    run(3);
+    check(sim.state.phase === 'finished' && told() === '', `over the end of the match (${sim.state.phase}) stands "${told()}"`);
+  }
 
   c.dispose();
   if (failures) process.exit(1);

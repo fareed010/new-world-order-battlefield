@@ -1,7 +1,7 @@
 /** Units and buildings gathered into the few marks an orbiting general can read. Pure data: no drawing here. */
 
 import { SUBTILES_PER_TILE, Visibility, type Entity } from '@/engine';
-import type { PlayerId } from '@/shared/types';
+import type { EntityId, PlayerId } from '@/shared/types';
 
 /** Territory code of ground never seen; 0 is nobody's, and players follow in order. */
 export const UNKNOWN_CODE = 15;
@@ -35,6 +35,8 @@ export interface Army {
   atX: number;
   atY: number;
   units: number;
+  /** Who they are. */
+  ids: EntityId[];
   strength: number;
   arm: Arm;
   /** 0..1: how far it has faded in. */
@@ -66,6 +68,7 @@ export function muster(units: readonly Entity[], reach: number, worth: (e: Entit
   const open = (army: Army): Tally => {
     const t: Tally = { army, sumX: 0, sumY: 0, byArm: { foot: 0, armour: 0, air: 0, fleet: 0 } };
     army.units = army.strength = 0;
+    army.ids = [];
     tallies.push(t);
     return t;
   };
@@ -83,10 +86,11 @@ export function muster(units: readonly Entity[], reach: number, worth: (e: Entit
       const d = Math.hypot(t.army.x - x, t.army.y - y);
       if (d <= near) [to, near] = [t, d];
     }
-    to ??= open({ ownerId: e.ownerId, x, y, atX: x, atY: y, units: 0, strength: 0, arm: w.arm, shown: 0 });
+    to ??= open({ ownerId: e.ownerId, x, y, atX: x, atY: y, units: 0, ids: [], strength: 0, arm: w.arm, shown: 0 });
     to.sumX += x;
     to.sumY += y;
     to.army.units++;
+    to.army.ids.push(e.id);
     to.army.strength += w.strength;
     to.byArm[w.arm] += w.strength;
   }

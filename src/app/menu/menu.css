@@ -170,11 +170,6 @@
 .menu .menu-item:focus-visible {
   outline: none;
 }
-@media (forced-colors: active) {
-  .menu :focus-visible {
-    outline: 2px solid Highlight !important;
-  }
-}
 .menu-play {
   flex-direction: column;
   align-items: flex-start;
@@ -409,6 +404,12 @@
   color: var(--ink);
   background: var(--steel);
 }
+.menu-hints-change {
+  display: none;
+}
+:is(.menu, .lobby):has(.menu-option-input, .menu-option-level, select, [role='radiogroup']) .menu-hints-change {
+  display: inline;
+}
 .menu-hints-sound {
   display: flex;
   align-items: center;
@@ -606,6 +607,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 .menu-panel {
   position: fixed;
   z-index: 1;
+  zoom: var(--grow, 1);
   inset: 0 auto var(--foot) 0;
   width: min(700px, 52vw);
   display: flex;
@@ -655,6 +657,42 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 }
 .menu-panel-body > * {
   flex-shrink: 0;
+}
+/* A strip of its own between a list that is too long and the button under it, so that it covers nothing. It stays when the end is reached: nothing jumps. */
+.menu-more {
+  display: none;
+}
+.menu-more[data-scrolls] {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  margin: 0 28px -8px 4px;
+  background: linear-gradient(90deg, transparent, rgba(207, 214, 221, 0.1) 30% 70%, transparent);
+  color: var(--cta);
+  font: 600 16px / 1 var(--display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.menu-more[data-scrolls]:last-child {
+  margin-bottom: 4px;
+}
+.menu-more:not([data-on]) {
+  visibility: hidden;
+}
+.menu-more::after {
+  content: '';
+  width: 12px;
+  height: 7px;
+  margin-left: 8px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+/* The strip shows where the list goes on: the last line in sight need not fade. */
+.menu-panel-body:has(+ [data-scrolls]) {
+  mask-image: linear-gradient(0deg, transparent, #000 6px);
 }
 .menu-panel :is(input, [type='submit']) {
   border-radius: 0;
@@ -764,7 +802,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   grid-template-columns: 176px minmax(0, 1fr);
   align-items: center;
   gap: 18px;
-  min-height: 176px;
+  height: 84px;
   background: linear-gradient(90deg, rgba(207, 214, 221, 0.14), rgba(207, 214, 221, 0.03));
   font-size: 14px;
   line-height: 1.4;
@@ -773,11 +811,10 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   height: 100%;
 }
 .menu-ground > p {
-  padding: 8px 14px 8px 0;
+  padding: 4px 14px 4px 0;
 }
 .menu-ground .menu-entry-name {
-  margin-bottom: 4px;
-  font-size: 34px;
+  font-size: 26px;
 }
 .menu-option:disabled {
   opacity: 0.55;
@@ -972,6 +1009,31 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 }
 .menu-option:hover {
   background: rgba(207, 214, 221, 0.2);
+}
+.menu-armies {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.menu-army-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+/* A row and what it opens. */
+.menu-fold {
+  scroll-margin-block: 2px 26px;
+}
+.menu-fold:not([data-open], .menu-fold-phone) > .menu-fold-in,
+.menu-fold-phone > .menu-option {
+  display: none;
+}
+.menu-fold > .menu-option + .menu-fold-in {
+  margin-top: 12px;
+}
+.menu-fold-phone > .menu-option + .menu-fold-in {
+  margin-top: 0;
 }
 .menu-option:focus-visible,
 .menu-option:has(:focus-visible) {
@@ -1308,6 +1370,17 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 .lobby .menu-entry {
   padding-inline: 16px 14px;
 }
+/* A laptop's low window: both columns of a room fit without scrolling at 1280 x 720. */
+@media (min-width: 1024px) and (max-height: 800px) {
+  .lobby-plate {
+    gap: 7px;
+    padding-block: 10px 11px;
+  }
+  .lobby .menu-entry {
+    min-height: 48px;
+    padding-block: 2px 3px;
+  }
+}
 .menu-word-small {
   font: 700 21px / 1.1 var(--display);
   letter-spacing: 0.04em;
@@ -1460,6 +1533,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   }
   .menu-logo {
     width: min(48vw, 300px);
+    max-width: 100%;
   }
   .menu[data-stage='title'] .menu-logo,
   html:not([data-menu-seen]) .menu[data-stage='boot'] .menu-logo {
@@ -1545,7 +1619,8 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   .menu-ground {
     grid-template-columns: 116px minmax(0, 1fr);
     gap: 12px;
-    min-height: 132px;
+    height: auto;
+    min-height: 84px;
     font-size: 13px;
   }
   .menu-ground .menu-entry-name {
@@ -1691,6 +1766,35 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   .menu-panel-foot {
     padding-block: 4px 6px;
   }
+  .menu-more[data-scrolls] {
+    height: 18px;
+    margin-bottom: 0;
+    font-size: 14px;
+  }
+  /* Few rows have room: they stand closer, and what is clear without its heading goes without. */
+  .menu-panel-body {
+    margin-top: 6px;
+  }
+  .menu-option {
+    min-height: 44px;
+    padding-block: 3px;
+  }
+  .menu-label-roomy {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .menu-fold {
+    scroll-margin-block: 0 4px;
+  }
+  .menu-fold > .menu-option + .menu-fold-in {
+    margin-top: 5px;
+  }
+  .menu-armies {
+    gap: 5px;
+  }
+  .menu-army-head {
+    min-height: 22px;
+  }
   .menu-big,
   .menu-panel .menu-quick {
     min-height: 52px;
@@ -1776,6 +1880,23 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 }
 @media (max-width: 47.99rem), (max-height: 520px) {
   .menu-option:has(.menu-option-level) small {
+    display: none;
+  }
+  /* The settings before what is said about them. */
+  .menu-fold-phone > .menu-option {
+    display: flex;
+    min-height: 44px;
+  }
+  .menu-fold-phone:not([data-open]) > .menu-fold-in {
+    display: none;
+  }
+  .menu-fold-phone > .menu-option + .menu-fold-in {
+    margin-top: 6px;
+  }
+  .menu-panel-body .menu-ground {
+    order: 1;
+  }
+  .menu-panel-body .menu-ground[data-random] {
     display: none;
   }
   .menu-hints {
@@ -1897,4 +2018,144 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   [data-screen='half'] > .menu-panel {
     width: min(700px, 74vw);
   }
+}
+
+/*
+ * A large screen: a panel grows as a whole, as the main menu's words do. Each step is as wide as its widest panel needs (58vw of
+ * the custom battle), so the picture beside it keeps its share. Inside a grown panel the edge and the foot stay the menu's own.
+ */
+@media (min-width: 1560px) and (min-height: 1000px) {
+  .menu {
+    --grow: 1.1;
+  }
+  .menu-panel {
+    --edge: calc(clamp(16px, 5vw, 104px) / var(--grow));
+    --foot: calc(44px / var(--grow));
+  }
+  .menu-panel-title {
+    font-size: clamp(44px, calc(8vh / var(--grow)), 84px);
+  }
+  .menu-earth-box {
+    left: calc(700px * var(--grow) + 20px);
+  }
+  .menu[data-screen='earth'] .menu-earth-box {
+    left: calc(820px * var(--grow) + 30px);
+  }
+}
+@media (min-width: 1700px) and (min-height: 1060px) {
+  .menu {
+    --grow: 1.2;
+  }
+}
+@media (min-width: 1920px) and (min-height: 1200px) {
+  .menu {
+    --grow: 1.35;
+  }
+}
+@media (min-width: 2060px) and (min-height: 1300px) {
+  .menu {
+    --grow: 1.45;
+  }
+}
+@media (min-width: 2270px) and (min-height: 1420px) {
+  .menu {
+    --grow: 1.6;
+  }
+}
+@media (min-width: 2840px) and (min-height: 1800px) {
+  .menu {
+    --grow: 2;
+  }
+}
+
+/* A thumb lights nothing up before it presses: there the two ways straight into a battle are buttons from the start, the first in amber. */
+@media (pointer: coarse) {
+  .menu-item:is(.menu-play, .menu-battle)::before {
+    opacity: 1;
+    transform: none;
+  }
+  .menu-item:is(.menu-play, .menu-battle) {
+    width: 100%;
+    transform: none;
+  }
+  .menu-item.menu-play::before {
+    background: var(--cta);
+  }
+  .menu-item.menu-play {
+    margin-bottom: 6px;
+    color: var(--ink);
+  }
+  .menu-play .menu-word {
+    text-shadow: none;
+  }
+  .menu-play .menu-plan {
+    margin: 0;
+    padding: 0;
+    clip-path: none;
+    background: none;
+    color: inherit;
+    text-shadow: none;
+  }
+  .menu-play .menu-plan b {
+    color: inherit;
+  }
+  .menu-play .menu-plan i {
+    background: var(--ink);
+  }
+  .menu-item.menu-battle::before {
+    background: linear-gradient(rgba(207, 214, 221, 0.24), rgba(207, 214, 221, 0.24)), var(--plate);
+  }
+  .menu-item.menu-battle {
+    grid-column: 1 / -1;
+    min-height: 50px;
+    margin-bottom: 4px;
+    color: #fff;
+  }
+  .menu-item.menu-battle .menu-note {
+    display: block;
+    font-size: 17px;
+  }
+}
+
+/*
+ * Held down, by mouse, finger or key: every control of the menus and the room flashes and drops by a pixel, as the battle's buttons
+ * do (hud.css). The face is paler than any that the pointer or the keys light up. A level is dragged, so only its bar answers.
+ */
+:is(.menu, .lobby) :is(button, a[href], summary, .menu-more, .menu-option:not(:has(.menu-option-level))):not(:disabled, [aria-disabled='true'], .menu-start, .menu-item):active {
+  background: #fff1cf;
+  color: var(--ink);
+  translate: 0 var(--drop, 1px);
+  transition: none;
+}
+:is(.menu, .lobby) :is(button, a[href], summary, .menu-option:not(:has(.menu-option-level))):not(:disabled, [aria-disabled='true'], .menu-start):active * {
+  color: inherit;
+  text-shadow: none;
+}
+.menu .menu-item:not(:disabled):active {
+  color: var(--ink);
+  translate: 0 var(--drop, 1px);
+}
+.menu .menu-item:not(:disabled):active::before {
+  opacity: 1;
+  transform: none;
+  background: #fff1cf;
+  transition: none;
+}
+.menu .menu-item:active .menu-plan {
+  background: none;
+}
+.menu .menu-start:active {
+  color: var(--cta-hover);
+}
+.menu-option-level:active::before {
+  inset-block: 6px;
+  background: linear-gradient(90deg, #fff1cf var(--fill), rgba(207, 214, 221, 0.6) var(--fill));
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) :is(.menu, .lobby) {
+    --drop: 0px;
+  }
+}
+html[data-motion='reduce'] :is(.menu, .lobby) {
+  --drop: 0px;
 }

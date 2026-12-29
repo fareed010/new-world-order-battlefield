@@ -10,7 +10,7 @@ import { restrictCallSign } from '@/lib/callSign';
 import { strikeReportText } from '../matchAudio';
 import { createSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, showsSkirmishResult, skirmishEndedCard } from '@/lib/skirmish';
 import { buildHistoryEntry } from '../matchRecord';
-import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, parkedSeatForfeits, waitingNotice, type StallBanner } from '../waitingNotice';
+import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, parkedSeatForfeits, tellsSlowLine, waitingNotice, type StallBanner } from '../waitingNotice';
 import { followFocus, goInBands } from '../armyMarch';
 import { assaultText } from '../assault';
 import { voidRegroupLeader } from '@/lib/quickPlay';
@@ -27,9 +27,11 @@ import path, { join } from 'node:path';
 import { raisable, toSell, wayOut } from '../wayOut';
 import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { OperationGoal } from '@/config/campaign';
-import { matchObjective } from '@/lib/campaign';
-import { goalOrder, goalWinText } from '../operationGoal';
+import { CAMPAIGN, type OperationGoal } from '@/config/campaign';
+import { TICK_RATE_HZ } from '@/shared/types';
+import { campaignSetup, matchObjective } from '@/lib/campaign';
+import { PAD } from '../gamepad';
+import { goalOrder, goalWinText, starLeft } from '../operationGoal';
 import FieldOrders, { ARMY_WAIT_TEXT, BASE_FIGHT_TEXT, HARVESTER_FIGHT_TEXT, engagedText, savingText, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
 import { BuildCard, CARD_HEIGHT_CLASS } from '../../hud/BuildDeck';
@@ -39,8 +41,9 @@ import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, derrickIncomePerMin, derrickO
 import { Simulation as DerrickSim } from '@/engine';
 import { NEUTRAL_OWNER_ID as DERRICK_NEUTRAL } from '@/engine/constants';
 import { enemySuperweaponReadyText } from '../hudText';
-import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, enemyWornBy, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, DEFEND_TURRETS, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
+import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, tellBothSides, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, enemyWornBy, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, DEFEND_TURRETS, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
 import { bearingOf } from '../driveHud';
+import { battleTitle } from '../tabTitle';
 import ViewSwitch from '../../hud/ViewSwitch';
 
 let failures = 0;
@@ -164,6 +167,11 @@ function check(cond: unknown, msg: string) {
 
 // --- Lockstep stall banner (playtest 3): elapsed time, stall drop countdown, then grace countdown -------
 {
+  // Loop 359: a page that was building its battlefield was told that its connection is slow.
+  check(!tellsSlowLine(null, 60), 'a line is called slow while the battlefield is still loading');
+  check(!tellsSlowLine(1000, 60), 'a line is called slow right after a slow page came up');
+  check(!tellsSlowLine(9000, 9), 'a line is called slow while the other pages may still be loading');
+  check(tellsSlowLine(5000, 15), 'a line that is really slow is never named');
   const silent = waitingNotice({ names: ['JAVELIN-09'], elapsedS: 12, stallS: 18, graceS: null });
   check(silent.title === 'Waiting for JAVELIN-09… · 12s', `stall: title shows how long (${silent.title})`);
   // Playtest 8: one countdown to when the battle goes on (stall timeout + the grace after the drop).
@@ -201,13 +209,32 @@ function check(cond: unknown, msg: string) {
       if (/\b[Aa] (?:\$\{(?!withArticle)|\{[a-z])/.test(line) && !/^\s*(?:\*|\/\/|\/\*)/.test(line)) check(false, `article: ${file}:${i + 1} writes a fixed 'a' before a name: use withArticle(name)`);
     });
   }
+  // The tab of a battle that was left went on saying 'Paused · Battle', and no such title named the game.
+  const calm = { phase: 'running', isWinner: false, winnerName: null, localDefeated: false, waitingFor: [], paused: false } as unknown as Parameters<typeof battleTitle>[0];
+  for (const [hud, about, says] of [
+    [{}, {}, 'Battle'],
+    [{ paused: true }, {}, 'Paused'],
+    [{ paused: true }, { left: { counted: false } }, 'Battle left'],
+    [{ paused: true }, { left: { counted: true }, alert: 'Base under attack' }, 'Defeat'],
+    [{ waitingFor: ['EAGLE-11'] }, {}, 'Waiting for EAGLE-11'],
+    [{}, { alert: 'Base under attack' }, '(!) Base under attack'],
+    [{ phase: 'finished', isWinner: true }, {}, 'Victory'],
+  ] as const) {
+    const title = battleTitle({ ...calm, ...hud } as typeof calm, { left: null, alert: null, ...about });
+    check(title === `${says} · New World Order Battlefield`, `tab title: ${title}, not ${says}`);
+  }
   // With the pointer caught by a unit's view only keys work: whichever view is one key away shows that key.
   for (const pad of [false, true])
     for (const [kind, label] of [['command', 'Third person'], ['third', 'First person'], ['first', 'Third person']] as const) {
       const html = renderToStaticMarkup(createElement(ViewSwitch, { view: { kind, pad } as unknown as ComponentProps<typeof ViewSwitch>['view'], views: {} as ComponentProps<typeof ViewSwitch>['views'], onDone: () => {} }));
       const shown = html.split('<button').filter((b) => new RegExp(`<kbd[^>]*>${pad ? 'Y' : 'V'}<`).test(b));
-      check(shown.length === 1 && shown[0].includes(`aria-label="${label}"`), `view buttons (${kind}, ${pad ? 'gamepad' : 'keyboard'}): the key is not on ${label}`);
+      check(shown.length === 1 && shown[0].includes(`>${label}<`), `view buttons (${kind}, ${pad ? 'gamepad' : 'keyboard'}): the key is not on ${label}`);
     }
+  // On a unit nothing said how to pause: the button of the command view is folded away there.
+  for (const [can, pad, key] of [[true, false, 'P'], [true, true, PAD.menu.name], [false, false, 'P']] as const) {
+    const html = renderToStaticMarkup(createElement(ViewSwitch, { view: { kind: 'third', pad } as unknown as ComponentProps<typeof ViewSwitch>['view'], views: {} as ComponentProps<typeof ViewSwitch>['views'], onPause: can ? () => {} : undefined, onDone: () => {} }));
+    check(new RegExp(`>Pause<[\\s\\S]*<kbd[^>]*>${key}<`).test(html) === can, `view buttons on a unit, ${can ? 'a battle that can pause' : 'an online battle'}: Pause (${key}) is ${can ? 'missing' : 'shown'}`);
+  }
   // Directions are the map's: what the compass of a ridden unit shows (bearingOf), not the tilted screen's.
   const points = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
   for (let k = 0; k < 64; k++) {
@@ -375,6 +402,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const chips = stackAlerts(mergeCombatAlerts(log).sort((x, y) => y.atMs - x.atMs));
     check(spaceAlertTarget(chips)?.id === 10, `alerts: Space goes to the shown 'Base under attack' chip (got ${spaceAlertTarget(chips)?.id})`);
     check(spaceAlertTarget([{ id: 1, tone: 'info', placed: true }]) === null, 'alerts: no tappable chip, Space falls back');
+    check(spaceAlertTarget([{ id: 1, tone: 'danger', placed: true, here: true }, { id: 2, tone: 'warn', placed: true, here: false }])?.id === 2, 'alerts: Space goes to a fight that is in view already, not to the one that reads Go there');
   }
   const withoutToast = stackAlerts(a.filter((x) => x.id !== 3));
   check(withoutToast.findIndex((x) => x.id === 2) === stackAlerts(a).findIndex((x) => x.id === 2), 'alerts: a toast expiring does not move the tappable chip');
@@ -526,6 +554,10 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(wayOut(1840, 1004, 17, 2000) === 'cancel' && wayOut(1840, 1004, 0, 2000) === 'sell' && wayOut(1840, 1004, 0, 500) === 'attack', 'broke: the ways out come in the wrong order');
   const forSale = (...list: [string, number, number][]) => list.map(([id, cost, owned]) => ({ id, name: id, cost, owned }));
   check(raisable(forSale(['construction_yard', 3000, 1], ['radar', 1000, 1], ['gun_turret', 600, 2])) === 1100, 'broke: what selling brings is reckoned wrongly');
+  // Loop 170: a refinery whose harvester lives brings nothing, so it is no way out, and no promise counts it at half its price.
+  const kept = { id: 'refinery', name: 'refinery', cost: 2000, owned: 2, refunds: [1000, 0] };
+  check(raisable([kept]) === 1000 && raisable([{ ...kept, refunds: [0, 0] }]) === 0, 'broke: a refinery is counted at half its price while its harvester lives');
+  check(toSell([kept], 500)?.id === 'refinery' && toSell([{ ...kept, refunds: [0, 0] }], 500) === null, 'broke: a building that brings nothing is for sale');
   // Review 2: an army of 60 was told to sell without a word of what, sold its producers and could not fight on with the money.
   const base = forSale(['construction_yard', 3000, 1], ['power_plant', 800, 1], ['barracks', 500, 1], ['war_factory', 2000, 1], ['radar', 1000, 1], ['gun_turret', 600, 2]);
   check(toSell(base, 250)?.id === 'gun_turret' && toSell(base, 400)?.id === 'radar' && toSell(base, 5000)?.id === 'radar', 'broke: not the cheapest building that pays for it is sold');
@@ -607,7 +639,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(ready.includes(ATTACK_ORDER_SHORT_TEXT) && (ready.match(/data-tone="go"/g) ?? []).length === 1 && />Attack</.test(ready), 'field orders: with an army ready the line gives the win rule and Attack alone is bright');
     // The sentence said 'Press Attack' while Train was the bright button.
     const early = line({ attackArmyCount: 5 });
-    check(/Your army is still too small to attack/.test(early) && !early.includes(ATTACK_ORDER_SHORT_TEXT), 'field orders: with a small force the line says to build up first');
+    check(/Army 25% ready to attack/.test(early) && !early.includes(ATTACK_ORDER_SHORT_TEXT), 'field orders: with a small force the line says to build up first');
     // In a fight the orders do not talk of money and buildings.
     const base = line({ attackArmyCount: 22, fight: 'base', credits: 90000 });
     check(base.includes(BASE_FIGHT_TEXT) && !/>Build (?!gun_turret)/.test(base) && />Build gun_turret</.test(base), 'field orders: with the base under fire and nothing to train the line offers a turret, and no other building');
@@ -620,13 +652,13 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const push = render(done.filter((b) => b.id !== 'radar'), { onAttack: () => {}, onTrain: () => {}, onRecall: () => {}, fight: 'army', attackUnderway: { live: 6, sent: 12, losing: true } }).split('aria-labelledby')[0];
     check(/Attacking east: 6 of 12 units in/.test(push) && />\s*Pull back\s*</.test(push) && !/Build a Radar/.test(push), 'field orders: a push that is being lost offers the way back even with a step still open');
   }
-  check(missionText('north-east') === 'Objective: destroy every enemy building and MCV. Enemy HQ: north-east.', 'mission line: objective and enemy HQ direction');
-  check(missionText(null) === 'Objective: destroy every enemy building and MCV.', 'mission line: no direction when unknown');
-  check(missionText('south', ['south', 'east']) === 'Objective: destroy every enemy building and MCV. Enemy HQs: south, east.', 'mission line: several enemies list every HQ (playtest 9)');
-  check(missionShortText('south') === 'Destroy every enemy building · HQ south', 'phone briefing: short objective with the HQ direction (polish loop 48)');
-  check(missionShortText('near your base') === 'Destroy every enemy building', 'phone briefing: no direction when the HQ is near');
-  check(missionShortText('south', ['south', 'east']) === 'Destroy every enemy building · HQs south, east', 'phone briefing: several HQs listed');
-  check(TOUCH_TIP_TEXT.length <= 72, 'phone briefing: the tip stays short (two lines at 390 px)');
+  check(missionText(false, 'north-east') === 'Objective: destroy every enemy building. Enemy HQ: north-east.', 'mission line: objective and enemy HQ direction');
+  check(missionText(false, null) === 'Objective: destroy every enemy building.', 'mission line: no direction when unknown');
+  check(missionText(false, 'south', ['south', 'east']) === 'Objective: destroy every enemy building. Enemy HQs: south, east.', 'mission line: several enemies list every HQ (playtest 9)');
+  check(missionShortText(false, 'south') === 'Destroy every enemy building · HQ south', 'phone briefing: short objective with the HQ direction (polish loop 48)');
+  check(missionText(true, 'south') === null && missionShortText(true, 'south', ['south', 'east']) === null, 'an operation whose goal is to survive is not told to destroy every building');
+  check(missionShortText(false, 'near your base') === 'Destroy every enemy building', 'phone briefing: no direction when the HQ is near');
+  check(missionShortText(false, 'south', ['south', 'east']) === 'Destroy every enemy building · HQs south, east', 'phone briefing: several HQs listed');
   {
     const seats = [
       { id: 'a', name: 'ALPHA-1', nationId: 'n-us', roles: 0, order: 0, kind: 'human' as const },
@@ -655,7 +687,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(t.chip?.delta === -600, 'funds chip: one-sign changes add up');
     check(trackFunds(t, 6100, false) === t, 'funds chip: no change keeps the state');
   }
-  check(missionText('south', ['south']) === 'Objective: destroy every enemy building and MCV. Enemy HQ: south.', 'mission line: one direction stays singular');
+  check(missionText(false, 'south', ['south']) === 'Objective: destroy every enemy building. Enemy HQ: south.', 'mission line: one direction stays singular');
   // The whole army gone after the opening (a ticked army step, so not testable in one static render):
   // FieldOrders shows REBUILD_ARMY_TEXT with a Train button; the controller says the force was lost.
   check(REBUILD_ARMY_TEXT.length > 0, 'field orders: a rebuild order exists');
@@ -712,7 +744,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const wiped = render({ attackArmyCount: 0 });
   check(wiped.includes(REBUILD_ARMY_TEXT) && /Train 5 Light Tanks/.test(wiped) && !/>Attack</.test(wiped), 'field orders: no live army shows the rebuild order with Train');
   const seven = render({ attackArmyCount: 7 });
-  check(/>Attack early</.test(seven) && /Train about 13 more Light Tanks, then attack/.test(seven) && /Train 5 Light Tanks/.test(seven), 'field orders: 7 live units show the amber Attack early with Train 5 (at most 5 a tap), and how many more it takes');
+  check(/>Attack early</.test(seven) && /Army \d+% ready to attack: train more/.test(seven) && /Train 5 Light Tanks/.test(seven), 'field orders: 7 live units show the amber Attack early with Train 5 (at most 5 a tap), and how many more it takes');
   const twelve = render({ attackArmyCount: 22 });
   check(/>Attack</.test(twelve) && !/Attack early/.test(twelve), 'field orders: strength 20+ shows the plain Attack');
   // An operation's own goal takes the attack order's place.
@@ -723,7 +755,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const checkpoints: OperationGoal = { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 4 };
   check(/Take and hold 2 Border Checkpoints/.test(operation(checkpoints, 1)) && /Guard 2 Border Checkpoints: 4:00 to go/.test(operation(checkpoints, 2)), 'field orders: a goal of holding says take, then guard');
   const few = render({ attackArmyCount: 7, goalOrder: goalOrder(status(checkpoints, 0)) });
-  check(/Train about 13 more Light Tanks, then take 2 Border Checkpoints/.test(few) && /Train 5 Light Tanks/.test(few) && !/>Attack/.test(few), 'field orders: too few to take the goal train first');
+  check(/Army \d+% ready to take 2 Border Checkpoints: train more/.test(few) && /Train 5 Light Tanks/.test(few) && !/>Attack/.test(few), 'field orders: too few to take the goal train first');
   const fewGuards = render({ attackArmyCount: 7, goalOrder: goalOrder(status(checkpoints, 2)) });
   check(/Guard 2 Border Checkpoints/.test(fewGuards) && /Train 5 Light Tanks/.test(fewGuards), 'field orders: too few to guard the goal still train');
   const raided = (defenders: number) => render({ attackArmyCount: 22, fight: 'base', defenders, onDefend: () => {} }).split('aria-labelledby')[0];
@@ -738,13 +770,17 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const strength = 29 * rifle + 4 * lt.strength;
     check(Math.abs(strength - 8.5) < 1e-9 && shownStrength(9.9999) === 9 && shownStrength(10) === 10, `strength: 29 Riflemen + 4 Light Tanks is 8.5 (${strength})`);
     const infantry = render({ attackArmyCount: 33, attackArmyStrength: strength, attackArmyInfantry: 29, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
-    check(/>Attack early</.test(infantry) && /Mostly infantry: turrets/.test(infantry) && /Train about 9 more Light Tanks/.test(infantry) && /Train 5 Light Tanks/.test(infantry), 'field orders: 33 mostly-infantry units are not ready: amber Attack early, why, and Train 5 Light Tanks');
+    check(/>Attack early</.test(infantry) && /Mostly infantry: turrets/.test(infantry) && /Army \d+% ready to attack: train more/.test(infantry) && /Train 5 Light Tanks/.test(infantry), 'field orders: 33 mostly-infantry units are not ready: amber Attack early, why, and Train 5 Light Tanks');
+    // Loop 276: 'Train 5 Javelin and Stinger Troopers' filled a phone's line; the card says large what it is.
+    const native = { ...lt, name: 'M2A4 Bradley', own: { role: 'Light armour' } as HudUnitButton['own'] };
+    const own = render({ attackArmyCount: 33, attackArmyStrength: strength, attackArmyInfantry: 29, enemyDefences: 1, units: [native], factoryUnits: [native] });
+    check(/Train 5 light armour/.test(own) && /title="Train 5 M2A4 Bradleys/.test(own), 'field orders: with weapons of its own an order says the kind, and the real name when pointed at');
     const armour = render({ attackArmyCount: 21, attackArmyStrength: 6 * rifle + 15 * lt.strength, attackArmyInfantry: 6, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
     check(/>Attack</.test(armour) && !/Attack early/.test(armour), 'field orders: 15 Light Tanks and 6 Riflemen (strength 21.6) show the plain Attack');
     // Playtest 13: 10 Light Tanks + 6 Riflemen (strength 14.6) read as ready (14) and were wiped by
     // Recruit; with 16 units the not-ready line blamed infantry though most of the force was tanks.
     const light = render({ attackArmyCount: 21, attackArmyStrength: 10 * rifle + 11 * lt.strength, attackArmyInfantry: 10, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
-    check(/>Attack early</.test(light) && /Too light: light tanks/.test(light) && /Train about 3 more Light Tanks/.test(light) && !/Mostly infantry/.test(light), 'field orders: 11 Light Tanks + 10 Riflemen are not ready, and the line says too light, not mostly infantry');
+    check(/>Attack early</.test(light) && /Too light: light vehicles/.test(light) && /Army \d+% ready to attack: train more/.test(light) && !/Mostly infantry/.test(light), 'field orders: 11 Light Tanks + 10 Riflemen are not ready, and the line says too light, not mostly infantry');
     check(attackReadyUnits(null) > 10 * lt.strength + 6 * rifle && attackReadyUnits(1) > 10 * lt.strength + 6 * rifle, 'attack size: the wiped 10 Light Tanks + 6 Riflemen push is below the ready bar, scouted or not');
     check(strengthTrainCount(10, 8.5, 0, 1.4) === 2 && strengthTrainCount(10, 8.5, 1.4, 1.4) === 1 && strengthTrainCount(10, 8.5, 2.8, 1.4) === 0 && strengthTrainCount(30, 0, 0, 1.4) === 5, 'strength train count: what is missing, counting the queue, at most 5');
     // Playtest 12 (wording): 'gather 10+ before you push' right after a 13-unit push was wiped.
@@ -756,7 +792,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   {
     const lt = { ...tank, cost: 700, strength: unitStrength(700, false) };
     const short = render({ attackArmyCount: 11, attackArmyStrength: 12.3, units: [lt], factoryUnits: [lt] });
-    check(/Train about 6 more Light Tanks, then attack/.test(short) && !/strength|\d\/\d/i.test(short.replace(/<[^>]*>/g, ' ')), 'field orders: strength 12.3 of 20 reads as six more Light Tanks, and no figure of strength is shown');
+    check(/Army \d+% ready to attack: train more/.test(short) && !/strength|\d\/\d/i.test(short.replace(/<[^>]*>/g, ' ')), 'field orders: strength 12.3 of 20 reads as a share, and no figure of strength is shown');
   }
   // Phones: the small-force Train shortcut sits beside the amber ATTACK, on its own row.
   const phone = render({ attackArmyCount: 5, touch: true }).split('aria-labelledby')[0];
@@ -773,9 +809,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(/>Train 1 more Light Tank</.test(more), `field orders: after Train 5 the rest reads 'Train 1 more' (playtest 12: 'Train 1 Light Tank' looked like the tap had queued one)`);
   }
   check(!render({ attackArmyCount: 20, mcv: 'field', mcvDeploying: true, onDeployMcv: () => {} }).includes('spare MCV'), 'field orders: the spare-MCV row goes once DEPLOY MCV sent it (playtest 12)');
-  // Playtest 8 (phone): the 2-line clamp sits on an inner span, not on the 40 px touch button.
+  // Loop 276 (phone): the order's words are never clamped; the line asks for the room they need, so its buttons go below.
   const phoneLine = render({ attackArmyCount: 20, touch: true }).split('aria-labelledby')[0];
-  check(!/<button[^>]*line-clamp-2/.test(phoneLine) && /<span class="hud-label line-clamp-2 [^"]*">/.test(phoneLine), 'field orders: phone order clamp is on an inner span');
+  check(!/line-clamp|truncate/.test(phoneLine) && /<button[^>]*style="min-width:min\(\d+px, calc\(100% - \d+px\)\)"/.test(phoneLine), 'field orders (phone): no word of the order is clamped, and the line asks for the room it needs');
 }
 
 // --- Polish 38: the play page's reconnect copy follows the resume window (grace + parked hold) ---
@@ -810,11 +846,11 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
 
 // Polish loop 44: the Attack hover grades the matchup with the sim's own tables.
 {
-  check(attackEffect(['small_arms'], 'heavy', 25) === 'weak', 'matchup: rifles vs a 25-armour tank read weak');
-  check(attackEffect(['ap_rocket'], 'heavy', 25) === 'strong', 'matchup: rockets vs a tank read strong');
-  check(attackEffect(['small_arms'], 'none', 0) === 'strong', 'matchup: rifles vs infantry read strong');
-  check(attackEffect(['cannon'], 'heavy', 25) === 'ok', 'matchup: a tank gun vs a tank reads plain Attack');
-  check(attackEffect(['small_arms', 'ap_rocket'], 'heavy', 25) === 'ok', 'matchup: a mixed group averages');
+  check(attackEffect([{ warhead: 'small_arms' }], 'heavy', 25) === 'weak', 'matchup: rifles vs a 25-armour tank read weak');
+  check(attackEffect([{ warhead: 'ap_rocket' }], 'heavy', 25) === 'strong', 'matchup: rockets vs a tank read strong');
+  check(attackEffect([{ warhead: 'small_arms' }], 'none', 0) === 'strong', 'matchup: rifles vs infantry read strong');
+  check(attackEffect([{ warhead: 'cannon' }], 'heavy', 25) === 'ok', 'matchup: a tank gun vs a tank reads plain Attack');
+  check(attackEffect([{ warhead: 'small_arms' }, { warhead: 'ap_rocket' }], 'heavy', 25) === 'ok', 'matchup: a mixed group averages');
   check(attackEffect([], 'heavy', 0) === null, 'matchup: no armed unit, no grade');
   const weak = orderHoverLabel({ kind: 'attack', id: 1, tile: null, effect: 'weak' });
   const plain = orderHoverLabel({ kind: 'attack', id: 1, tile: null, effect: 'ok' });
@@ -1173,7 +1209,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(!/toggleControls\(true/.test(gc), 'controls card: opens only when the player asks for it');
   const sheet = readFileSync(join(__dirname, '..', '..', 'hud', 'BuildSheet.tsx'), 'utf8');
   check(/role="status"\s*className=\{`h-7 shrink-0 truncate/.test(sheet), 'build sheet: the message line always holds a fixed one-line slot (the cards never jump)');
-  check(gc.includes("(touch && (hud.placing || hud.powerTargeting)) || briefing ||") && /hud\.alerts\.slice\(0, 1\)/.test(gc), 'phone: aiming a power hides the orders; one alert chip at a time');
+  check(gc.includes("(touch && (hud.placing || hud.powerTargeting || hud.drones?.aiming)) || (hud.fight") && /hud\.alerts\.slice\(0, 1\)/.test(gc), 'phone: aiming a power or a drone hides the orders; one alert chip at a time');
   const mini = readFileSync(join(__dirname, '..', '..', 'hud', 'MinimapPanel.tsx'), 'utf8');
   check(/onClick=\{\(\) => onPoint\(0, 0, 1, false\)\}/.test(mini), 'minimap: a click on it while offline says why it does not work');
 }
@@ -1184,14 +1220,14 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const read = (...p: string[]) => readFileSync(join(app, ...p), 'utf8');
   const hub = read('playhub', 'PlayHub.tsx');
   const notice = hub.slice(hub.indexOf('id="playhub-offline"'), hub.indexOf('<OpenMatchesStrip />'));
-  check(notice.length > 0 && !/<button/.test(notice), 'play hub: the offline notice has no second Play vs AI button (the main menu PLAY is the one)');
+  check(notice.length > 0 && !/<button/.test(notice), 'play hub: the offline notice has no second button into a battle against the AI (the one at the foot is it)');
   check(/<Screen title="Profile"/.test(read('(hub)', 'profile', 'page.tsx')), 'profile: a visible Profile title like Play / Matches / Settings');
   check(/<StorageNotice \/>/.test(read('(hub)', 'layout.tsx')) && /<StorageNotice \/>/.test(read('join', '[code]', 'JoinClient.tsx')), 'blocked storage: the hub and the invite landing say settings will not be kept');
   // Playtest 13: /join wore the lobby TopBar (its header jumped).
   check(/<HubFrame>/.test(read('join', '[code]', 'JoinClient.tsx')) && !/import TopBar/.test(read('join', '[code]', 'JoinClient.tsx')), '/join uses the menus\' frame, not the lobby TopBar');
   // Playtest 13: three offline PLAY labels (PLAY vs AI / Play offline / PLAY vs AI (offline)).
   for (const f of [['components', 'PlayButton.tsx'], ['matches', 'MatchesClient.tsx'], ['lobby', 'screens', 'RelayDownScreen.tsx']])
-    check(!/Play offline|vs AI \(offline\)/i.test(read(...f).replace(/\/\*[\s\S]*?\*\//g, '')), `one offline PLAY label (PLAY_VS_AI) in ${f.join('/')}`);
+    check(!/Play offline|vs AI \(offline\)/i.test(read(...f).replace(/\/\*[\s\S]*?\*\//g, '')), `one offline PLAY label (QUICK_BATTLE) in ${f.join('/')}`);
   // Playtest 13: Play and Matches say you still hold a briefing (only Home did).
   check(/<ContinueCard rematch=\{false\} \/>/.test(hub) && /<ContinueCard rematch=\{false\} \/>/.test(read('matches', 'MatchesClient.tsx')), 'Play and Matches show the waiting-briefing card');
   // Playtest 13: Create briefing opens the room on the roster and Ready up, not under the invite sheet.
@@ -1228,6 +1264,13 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(!alertShown(ready, 61_000, true) && alertShown({ ...ready, firstAtMs: 55_000 }, 61_000, true), 'alerts: an info chip merged for a minute is gone; a fresh one shows');
     check(alertShown({ tone: 'danger', placed: true, atMs: 60_000, firstAtMs: 0 }, 61_000, true), 'alerts: the cap is for info chips only (a long fight keeps its losses chip)');
     const plural = (k: string, n: number) => (k === 'unit_lost' ? `${n} units lost` : null);
+    // A won attack told of its losses alone: 'Enemy building destroyed' is plain info and stood behind them.
+    const fight = [{ kind: 'unit_lost', count: 8, text: '8 units lost', tone: 'danger' }, { kind: 'enemy_structure_destroyed', count: 1, text: 'Enemy Radar Dome destroyed', tone: 'info' }, { kind: 'unit_ready', count: 1, text: 'Unit ready', tone: 'info' }];
+    check(tellBothSides(fight, 4).map((a) => a.text).join() === '4 buildings down, 8 units lost,Unit ready' && tellBothSides(fight.slice(1), 4).length === 2 && tellBothSides(fight.slice(0, 1), 0)[0].text === '8 units lost', `alerts: one line for both sides of a fight (${tellBothSides(fight, 4).map((a) => a.text).join()})`);
+    // It is an alarm only while the losses weigh more: a won attack stood there as red as 'Base under attack'.
+    const balance = (razed: number, lost: number) => tellBothSides([{ ...fight[0], count: lost }], razed)[0];
+    check(balance(8, 1).tone === 'good' && balance(8, 1).text === '8 buildings down, 1 unit lost', `alerts: 8 buildings for 1 unit is good news (${balance(8, 1).tone}: ${balance(8, 1).text})`);
+    check(balance(1, 8).tone === 'danger' && balance(1, 1).tone === 'good' && balance(0, 1).tone === 'danger', `alerts: 8 units for 1 building is an alarm, one for one is not (${balance(1, 8).tone}, ${balance(1, 1).tone})`);
     const merged = collapseAlerts(
       [
         { id: 1, kind: 'unit_lost', count: 2, atMs: 1000, text: '2 units lost' },
@@ -1237,6 +1280,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
       plural,
     );
     const lost = merged.filter((a) => a.kind === 'unit_lost');
+    const more = collapseAlerts([{ id: 3, kind: 'unit_lost', count: 1, atMs: 9000, text: 'Unit lost' }, { id: 4, kind: 'unit_lost', count: 1, atMs: 9900, text: 'Unit lost' }], plural);
+    check(more[0].id === 4 && more[0].key === lost[0].key && merged[1].key !== lost[0].key, `alerts: one more unit lost brings the chip in anew (${lost[0].key}, then ${more[0].key})`);
     check(lost.length === 1 && lost[0].text === '3 units lost' && lost[0].id === 3 && merged.length === 2, `alerts: shown losses are one chip with the summed count (${JSON.stringify(merged)})`);
   }
 
@@ -1441,9 +1486,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(marching.includes('Attacking west: 11 of 13 units in') && />Train Light Tanks<\/button>/.test(marching) && !/>Build [A-Z]/.test(marching), 'field orders (phone): attack line shows progress, its button reinforces (no unrelated BUILD)');
   // Issue 12 (phone): expanded, the text keeps most of the row and buttons wrap below.
   const src = readFileSync(join(__dirname, '..', '..', 'FieldOrders.tsx'), 'utf8');
-  check(/expanded \? 'flex-wrap'/.test(src) && /expanded \? 'min-w-\[45%\]'/.test(src), 'field orders (phone): an expanded order wraps its buttons below the text');
+  check(/pointer-events-auto flex flex-wrap max-w-/.test(src) && /expanded \? 'min-w-\[45%\]'/.test(src), 'field orders (phone): an expanded order wraps its buttons below the text');
   // Issue 9 (phone): the attack row wraps and the confirm labels stay short.
-  check(/flex w-full flex-wrap justify-end gap-1\.5/.test(src) && !/'Mostly infantry\? Tap again'/.test(src), 'field orders (phone): the Train / confirm / Scout row wraps, short confirm labels');
+  check(/flex max-w-full flex-wrap justify-end gap-1\.5/.test(src) && !/'Mostly infantry\? Tap again'/.test(src), 'field orders (phone): the Train / confirm / Scout row wraps, short confirm labels');
   // Issue 5: the stalled harvester line and the Expand goal agree when no refinery fits by fresh ore.
   const stalled = render({ attackArmyCount: 20, harvestersStalled: 1, refineryRoom: false, mcv: 'field', units: [tank], factoryUnits: [tank] });
   check(/if the ore nearby is used up: drive your MCV to a field with ore/.test(stalled) && !/build a Refinery by fresh ore/.test(stalled), 'field orders: no refinery room: the stalled harvester line says to drive the MCV, as the Expand goal does');
@@ -1463,7 +1508,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const room = read('lobby', 'screens', 'RoomScreen.tsx');
   check(/const \[full, setFull\] = useState\(false\)/.test(room) && !/collapsible/.test(room), 'lobby: every room (invite guests too) starts on the simple roster');
   const top = read('lobby', 'shell', 'TopBar.tsx');
-  check(/onLeave\?\.\('\/'\)/.test(top) && /room\?\.alone/.test(top), 'lobby: Leave for HQ goes to HQ, and a solo host is told the room closes');
+  check(/onLeave\?\.\('\/'\)/.test(top) && /room\?\.alone/.test(top), 'lobby: the way back goes to the main menu, and a solo host is told the room closes');
   check(/<LeaveForPlay to=\{leaveTo\} \/>/.test(read('lobby', 'LobbyClient.tsx')), 'lobby: the no-room redirect follows where Leave asked to go');
   const sk = read('(hub)', 'skirmish', 'SkirmishClient.tsx');
   check(/window\.history\.replaceState\(null, '', `\/skirmish\?\$\{stateQuery\}`\)/.test(sk), 'skirmish setup: the URL follows the choices on the page');
@@ -1497,6 +1542,22 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const card = skirmishEndedCard(after);
   check(card.finished?.result === 'win' && card.setupHref.startsWith('/skirmish?'), 'skirmish: the ended card for a finished session carries the result and Same setup');
   check(skirmishEndedCard({ ...s, finished: undefined }).finished === undefined && skirmishEndedCard(null).finished === undefined && skirmishEndedCard(null).setupHref === '/skirmish', 'skirmish: no session or an unfinished one: no result, New skirmish');
+  // During the battle the star's time stands under the goal until it has passed.
+  for (const op of CAMPAIGN) {
+    const end = op.starMinutes * 60 * TICK_RATE_HZ;
+    check(!!starLeft(op, 0)?.endsWith(` within ${op.starMinutes}:00`) && !!starLeft(op, end - TICK_RATE_HZ)?.endsWith(' within 0:01') && starLeft(op, end) === null, `campaign: ${op.id} shows the star's time until it has passed (${starLeft(op, 0)})`);
+  }
+  // The report of a campaign battle, reloaded, goes on with the campaign: the same operation with its goal, or the next one.
+  for (const result of ['win', 'loss'] as const) {
+    const op = CAMPAIGN[2];
+    const battle = createSkirmish(campaignSetup(op, 'china', 'Test'));
+    markSkirmishFinished(battle.config.matchId, result, 900);
+    const report = skirmishEndedCard(loadSkirmish(battle.config.matchId));
+    check(report.setupHref === '/#campaign' && report.campaign !== undefined, `campaign: the reloaded report of a ${result} leads to the campaign, not to the setup screen (${report.setupHref})`);
+    const again = report.campaign && createSkirmish(report.campaign.again);
+    check(again?.setup?.operation?.campaignId === op.id && JSON.stringify(again.config.objective) === JSON.stringify(battle.config.objective), `campaign: fought again after a ${result}, it is the same operation with its goal`);
+    check((report.campaign?.next !== null) === (result === 'win'), `campaign: the reloaded report offers the next operation after a win only (${result})`);
+  }
   check(/<SkirmishEnded \{\.\.\.skirmishEndedCard\(s\)\} \/>/.test(playSrc), 'play page: the reload card comes from skirmishEndedCard');
   const endedCanvas = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
   check(/skirmishEndedCard\(isSkirmish \? loadSkirmish\(config\.matchId\) : null\)/.test(endedCanvas) && /left=\{!card\.finished\}/.test(endedCanvas) && !/<SkirmishEnded left \/>/.test(endedCanvas), 'game canvas: a disposed finished skirmish shows its result card (not You left)');

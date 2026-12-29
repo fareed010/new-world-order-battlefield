@@ -130,6 +130,23 @@ const hum = (rate: number, seconds: number, parts: readonly (readonly [hz: numbe
 export const RECIPES = {
   /** V12 of a tank. */
   diesel: { rate: 22050, loop: true, make: (r) => engine(r, 2, 10, 6, { body: 150, bark: 330, hiss: 0.16, seed: 11 }) },
+  /** Gas turbine of a tank: a whine over a rush of air, and no beat. */
+  turbine: {
+    rate: 32000,
+    loop: true,
+    make: (r) => {
+      const noise = noiseOf(421);
+      const rush = biquad('band', r, 1500, 0.6);
+      const low = biquad('low', r, 170);
+      const whine = hum(r, 2, [[1870, 0.7], [1883, 0.45], [2805, 0.3], [3740, 0.22], [935, 0.3]]);
+      return finish(looped(r, 2, (_, t) => {
+        const n = noise();
+        return rush(n) * 1.1 + low(n) * 2.2 + whine(t) * 0.2;
+      }), 0.7, 1.3);
+    },
+  },
+  /** Small racing engine at the back of a light boat: high, thin and angry. */
+  racer: { rate: 22050, loop: true, make: (r) => engine(r, 2, 44, 4, { body: 330, bark: 1350, hiss: 0.2, seed: 433 }) },
   /** Straight six of a lorry. */
   truck: { rate: 22050, loop: true, make: (r) => engine(r, 2, 14, 6, { body: 190, bark: 520, hiss: 0.2, seed: 23 }) },
   petrol: { rate: 22050, loop: true, make: (r) => engine(r, 2, 26, 4, { body: 260, bark: 880, hiss: 0.12, seed: 37 }) },
@@ -200,6 +217,23 @@ export const RECIPES = {
       );
     },
   },
+  /** A rotor of two wide blades: slap, pause, slap. */
+  slap: {
+    rate: 22050,
+    loop: true,
+    make: (r) => {
+      const noise = noiseOf(443);
+      const low = biquad('low', r, 150, 1.3);
+      const edge = biquad('band', r, 520, 0.9);
+      const turbine = hum(r, 2, [[890, 0.5], [1335, 0.3]]);
+      return finish(looped(r, 2, (_, t) => {
+        const p = (((t * 5.5) % 1) + 1) % 1;
+        const beat = Math.exp(-p * 11) * (1 - Math.exp(-p * 90));
+        const n = noise();
+        return low(beat * 3 - 0.25 + n * beat) * 2.2 + edge(n) * (0.08 + beat * 1.5) + turbine(t) * 0.04;
+      }), 0.85, 1.7);
+    },
+  },
   jet: {
     rate: 32000,
     loop: true,
@@ -250,6 +284,17 @@ export const RECIPES = {
       return finish(looped(r, 2, (_, t) => air(noise()) * 1.3 + blades(t) * 0.24), 0.7, 1.3);
     },
   },
+  /** Four small electric motors at full power: a thin scream that beats, as no two of them turn alike. */
+  scream: {
+    rate: 32000,
+    loop: true,
+    make: (r) => {
+      const noise = noiseOf(479);
+      const air = biquad('band', r, 3400, 0.8);
+      const motors = hum(r, 2, [[612, 0.5], [619, 0.5], [631, 0.45], [640, 0.4], [1224, 0.5], [1238, 0.4], [1893, 0.3], [2476, 0.28], [2560, 0.2], [3740, 0.12]]);
+      return finish(looped(r, 2, (_, t) => motors(t) * (0.8 + 0.2 * Math.sin(TAU * 9 * t)) + air(noise()) * 0.7), 0.7, 1.8);
+    },
+  },
   /** Hydraulics of a walking machine. */
   servo: {
     rate: 22050,
@@ -285,6 +330,107 @@ export const RECIPES = {
         ),
         0.7,
       );
+    },
+  },
+
+  /** A rifle behind a silencer: a push of air and the bolt. */
+  muffled: {
+    rate: 32000,
+    make: (r) => {
+      const noise = noiseOf(457);
+      const body = biquad('low', r, 260, 1.1);
+      const air = biquad('band', r, 1100, 0.7);
+      const bolt = biquad('band', r, 3400, 1.4);
+      return finish(once(r, 0.26, (t) => {
+        const n = noise();
+        return body(n) * strike(t, 0, 0.03) * 5 + air(n) * strike(t, 0, 0.022) * 1.5 + bolt(n) * strike(t, 0.036, 0.006) * 0.8 + Math.sin(TAU * (125 - t * 160) * t) * strike(t, 0, 0.035) * 0.8;
+      }), 0.8, 1.4);
+    },
+  },
+  /** A small charge throws a missile out of its tube: a hollow pop, before the motor. */
+  cough: {
+    rate: 32000,
+    make: (r) => {
+      const noise = noiseOf(461);
+      const tube = biquad('band', r, 230, 2.4);
+      const puff = biquad('band', r, 1300, 0.6);
+      return finish(once(r, 0.5, (t) => {
+        const n = noise();
+        return n * strike(t, 0, 0.002) * 0.9 + tube(n) * strike(t, 0, 0.055) * 7 + puff(n) * strike(t, 0.004, 0.07) * 1.1 + Math.sin(TAU * (92 - t * 60) * t) * strike(t, 0, 0.08) * 0.9;
+      }), 0.85, 1.6);
+    },
+  },
+  /** A grenade launcher: a hollow knock with a ring of the barrel. */
+  thunk: {
+    rate: 32000,
+    make: (r) => {
+      const noise = noiseOf(463);
+      const barrel = biquad('band', r, 410, 4.5);
+      const body = biquad('low', r, 180);
+      const bolt = biquad('band', r, 2900, 1.5);
+      return finish(once(r, 0.42, (t) => {
+        const n = noise();
+        return barrel(n) * strike(t, 0, 0.045) * 7 + body(n) * strike(t, 0, 0.04) * 5 + Math.sin(TAU * 205 * t) * strike(t, 0, 0.05) * 0.7 + bolt(n) * strike(t, 0.11, 0.009) * 0.9 + clang(t, 0.112, 1240, 0.02) * 0.2;
+      }), 0.85, 1.5);
+    },
+  },
+  /** Three darts at more than three times the speed of sound: a pop, then one tearing crack that is gone at once. */
+  dart: {
+    rate: 32000,
+    make: (r) => {
+      const noise = noiseOf(467);
+      const body = biquad('low', r, 210);
+      const tear = biquad('band', r, 4200, 1.1);
+      const rush = biquad('band', r, 1700, 0.6);
+      return finish(once(r, 1.1, (t, i) => {
+        if (i % 32 === 0) tear.tune(1300 + 4600 * Math.exp(-Math.max(0, t - 0.09) * 4));
+        const n = noise();
+        const cracks = strike(t, 0.09, 0.0025) + strike(t, 0.102, 0.0025) + strike(t, 0.114, 0.0025);
+        return body(n) * (strike(t, 0, 0.03) * 3 + strike(t, 0.09, 0.05) * 5) + n * cracks * 1.7 + tear(n) * strike(t, 0.09, 0.2) * 2.4 + rush(n) * strike(t, 0.09, 0.11) * 1.5;
+      }), 0.9, 1.7);
+    },
+  },
+  /** A missile's motor burning on, away from the ear. */
+  hiss: {
+    rate: 32000,
+    make: (r) => {
+      const noise = noiseOf(479);
+      const gas = biquad('band', r, 2600, 0.8);
+      const deep = biquad('low', r, 330);
+      return finish(once(r, 2.4, (t, i) => {
+        if (i % 32 === 0) gas.tune(900 + 2300 * Math.exp(-t * 1.5));
+        const n = noise();
+        return (gas(n) * 1.5 + deep(n) * 0.9) * Math.min(1, t * 14) * Math.exp(-t * 1.5);
+      }), 0.6);
+    },
+  },
+  /** A wire that runs off its spool behind a missile. */
+  whirr: {
+    rate: 32000,
+    make: (r) => {
+      const noise = noiseOf(487);
+      const wire = biquad('band', r, 3300, 2.2);
+      let turn = 0;
+      return finish(once(r, 1.5, (t) => {
+        turn += (74 - 26 * t) / r;
+        const lap = Math.exp(-(turn % 1) * 5);
+        return (wire(noise()) * (0.35 + lap * 2) + Math.sin(TAU * turn * 6) * 0.12) * Math.min(1, t * 12) * Math.exp(-t * 1.9);
+      }), 0.55);
+    },
+  },
+  /** An automatic loader: motor, chain, and the round going home. */
+  loader: {
+    rate: 22050,
+    make: (r) => {
+      const noise = noiseOf(491);
+      const steel = biquad('band', r, 1150, 1.3);
+      const thud = biquad('low', r, 170);
+      return finish(once(r, 1.15, (t) => {
+        const n = noise();
+        const turning = t > 0.04 && t < 0.62 ? Math.min(1, (t - 0.04) * 20, (0.62 - t) * 20) : 0;
+        const teeth = Math.exp(-((t * 21) % 1) * 7);
+        return turning * (Math.sin(TAU * 118 * t) * 0.22 + steel(n) * teeth * 1.1) + (steel(n) * strike(t, 0.7, 0.035) + thud(n) * strike(t, 0.7, 0.05) * 3) * 2 + clang(t, 0.7, 480, 0.1) * 0.6 + clang(t, 0.9, 690, 0.06) * 0.4;
+      }), 0.8, 1.4);
     },
   },
 
@@ -338,6 +484,19 @@ export const RECIPES = {
         const n = noise();
         return n * strike(t, 0, 0.0016) * 1.6 + hiss(n) * 1.6 * Math.min(1, t * 90) * Math.exp(-t * 17);
       }), 0.8);
+    },
+  },
+  /** Active protection: the charge on the turret, and at once the rocket it meets. */
+  stopped: {
+    rate: 32000,
+    make: (r) => {
+      const noise = noiseOf(351);
+      const body = biquad('low', r, 420);
+      const air = biquad('band', r, 2600, 0.8);
+      return finish(once(r, 0.9, (t) => {
+        const n = noise();
+        return n * strike(t, 0, 0.0022) * 1.8 + n * strike(t, 0.055, 0.005) * 1.5 + body(n) * strike(t, 0.055, 0.09) * 4 + air(n) * strike(t, 0.06, 0.12) * 0.7 + clang(t, 0.056, 1480, 0.16) * 0.35 + clang(t, 0.06, 2310, 0.1) * 0.2;
+      }), 0.9, 1.6);
     },
   },
   /** A shell coming down. */

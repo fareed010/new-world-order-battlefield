@@ -1,19 +1,19 @@
 'use client';
 
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { startTransition, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { getMapCatalogEntry, type MapId } from '@/config/maps/catalog';
 import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, nextChallenge, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { CRISIS_WIN, crisisChoice, startCrisis } from '@/lib/crisis';
 import { CHAIR_PRESIDENT, firstOffered } from '@/config/theatre';
 import { operationResultLines } from '@/app/home/operations';
-import { campaignProgress, followingBattle } from '@/lib/campaign';
-import { matchup } from '@/lib/matchup';
-import { getRelay, type RegroupFailure } from '@/lib/relayClient';
+import { CAMPAIGN_WON, campaignProgress, followingBattle, isFinale } from '@/lib/campaign';
+import { battleBrief, briefOf } from '@/lib/battleBrief';
+import { friendsStillHere, getRelay, relayStore, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
-import { showToast } from '@/app/toasts/toastStore';
+import { dismissToast, showToast } from '@/app/toasts/toastStore';
 import { record, upgradeAbandoned, voidAbandoned, deriveStats, finishedCount, NEWCOMER_MATCHES, SKIRMISH_FORFEIT_AFTER_S, type HistoryEntry, type MatchResult } from '@/lib/history';
 import { battleAwards, countBattle } from '@/lib/career';
 import { useCareer, useHistory } from '@/app/identity/useProfile';
@@ -29,17 +29,22 @@ import Finale from './Finale';
 import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
 import FieldOrders, { type OrderTold } from './FieldOrders';
 import SuperweaponTimers from './hud/SuperweaponTimers';
+import { PAD, onPadPress } from './game/gamepad';
+import { RIDE_OFFER_S } from './game/rideOffer';
 import { aimText, nationNotices } from './game/notices';
 import OperationGoal from './hud/OperationGoal';
 import { CAMPAIGN } from '@/config/campaign';
 import ControlsCard from './ControlsCard';
+import { battleTitle } from './game/tabTitle';
 import { learnedChoice, simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { fieldOrders, fieldOrdersMount, usedOrdersChoice } from '@/lib/fieldOrders';
 import { getGameController, type HudSnapshot } from './game/controller';
 import { parkedNotice, slowNotice, waitingNotice } from './game/waitingNotice';
 import type { MatchStatsRow } from './game/results';
 import { goalOrder, goalWinText } from './game/operationGoal';
-import { MISSION_SECONDS, TOUCH_TIP_TEXT, connectionLostCopy, desyncCopy, missionShortText, missionText } from './game/hudText';
+import { DroneLesson } from './game/droneLesson';
+import { TOUCH_LESSON_TEXT } from './game/touchLessons';
+import { MISSION_SECONDS, connectionLostCopy, desyncCopy, missionShortText, missionText, regroupOfferCopy } from './game/hudText';
 import MatchStats from './MatchStats';
 import HudErrorBoundary from './HudErrorBoundary';
 import SkirmishEnded from './SkirmishEnded';
@@ -50,29 +55,35 @@ import RideHud from './hud/RideHud';
 import { FirstRide } from './hud/RideOrders';
 import BuildSheet from './hud/BuildSheet';
 import MinimapPanel from './hud/MinimapPanel';
+import DroneButton from './hud/DroneButton';
 import PhoneDock from './hud/PhoneDock';
 import ResourceBar from './hud/ResourceBar';
+import BattleMenu from './hud/BattleMenu';
 import TopActions from './hud/TopActions';
 import WideHud from './hud/WideHud';
-import ChairDeck, { AimStrip } from './hud/crisis/ChairDeck';
+import ChairDeck, { AimStrip, ChairStep } from './hud/crisis/ChairDeck';
 import CrisisTalk, { TalkBoard } from './hud/crisis/CrisisTalk';
 import CrisisTop, { Asked, Incoming, WarBanner } from './hud/crisis/CrisisTop';
 import SidePanel from './hud/crisis/SidePanel';
 import CrisisReport from './hud/crisis/CrisisReport';
-import TouchDrive from './hud/TouchDrive';
-import ViewSwitch from './hud/ViewSwitch';
+import TouchDrive, { TouchDrone } from './hud/TouchDrive';
+import ViewSwitch, { ViewFold } from './hud/ViewSwitch';
 import { INK } from './game/hudInk';
 import { Bar, BarButton, Message } from './hud/Message';
-import { Figure, HudButton, HudLabel, HudNote, KeyCap, Meter } from './hud/ui';
+import { Figure, HudButton, HudLabel, HudNote, KeyCap, Meter, OnGamepad } from './hud/ui';
+import { warmBattle } from '@/app/earth/warm';
 import { destinationOf } from './loading/destination';
 import { LoadingScreen } from './loading/LoadingScreen';
+import { StillLoading } from './loading/StillLoading';
+import { loadingShare } from './loading/share';
 import { useBattleWorld } from './useBattleWorld';
 import { useEarthLanding } from './useEarthLanding';
 import type { Insets } from './game/iso';
 import { breakNotices, pendingOffers } from './game/diplomacy';
-import { HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_AIMING_INSETS, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
+import { CHAIR_COLUMN_W, CHAIR_DECK_H, CHAIR_DECK_PHONE_H, CHAIR_TABS_H, HUD_GAP, HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
+import { useWakeLock } from './useWakeLock';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
 import { letterKey } from '@/app/audio/muteKey';
 import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
@@ -101,8 +112,8 @@ export interface GameCanvasProps {
  * The Simulation / LockstepLoop live in GameController (plain TS), never in React state.
  */
 /** How wide a status line of the left HUD column may be. */
-/** How long the touch briefing stands before the first order takes its place, s. */
-const BRIEFING_S = 14;
+/** On a touch screen the offer to drive a unit waits so long: first the first order, s. */
+const TOUCH_RIDE_OFFER_S = 14;
 const HUD_CHIP = 'w-fit max-w-[calc(100vw-1rem)] short:max-w-[calc(50vw-0.75rem)]';
 /**
  * A HUD chip held to the left column's width (the Field orders panel, 17rem). Playtest 8: HUD_CHIP's
@@ -115,7 +126,6 @@ const LEAD = 'mt-3 border-l-4 border-[var(--cta)] pl-3 text-[15px] leading-snug 
 /** How long a new commander is told how to select something. */
 const FIRST_CLICK_LESSON_S = 60;
 /** On wide windows, with one notice at a time, the offer of a first ride leads for this long; the objective follows. */
-const RIDE_OFFER_FIRST_S = 20;
 
 /** Match clock as m:ss (e.g. 12:34). */
 function formatClock(seconds: number): string {
@@ -135,6 +145,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const [skirmishEnded, setSkirmishEnded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
   /** Phones after the match ('View battlefield'): the dock, home of the minimap, is gone. */
   const obsMinimapRef = useRef<HTMLCanvasElement>(null);
@@ -160,8 +171,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const aimStrip = narrow && !!hud.crisis?.armed && hud.phase !== 'finished';
   /** The cabinet on a phone on its side: two columns over the whole width, so that all eight chairs are seen. */
   const wideCabinet = narrow && sideways && hud.crisis?.panel?.kind === 'cabinet';
+  /** World Crisis on a phone on its side: the cards stand at the left of the map. */
+  const cardsAside = narrow && sideways && config.theatre !== undefined;
+  /** World Crisis on an upright phone: one row between the map and the cards holds a line of talk and the button of the views. */
+  const oneRow = narrow && !sideways && config.theatre !== undefined;
   const [mapOpen, setMapOpen] = useState(false);
-  const [touchTipClosed, setTouchTipClosed] = useState(false);
   // Browser Back during a running online match asks first (history guard below).
   const [backConfirm, setBackConfirm] = useState(false);
   /**
@@ -170,7 +184,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
    */
   const [forfeit, setForfeit] = useState<{ stats: MatchStatsRow[]; seconds: number; counted: boolean; crisis: ReturnType<NonNullable<typeof ctrl.crisis>['leftReport']> } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   // Players drawer visibility (a UI flag; its content comes from the HUD snapshot).
   const [diplomacyOpen, setDiplomacyOpen] = useState(false);
   // Field orders: the structure the current order asks for (the sidebar rings its tile). UI only.
@@ -180,6 +193,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // The wide HUD pins offers; in a small window the open Players drawer shows them, and a toast would cover it.
   useDiplomacyToasts(ctrl, openDiplomacy, !narrow || diplomacyOpen);
   const qp = useSyncExternalStore(quickPlayStore.subscribe, quickPlayStore.getSnapshot, quickPlayStore.getServerSnapshot);
+  const roomNow = useSyncExternalStore(relayStore.subscribe, () => relayStore.getSnapshot().lobby, () => null);
   const simpleChoice = useSyncExternalStore(simpleControls.subscribe, simpleControls.get, () => simpleControls.initial);
   const ordersChoice = useSyncExternalStore(fieldOrders.subscribe, fieldOrders.get, () => fieldOrders.initial);
 
@@ -191,8 +205,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   useEffect(() => {
     ctrl.setRideScale(rideScale);
   }, [ctrl, rideScale]);
-  const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: HUD_INSETS.bottom * scale }), [scale]);
-  const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (!sideways ? PHONE_CRISIS_INSETS : aimStrip ? PHONE_CRISIS_AIMING_INSETS : PHONE_CRISIS_SIDEWAYS_INSETS) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
+  /** World Crisis: what is reserved for the cards of the chair; it grows with them and begins anew with another number of chairs. */
+  const [deck, setDeck] = useState({ chairs: 1, narrow, px: 0 });
+  const deckTall = useCallback((px: number, chairs: number) => {
+    setDeck((d) => (d.chairs === chairs && d.narrow === narrow && px <= d.px ? d : { chairs, narrow, px }));
+  }, [narrow]);
+  const deckPx = Math.max(deck.narrow === narrow ? deck.px : 0, (narrow ? CHAIR_DECK_PHONE_H : CHAIR_DECK_H) + (deck.chairs > 1 ? CHAIR_TABS_H : 0));
+  const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: (config.theatre === undefined ? HUD_INSETS.bottom : deckPx + 2 * HUD_GAP) * scale }), [scale, config.theatre, deckPx]);
+  const uprightInsets = useMemo(() => ({ ...PHONE_CRISIS_INSETS, bottom: PHONE_CRISIS_INSETS.bottom + deckPx }), [deckPx]);
+  const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (sideways ? PHONE_CRISIS_SIDEWAYS_INSETS : uprightInsets) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
   // Before attach, so the first frame already centres the base in the part of the view the HUD leaves clear.
   useEffect(() => {
     ctrl.setInsets(restInsets);
@@ -245,12 +266,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }, [ctrl]);
 
   const { choice: graphicsChoice, restoring } = useBattleWorld(ctrl, worldRef);
-  const fromEarth = useEarthLanding(ctrl, hud.artLoading);
+  // Without the tab's storage the setup itself still says most of it.
+  const [brief] = useState(() => briefOf(config.matchId) ?? battleBrief(config, seatId, { hands: touch ? 'touch' : 'keys' }));
+  useEffect(() => loadingShare.reach(config.matchId, hud.artLoading ? 'code' : 'open', config.mapId), [config.matchId, config.mapId, hud.artLoading]);
+  const { fromEarth, behind } = useEarthLanding(ctrl, hud.artLoading, !bots, backdropRef);
 
   const isSkirmish = !!bots;
   /** World Crisis has its own orders, talk and results (docs/theatre-design.md, section 17). */
   const crisis = config.theatre !== undefined;
-  const matchLabel = crisis ? 'World Crisis' : isSkirmish ? 'Skirmish' : `Op ${config.matchId}`;
+  const matchLabel = crisis ? 'World Crisis' : isSkirmish ? 'Battle' : `Op ${config.matchId}`;
   const finished = hud.phase === 'finished';
   /** A phone aiming a support power: the HUD steps aside so the map is visible to aim in. */
   const aimingTouch = touch && !!hud.powerTargeting;
@@ -353,10 +377,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // already gone).
   // Also a seat released while away whose battle has since ended (its fresh connection stays open for Regroup).
   const connectionLost = hud.connection === 'closed' || hud.connection === 'idle' || hud.connectionEndedAway;
+  useWakeLock(touch && !finished && !hud.paused && !connectionLost);
   // The end of the match gets a beat before the results card (polish loop 44): a VICTORY / DEFEAT
   // banner over the battlefield while the camera eases to the deciding spot. None with reduced motion,
   // behind a connection-lost or desync card, or when the match ended during a reload catch-up.
-  // Any click or key skips it.
+  // Any click, key or gamepad button skips it.
   const [holdStarted, setHoldStarted] = useState(false);
   const [holding, setHolding] = useState(false);
   if (finished && !holdStarted) {
@@ -371,7 +396,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       setHolding(false);
     };
     // The trigger or a steering key of a battle just won is no wish to skip its end.
-    const skip = (ev: Event) => {
+    const skip = (ev?: Event) => {
       if ((ev instanceof KeyboardEvent && ev.repeat) || performance.now() - since < FINISH_DEAF_MS) return;
       end();
     };
@@ -380,8 +405,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     const t = setTimeout(end, ctrl.finaleMs || FINISH_HOLD_MS);
     window.addEventListener('keydown', skip);
     window.addEventListener('pointerdown', skip);
+    const padOff = onPadPress(skip);
     return () => {
       clearTimeout(t);
+      padOff();
       window.removeEventListener('keydown', skip);
       window.removeEventListener('pointerdown', skip);
     };
@@ -391,7 +418,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ctrl.backToField();
     setDismissedResults(true);
   };
-  const resultsTitle = hud.finishedCopy?.title ?? (hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw');
+  const resultsTitle = hud.isWinner && isFinale(skirmishSetup?.operation?.campaignId) ? CAMPAIGN_WON : hud.finishedCopy?.title ?? (hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw');
   const resultsTone = hud.finishedCopy?.tone ?? (hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'neutral');
   const guardUnload = !isSkirmish && !finished && !hud.localDefeated && !connectionLost;
   // A skirmish outlives a reload (lib/battleDiary.ts), but not a closed tab, and the page cannot tell them apart: it asks first.
@@ -483,13 +510,20 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       end();
     };
   }, [forfeit, isSkirmish, config.matchId]);
-  // A skirmish holds still while the Leave dialog asks (playtest 6: the clock ran on behind it). Only a
-  // pause this dialog made is undone when it closes; a skirmish the player had paused stays paused.
+  // The battlefield wears a ring only for those who go through the page with Tab. :focus-visible shows it after a click too:
+  // the battlefield takes the focus by script, on the way of a player who also uses keys. On a unit Tab opens the map.
   useEffect(() => {
-    if (!backConfirmShown || !isSkirmish || ctrl.isPaused) return;
-    ctrl.togglePause(true);
-    return () => ctrl.togglePause(false);
-  }, [backConfirmShown, isSkirmish, ctrl]);
+    const tabbed = (ev: Event) => {
+      const on = ev instanceof KeyboardEvent;
+      if (!on || (ev.key === 'Tab' && !ctrl.views.pilot)) canvasRef.current?.toggleAttribute('data-tabbed', on);
+    };
+    window.addEventListener('keydown', tabbed, true);
+    window.addEventListener('pointerdown', tabbed, true);
+    return () => {
+      window.removeEventListener('keydown', tabbed, true);
+      window.removeEventListener('pointerdown', tabbed, true);
+    };
+  }, [ctrl]);
   // Esc closes the Players drawer first (capture phase, before the battlefield's own Esc), unless the
   // Leave dialog is up (that one wins) or the key is meant for a text field (chat input).
   useEffect(() => {
@@ -547,9 +581,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     return () => window.removeEventListener('keydown', onKey, true);
   }, [sheetOpen, backConfirmShown, closeSheet]);
   useEffect(() => {
-    if (!commsOn) return;
+    if (!commsOn || hud.menuOpen) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== 'Enter' || ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      // While a building is being placed, Enter puts it up.
+      if (ev.key !== 'Enter' || ev.defaultPrevented || ctrl.placingType || ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
       const t = ev.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       ev.preventDefault();
@@ -558,20 +593,32 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [commsOn, narrow, closeSheet]);
+  }, [ctrl, commsOn, hud.menuOpen, narrow, closeSheet]);
   // B toggles the Players drawer, with the same text-field / button guards as Enter.
   // Not under the Defeat / Connection-lost cards either: the panel would sit on top of them.
   const riding = hud.view?.kind === 'third' || hud.view?.kind === 'first';
   const hudFolded = !!hud.view && (finished ? holding && ctrl.finaleMs > 0 : riding || (hud.view.kind === 'globe' && !crisis) || hud.view.opening);
   /** The end of the battle, or of this player's part in it: it has the screen to itself. */
   const resultsUp = connectionLost || showDefeat || (finished && !dismissedResults) || !!forfeit;
+  // A skirmish holds still while the menu or the controls are open or the Leave dialog asks (playtest 6: the clock ran on behind it). Only a
+  // pause made by them is undone when they close; a skirmish the player had paused stays paused.
+  const menuUp = hud.menuOpen && !backConfirmShown && !hud.controlsOpen && !resultsUp;
+  const holdStill = backConfirmShown || hud.controlsOpen || menuUp;
+  useEffect(() => {
+    if (hud.menuOpen && !menuUp) ctrl.toggleMenu(false);
+  }, [ctrl, hud.menuOpen, menuUp]);
+  useEffect(() => {
+    if (!holdStill || !isSkirmish || ctrl.isPaused) return;
+    ctrl.togglePause(true);
+    return () => ctrl.togglePause(false);
+  }, [holdStill, isSkirmish, ctrl]);
   // A card or dialog over the battlefield needs the mouse a ridden unit holds.
-  const modalUp = backConfirmShown || resultsUp || chatOpen || hud.desyncTick !== null || hud.controlsOpen;
+  const modalUp = backConfirmShown || resultsUp || chatOpen || hud.desyncTick !== null || hud.controlsOpen || menuUp;
   const firstRide = !crisis && !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.powerTargeting && !hud.localDefeated ? (hud.view?.firstRide ?? null) : null;
   useEffect(() => {
     ctrl.views.suspend(modalUp);
   }, [ctrl, modalUp]);
-  const diplomacyKeyOn = !crisis && !hudFolded && !finished && !showDefeat && !connectionLost && !backConfirmShown;
+  const diplomacyKeyOn = !crisis && !hudFolded && !finished && !showDefeat && !connectionLost && !backConfirmShown && !menuUp;
   if (diplomacyOpen && (finished || showDefeat || connectionLost)) setDiplomacyOpen(false);
   // Open alliance offers stay pinned under the Players button; the open drawer shows them itself.
   const pinnedOffers = narrow || diplomacyOpen || finished || showDefeat || connectionLost || hud.localDefeated ? [] : pendingOffers(hud.nations);
@@ -760,12 +807,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         router.replace(startSkirmish(easierSetup));
       }
     : undefined;
+  // The battle of the report's lit button comes while it is read; with people their new room sees to it.
+  const nextLand = isSkirmish && finished ? (((following?.setup ?? harderSetup)?.mapId ?? config.mapId) as MapId) : null;
+  useEffect(() => (nextLand ? warmBattle(nextLand, { afterBattle: true }) : undefined), [nextLand]);
+  const setupLabel = skirmishSetup?.operation?.campaignId ? 'Campaign' : 'Change setup';
   const changeSetup = () => {
     if (!finished) writeRecord(outcome);
     endSkirmish();
     // A one-off (Daily operation, Rematch) is not the saved setup /skirmish opens on: carry the battle
     // just fought in the link (polish loop 63: it opened a different nation, map and roster).
     if (crisis) return navigateAway('/#crisis');
+    if (skirmishSetup?.operation?.campaignId) return navigateAway('/#campaign');
     navigateAway(skirmishSetup?.oneOff ? `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(skirmishSetup, config))}` : '/skirmish');
   };
   const ownCountry = config.players.find((p) => p.id === nationOfSeat(config, seatId))?.countryId;
@@ -806,7 +858,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           const mine = config.players.find((p) => p.id === nationOfSeat(config, seatId));
           if (mine) getRelay().send({ type: 'SELECT_COUNTRY', countryId: mine.countryId });
         } else if (r.kind === 'offer') {
-          void joinAndSeat({ code: r.code }, (url) => router.replace(url)).then((err) => {
+          // Whoever shared my nation is found there again.
+          const nation = nationOfSeat(config, seatId);
+          const mate = config.seats?.some((s) => s.name === r.name && s.id !== seatId && s.nationId === nation);
+          void joinAndSeat({ code: r.code }, (url) => router.replace(url), { team: mate ? ownCountry : null }).then((err) => {
             if (err) setRegrouping(false);
           });
         }
@@ -816,13 +871,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         showToast(
           f.code === 'WRONG_PHASE'
             ? { key: 'regroup', title: 'Regroup not open yet', body: 'Regroup opens once the result is confirmed.', tone: 'info' }
-            : { key: 'regroup', title: 'Regroup unavailable', body: f.code === 'OFFLINE' ? 'Could not reach HQ.' : f.message, tone: 'warning' },
+            : { key: 'regroup', title: 'Regroup unavailable', body: f.code === 'OFFLINE' ? 'Could not reach the game server.' : f.message, tone: 'warning' },
         );
       });
   };
   const stats = finished && history.some((e) => e.id === config.matchId && e.result !== 'abandoned') ? deriveStats(history) : null;
   const recordLine = stats
-    ? `Service record: ${stats.matches} ${stats.matches === 1 ? 'operation' : 'operations'} · ${stats.wins} ${stats.wins === 1 ? 'win' : 'wins'}${
+    ? `Service record: ${stats.matches} ${stats.matches === 1 ? 'battle' : 'battles'} · ${stats.wins} ${stats.wins === 1 ? 'win' : 'wins'}${
         stats.currentStreak > 1 ? ` · streak ${stats.currentStreak}` : ''
       }`
     : null;
@@ -833,7 +888,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const highlights = finished || showDefeat || forfeit ? (
     <>
       {awards}
-      <MatchHighlights cards={highlightCards(ctrl.highlights, ctrl.crisis ? ctrl.crisis.bestStrike : undefined)} />
+      <MatchHighlights cards={highlightCards(ctrl.highlights, ctrl.crisis ? { strike: ctrl.crisis.bestStrike, chairs: ctrl.crisis.chairs } : undefined)} />
     </>
   ) : null;
   const tip = !crisis && hud.matchStats && (finished ? resultsTone === 'loss' : showDefeat && !allianceAlive) ? defeatTip(hud.matchStats.find((row) => row.isLocal), hud.matchStats, ctrl.highlights, hud.credits) : null;
@@ -845,41 +900,62 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       : [];
   const heldFor = `${Math.floor(hud.elapsedSeconds / 60)}:${String(hud.elapsedSeconds % 60).padStart(2, '0')}`;
   const roster = humans.map((h) => ({ name: h.name, country: isCountryId(h.countryId) ? getCountry(h.countryId).name : '' }));
+  // A battle among friends goes on with the same people; whoever already waits in the new room is named first.
+  const friends = isSkirmish || !finished ? [] : friendsStillHere(roomNow, config.matchId, seatId);
+  const waitingFriend = finished ? hud.regroupWaiting : null;
+  const together = waitingFriend ? [waitingFriend] : friends;
+  const againAction: ResultAction = {
+    label: together.length > 0 ? 'Again with' : 'Regroup',
+    note: waitingFriend ? `${waitingFriend} · waiting for you` : friends.join(', ') || undefined,
+    onClick: regroup,
+    primary: together.length > 0,
+    busy: regrouping,
+  };
+  // The report's lit button offers it; over the battlefield, where no report stands, a notice does.
+  const offeredBy = dismissedResults ? waitingFriend : null;
+  const accept = useEffectEvent(regroup);
+  useEffect(() => {
+    if (!offeredBy) return;
+    const { match, playerId } = getRelay().getSnapshot();
+    const id = showToast({ ...regroupOfferCopy(match, playerId, offeredBy), tone: 'info', durationMs: 60_000, actions: [{ label: 'Join', onClick: () => accept() }] });
+    return () => dismissToast(id);
+  }, [offeredBy]);
+  const newOpponents = together.length > 0 ? 'New opponents' : null;
   const endActions = (watchLabel: string, onWatch: () => void): ResultAction[] =>
     allianceAlive
       ? [
           { label: watchLabel, onClick: onWatch, primary: true },
           ...(isSkirmish
-            ? [...(rematch ? [{ label: 'Rematch', onClick: rematch, launches: true }] : []), { label: 'Change setup', onClick: changeSetup }]
+            ? [...(rematch ? [{ label: 'Rematch', onClick: rematch, launches: true }] : []), { label: setupLabel, onClick: changeSetup }]
             : [{ label: 'Play again', onClick: () => playAgain(), busy: isBusy(qp.state) }]),
           { label: 'Leave (counts as defeat)', onClick: leave },
         ]
       : crisis
       ? [
-          { label: 'Again', onClick: isSkirmish && rematch ? rematch : () => playAgain(), primary: !hud.regroupWaiting, busy: !isSkirmish && isBusy(qp.state), launches: isSkirmish },
+          ...(together.length > 0 ? [againAction] : []),
+          { label: newOpponents ?? 'Again', onClick: isSkirmish && rematch ? rematch : () => playAgain(), primary: together.length === 0, busy: !isSkirmish && isBusy(qp.state), launches: isSkirmish },
           { label: 'Change sides', onClick: changeSides, launches: isSkirmish },
-          ...(isSkirmish ? [{ label: 'Another chair', onClick: changeSetup }] : [{ label: hud.regroupWaiting ? `Regroup · ${hud.regroupWaiting} waiting` : 'Regroup', onClick: regroup, primary: !!hud.regroupWaiting, busy: regrouping }]),
+          ...(isSkirmish ? [{ label: 'Another chair', onClick: changeSetup }] : together.length === 0 ? [againAction] : []),
           { label: watchLabel, onClick: onWatch },
           { label: 'Main menu', onClick: leave },
         ]
       : isSkirmish
       ? [
-          ...(nextInCampaign ? [{ label: 'Next operation', note: `${following!.op.codename}, ${getMapCatalogEntry(following!.op.mapId).name}`, onClick: nextInCampaign, primary: true, launches: true }] : []),
+          ...(nextInCampaign ? [{ label: following!.forStar ? 'Go for the star' : 'Next operation', note: `${following!.op.codename}, ${getMapCatalogEntry(following!.op.mapId).name}`, onClick: nextInCampaign, primary: true, launches: true }] : []),
           ...(rematchHarder
             ? [{ label: 'Next challenge', note: `${nextLabel ?? 'harder'} AI in ${getMapCatalogEntry(harderSetup!.mapId).name}`, onClick: rematchHarder, primary: true, launches: true }]
             : []),
           ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder && !nextInCampaign, launches: true }] : []),
           ...easierAction,
-          { label: 'Change setup', onClick: changeSetup },
+          { label: setupLabel, onClick: changeSetup },
           { label: watchLabel, onClick: onWatch },
           { label: 'Main menu', onClick: leave },
         ]
       : [
           // Playtest 11: once the 60 s rematch toast was gone nothing said a squadmate waited in a briefing.
-          { label: 'Play again', onClick: () => playAgain(), primary: !(finished && hud.regroupWaiting), busy: isBusy(qp.state) },
-          ...(finished
-            ? [{ label: hud.regroupWaiting ? `Regroup · ${hud.regroupWaiting} waiting` : 'Regroup', onClick: regroup, primary: !!hud.regroupWaiting, busy: regrouping }]
-            : []),
+          ...(together.length > 0 ? [againAction] : []),
+          { label: newOpponents ?? 'Play again', onClick: () => playAgain(), primary: together.length === 0, busy: isBusy(qp.state) },
+          ...(finished && together.length === 0 ? [againAction] : []),
           { label: watchLabel, onClick: onWatch },
           { label: 'Main menu', onClick: leave },
         ];
@@ -893,6 +969,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
    */
   const ordersMount = fieldOrdersMount(ordersChoice, newcomer);
   const showOrders = ordersMount !== 'off' && !crisis;
+  const droneLesson = useMemo(() => new DroneLesson(ctrl.sim, ctrl.localNationId), [ctrl]);
+  const droneOrder = useSyncExternalStore(droneLesson.subscribe, droneLesson.now, droneLesson.now);
   /** A Field Orders action was used: with no stored choice, keep the panel on after the newcomer matches. */
   const ordersUsed = () => {
     const pin = usedOrdersChoice(ordersChoice);
@@ -924,17 +1002,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }, [touch, firstOrderGiven, simpleChoice, simple]);
   // Tab title: a background tab still says when the base is hit, the seat is lost or the match ends.
   const dangerAlert = hud.alerts.find((a) => a.tone === 'danger')?.text ?? null;
-  const tabTitle = finished
-    ? `${hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw'} · New World Order Battlefield`
-    : hud.localDefeated
-      ? 'Defeated · New World Order Battlefield'
-      : dangerAlert
-        ? `(!) ${dangerAlert} · Battle`
-        : hud.waitingFor.length > 0
-          ? `Waiting for ${hud.waitingFor.join(', ')} · Battle`
-          : hud.paused
-            ? 'Paused · Battle'
-            : 'Battle · New World Order Battlefield';
   // The last title this page wrote. On leaving, the title is put back only while it is still ours:
   // with cacheComponents the route is hidden (Activity), not unmounted, and the cleanup runs after the
   // next route already set its own title ('Battle' used to stick on HQ / skirmish / lobby).
@@ -949,12 +1016,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // A danger alert seen while the tab is hidden (or on screen when it was hidden) stays in the title
   // until the player comes back, though the on-screen alert fades after a few seconds.
   const stickyAlert = useRef<string | null>(null);
-  const titleAlertable = !finished && !hud.localDefeated;
+  const titleAlertable = !finished && !hud.localDefeated && !forfeit;
+  const titleOf = useEffectEvent((alert: string | null) => battleTitle(hud, { left: forfeit, alert }));
+  const tabTitle = battleTitle(hud, { left: forfeit, alert: dangerAlert });
   useEffect(() => {
     const apply = () => {
       if (!document.hidden || !titleAlertable) stickyAlert.current = null;
       else if (dangerAlert) stickyAlert.current = dangerAlert;
-      const title = !dangerAlert && stickyAlert.current ? `(!) ${stickyAlert.current} · Battle` : tabTitle;
+      const title = !dangerAlert && stickyAlert.current ? titleOf(stickyAlert.current) : tabTitle;
       if (document.title !== title) document.title = title;
       writtenTitle.current = title;
     };
@@ -985,26 +1054,33 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       : null;
 
   const aim = aimText(hud, touch);
+  /** The operation panel says what wins. */
+  const ownGoal = !!skirmishSetup?.operation?.campaignId || config.objective !== undefined;
   // Without a touch screen (that one has its briefing chip): the objective once at the start, then how to give the
   // first order. One thing at a time.
-  const offerS = !narrow && firstRide ? RIDE_OFFER_FIRST_S : 0;
+  const offerS = !narrow && firstRide ? RIDE_OFFER_S : 0;
   const lesson =
     crisis || touch || finished || hud.localDefeated || hud.elapsedSeconds < offerS
       ? null
       : hud.elapsedSeconds < offerS + MISSION_SECONDS
-        ? missionText(hud.enemyDirection, hud.enemyDirections)
+        ? missionText(ownGoal, hud.enemyDirection, hud.enemyDirections)
         : !newcomer || hud.orderGiven || hud.controlsOpen || aim
           ? null
+          : hud.view?.pad
+            ? hud.selection.ownUnits > 0
+              ? `${PAD.ability.name} on the ground sends them · ${PAD.ability.name} on an enemy attacks`
+              : `Left stick moves the map · ${PAD.ability.name} selects · ${PAD.next.name} takes the whole army`
           : hud.selection.ownUnits > 0
             ? hud.simpleControls
-              ? 'Click the ground to send them · click an enemy to attack (? for more)'
+              ? 'Click the ground to send them · click an enemy to attack · Esc lets go'
               : 'Right-click the ground to move · right-click an enemy to attack'
             : hud.selection.count === 0 && hud.elapsedSeconds < FIRST_CLICK_LESSON_S
               ? 'Click a unit or building, or drag a box around several'
               : null;
 
-  /** A touch screen's first words: what wins and how to move. The orders take their place. */
-  const briefing = !crisis && touch && !touchTipClosed && !hud.orderGiven && !hud.controlsOpen && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < BRIEFING_S && !(sideways && mapOpen);
+  /** A touch screen's lesson, a line of its own under the orders: one gesture at a time, then what wins. */
+  const gesture = crisis || !touch || finished || hud.localDefeated || hud.controlsOpen || aim || hud.placing || hud.alerts.length > 0 || sheetOpen || (sideways && mapOpen) ? null : hud.touchLesson;
+  const gestureText = gesture === 'goal' ? missionShortText(ownGoal, hud.enemyDirection, hud.enemyDirections) : gesture && TOUCH_LESSON_TEXT[gesture];
 
   const fieldOrdersPanel = showOrders && !finished && !hud.localDefeated ? (
     <FieldOrders
@@ -1094,6 +1170,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ordersUsed();
         ctrl.toggleRepeat(id);
       }}
+      droneOrder={droneOrder}
+      onDroneOrderRead={droneLesson.read}
       goalOrder={goalOrder(ctrl.sim.objectiveStatus)}
       winText={goalWinText(ctrl.sim.objectiveStatus)}
       onAttack={() => {
@@ -1112,7 +1190,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   ) : null;
 
   const campaignId = skirmishSetup?.operation?.campaignId;
+  /** On an upright phone the whole map, the build cards and the choice after a loss stand where the button does. */
+  const seatMenu = touch && riding && !finished && !(narrow && !sideways && (hud.view?.wholeMap || hud.deck.armed || hud.view?.fallen));
   /** On a unit or over the globe: the notices are RideHud's to show. */
+  const viewsInRow = oneRow && !hudFolded && !finished;
   const rideHudUp = hudFolded && !finished && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown;
 
   const allianceActions: AllianceActions = {
@@ -1141,6 +1222,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const talkBoard = hud.crisis && hud.talkOpen ? (
     <TalkBoard
       ctrl={ctrl}
+      mark={hud.crisis.mark}
       touch={touch}
       onWrite={
         commsOn
@@ -1174,25 +1256,36 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           ref={canvasRef}
           tabIndex={0}
           aria-label="Battlefield"
-          className={`absolute inset-0 block touch-none outline-none ${hud.placing || hud.powerTargeting ? 'cursor-crosshair' : 'cursor-default'}`}
+          className={`absolute inset-0 block touch-none outline-none data-[tabbed]:focus:outline-solid data-[tabbed]:focus:outline-3 data-[tabbed]:focus:-outline-offset-3 data-[tabbed]:focus:outline-[var(--cta)] ${hud.placing || hud.powerTargeting ? 'cursor-crosshair' : 'cursor-default'}`}
         />
+
+        {/* Where the menu's Earth hangs while the war goes on and the 3D battlefield is not there yet (useEarthLanding). */}
+        <div ref={backdropRef} aria-hidden className="pointer-events-none absolute inset-0 isolate" />
 
         {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}
         <HudErrorBoundary>
-        {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && (
-          // On a phone the open map stands where these buttons do, and a chair's cards (300 px) under them.
-          <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : `right-2 -translate-y-1/2 short:top-[42%] ${crisis ? 'top-[min(50%,calc(100%-408px))]' : 'top-1/2'}`) : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
-            <ViewSwitch crisis={crisis} view={hud.view} views={ctrl.views} compact={narrow || tight} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+        <LoadingScreen
+          active={hud.artLoading && !hud.catchUp && (!fromEarth || restoring) && !connectionLost}
+          behind={behind && !restoring}
+          to={{ ...destinationOf(config.mapId, localCountryId), brief, seconds: hud.elapsedSeconds, seed: config.matchSeed }}
+          space={graphicsChoice !== '2d'}
+          doing={restoring ? 'Graphics were reset, restoring 3D…' : undefined}
+        />
+        {hud.view && !hud.view.opening && !hud.view.drone?.away && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || sheetOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && !viewsInRow && (
+          // On a phone the open map and the build cards stand where these buttons do, and a chair's cards (300 px) under them.
+          <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : `right-2 -translate-y-1/2 short:top-[42%] ${crisis ? 'top-[min(50%,calc(100%-408px))]' : 'top-[min(60%,calc(100%-300px))]'}`) : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
+            <ViewSwitch crisis={crisis} view={hud.view} views={ctrl.views} compact={narrow || tight || (touch && riding)} column={narrow && !riding} watching={finished} menuOpen={hud.menuOpen} onMenu={seatMenu ? () => ctrl.toggleMenu() : undefined} onPause={riding && !narrow && hud.canPause && !hud.paused ? () => ctrl.togglePause() : undefined} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
-        {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={crisis ? undefined : () => ctrl.stepDeck()} />}
+        {touch && riding && hud.view?.drone?.away && !finished && <TouchDrone drone={hud.view.drone} views={ctrl.views} />}
+        {touch && riding && hud.view && !hud.view.drone?.away && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={crisis ? undefined : () => ctrl.stepDeck()} />}
         {rideHudUp && !riding && (
           <div data-keep className={`pointer-events-none absolute z-[6] ${narrow ? 'left-2 top-2' : 'left-3 top-3'}`} style={{ zoom: narrow ? 1 : scale }}>
             {hud.crisis ? <CrisisTop crisis={hud.crisis} compact={narrow} /> : <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact={narrow} />}
           </div>
         )}
-        {rideHudUp && (
-          <RideHud scale={rideScale} ownGoal={!!campaignId} hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+        {rideHudUp && !hud.view?.drone?.away && (
+          <RideHud scale={rideScale} ownGoal={ownGoal} hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {rideHudUp && !riding && (
           // Over the globe the rest of the HUD is folded away, but not the way out of the battle.
@@ -1202,15 +1295,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               compact={narrow}
               playersOpen={false}
               onPause={isSkirmish ? () => ctrl.togglePause() : undefined}
-              onSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
-              onControls={() => ctrl.toggleControls()}
-              onLeave={guardBack ? () => setBackConfirm(true) : leave}
-              leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
+              onMenu={() => ctrl.toggleMenu()}
             />
           </div>
         )}
         {campaignId && hudFolded && riding && !narrow && !finished && !hud.view?.opening && !hud.view?.fallen && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
-          <div className="absolute right-3 top-[64px] z-[6]" style={{ zoom: rideScale }}>
+          // Under the view buttons and Pause; on a touch screen the plate of the unit and the round map stand there.
+          <div className={`absolute right-3 z-[6] ${touch ? 'top-[318px]' : 'top-[104px]'}`} style={{ zoom: rideScale }}>
             <OperationGoal campaignId={campaignId} ctrl={ctrl} riding />
           </div>
         )}
@@ -1227,11 +1318,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             alert or the placing chip moved its BUILD button under the cursor). */}
         <div
           inert={hud.controlsOpen}
-          className={`pointer-events-none absolute flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''} ${aimStrip ? 'hidden' : 'flex'}`}
-          // Between the top row and the bottom edge; on wide windows above the command bar.
-          style={narrow ? { top: crisis ? 56 : 60, bottom: crisis ? 4 : 8, left: 8, right: 8 } : { top: 72, bottom: stacked && !crisis ? 356 : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
+          className={`group/column pointer-events-none absolute flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''} ${aimStrip ? 'hidden' : 'flex'}`}
+          // Between the top row and the bottom edge; on wide windows above the command bar, which stands alone under the map of the theatre.
+          style={narrow ? { top: crisis ? 56 : 60, bottom: crisis ? 4 : 8, left: 8, right: 8 } : { top: 72, bottom: stacked && !crisis ? 356 : crisis && hud.view?.kind === 'globe' ? 72 + (hud.selection.count > 0 ? 54 : 0) + (hud.groups.length > 0 ? 36 : 0) : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
         >
-          {!crisis && !finished && !aimingTouch && <SuperweaponTimers hud={hud} ctrl={ctrl} touch={touch} fold={!narrow} />}
+          {!crisis && !finished && !aimingTouch && <SuperweaponTimers hud={hud} ctrl={ctrl} touch={touch} narrow={narrow} />}
           {campaignId && !finished && !hud.localDefeated && !aimingTouch && !(narrow && hud.placing) && (
             <OperationGoal campaignId={campaignId} ctrl={ctrl} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           )}
@@ -1241,23 +1332,25 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           {narrow && fieldOrdersPanel && (
             // Playtest 10 (phone): aiming a support power, the orders, banner, CANCEL and alerts left under half
             // the map to aim in. The orders step aside then too.
-            <div className={(touch && (hud.placing || hud.powerTargeting)) || briefing || (hud.fight === 'base' && hud.alerts.length > 0) ? 'hidden' : sheetOpen && sideways ? 'max-w-[calc(50vw-1rem)]' : 'contents'}>
+            <div className={(touch && (hud.placing || hud.powerTargeting || hud.drones?.aiming)) || (hud.fight === 'base' && hud.alerts.length > 0) ? 'hidden' : sheetOpen && sideways ? 'max-w-[calc(50vw-1rem)]' : 'contents'}>
             {fieldOrdersPanel}
             </div>
           )}
 
           {narrow && hud.crisis && !finished && (
-            <div data-keep className="flex w-full max-w-[28rem] flex-col gap-1" onPointerUp={refocusBattlefield}>
+            <div data-keep className="flex w-full max-w-[28rem] flex-col gap-1" style={cardsAside ? { maxWidth: CHAIR_COLUMN_W } : undefined} onPointerUp={refocusBattlefield}>
               <Incoming crisis={hud.crisis} most={hud.watching || sideways || hud.crisis.asked.length > 0 ? 1 : 2} watching={hud.watching} onGo={goToTile} onAim={(id) => ctrl.crisis?.aimReport(id)} />
-              {!hud.watching && <Asked crisis={hud.crisis} most={1} onGo={goToTile} onChair={(chair) => ctrl.crisis?.setChair(chair)} />}
+              {!hud.watching && !cardsAside && <Asked crisis={hud.crisis} most={1} onGo={goToTile} onChair={(chair) => ctrl.crisis?.setChair(chair)} />}
             </div>
           )}
           {hud.crisis?.panel && ctrl.crisis && !finished && !(narrow && hud.watching) && (
-            <div data-keep className={`flex min-h-0 w-full shrink ${wideCabinet ? '' : 'max-w-[380px]'}`} onPointerUp={refocusBattlefield}>
+            <div data-keep className={`flex min-h-0 w-full shrink ${wideCabinet ? '' : 'max-w-[380px]'}`} style={cardsAside && !wideCabinet ? { position: 'absolute', top: 0, bottom: 54 + (hud.selection.count > 0 ? 62 : 0), left: CHAIR_COLUMN_W + 6, width: `calc(100% - ${CHAIR_COLUMN_W + 6 + 62}px)` } : undefined} onPointerUp={refocusBattlefield}>
               <SidePanel panel={hud.crisis.panel} desk={ctrl.crisis} touch={touch} twoColumns={wideCabinet} onChange={ctrl.refreshHud} />
             </div>
           )}
-          <div data-keep className="flex flex-col items-start gap-1 text-[13px]">
+          {/* The column of cards has no height to spare: beside it, or one notice more would push the buttons off the screen. */}
+          <div data-keep className="flex flex-col items-start gap-1 text-[13px]" style={cardsAside ? { position: 'absolute', top: 0, left: CHAIR_COLUMN_W + 6, maxWidth: `calc(100% - ${CHAIR_COLUMN_W + 6 + 62}px)` } : undefined}>
+            {cardsAside && hud.crisis && !finished && !hud.watching && <Asked crisis={hud.crisis} most={1} onGo={goToTile} onChair={(chair) => ctrl.crisis?.setChair(chair)} />}
             {/* On wide windows the notice slot says these, one at a time (hud/NoticeSlot.tsx). */}
             {narrow && aim && <HudNote tone="main" className={HUD_CHIP}>{aim}</HudNote>}
             {narrow && placingPowerWarning && (
@@ -1271,7 +1364,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <HudButton label="Enemy HQ" tone="danger" onClick={() => ctrl.jumpToStrikeIntel()} aria-label="Look at the enemy HQ (last intel)" />
             )}
             {/* Touch has no right-click or Esc: a real button cancels placement, attack-move, power aim and tool modes. */}
-            {touch && !finished && (hud.placing || hud.attackMoveArmed || hud.moveArmed || hud.pingArmed || hud.powerTargeting || hud.cursorMode !== 'normal') && (
+            {touch && !finished && (hud.placing || hud.attackMoveArmed || hud.moveArmed || hud.pingArmed || hud.drones?.aiming || hud.powerTargeting || hud.cursorMode !== 'normal') && (
               <HudButton icon="close" label="Cancel" tone="danger" onClick={() => ctrl.cancelArmedAction()} className="min-w-24" />
             )}
             {/* Phone aiming a power (playtest 11): no minimap and the ARMY/BASE cluster steps aside, so the
@@ -1298,20 +1391,23 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {/* Visual twin of the voice alerts (works with sound off). Phones: one, and how many
                 more there are, so the map stays clear. */}
             {narrow && !finished && !hud.localDefeated && !(crisis && (hud.watching || hud.talkOpen || hud.crisis?.panel)) && (
-              <AlertSlot
-                compact
-                alerts={hud.alerts.slice(0, 1)}
-                more={hud.alerts.length - 1}
-                breaks={breakNotices(hud.diplomacy?.leave.leavingInS ?? null, hud.players)}
-                spaceId={spaceAlertId}
-                onGo={(id) => ctrl.jumpToAlert(id)}
-                onPointerUp={refocusBattlefield}
-              />
+              // Beside the column of cards an alert has the top row, between the figures and the buttons; upright it ends beside the view buttons.
+              <div data-keep={cardsAside || undefined} className={cardsAside ? 'absolute -left-[50px] -top-[50px] w-[calc(100vw-348px)]' : crisis ? 'flex w-full pr-[68px] short:pr-0' : 'contents'}>
+                <AlertSlot
+                  compact
+                  alerts={hud.alerts.slice(0, 1)}
+                  more={hud.alerts.length - 1}
+                  breaks={breakNotices(hud.diplomacy?.leave.leavingInS ?? null, hud.players)}
+                  spaceId={spaceAlertId}
+                  onGo={(id) => ctrl.jumpToAlert(id)}
+                  onPointerUp={refocusBattlefield}
+                />
+              </div>
             )}
             {/* Role gating: why the last action was refused (another seat of this nation holds the role).
                 Under the alerts, so a hint coming and going never moves a tappable alert chip (playtest 6). */}
             {narrow && !sheetOpen && hud.roleHint && !(hud.paused && !finished) && (
-              <HudNote role="status" tone="warn" className={HUD_CHIP}>
+              <HudNote role="status" tone="warn" className={HUD_CHIP_COLUMN}>
                 {hud.roleHint}
               </HudNote>
             )}
@@ -1320,27 +1416,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 {lesson}
               </HudNote>
             )}
-            {/* Playtest 9 (phone): the tip could not be closed, lasted past a minute and doubled the Controls
-                card. It closes with its X, after the first order, and while the Controls card is open.
-                Polish loop 48: one briefing chip (short objective over a short tip, one X) as wide as the
-                screen allows; the separate objective and 17rem tip chips stacked to ~27% of a 390x844 phone. */}
-            {briefing && (
-              // Playtest 10 (844x390): the 40 px X made a one-line chip two lines tall with the X sitting low.
-              // Centred, with negative margins so the touch target no longer sets the chip's height.
-              <HudNote tone="main" className={`flex items-center gap-1 ${HUD_CHIP}`}>
-                <span className="hud-label flex flex-col gap-1 py-0.5">
-                  {/* Stays as long as the briefing chip (playtest 11: it went after ~5 s, often while a toast covered it). */}
-                  {!finished && !hud.localDefeated && (
-                    <span role="status" className="text-[var(--cta)]">
-                      {missionShortText(hud.enemyDirection, hud.enemyDirections)}
-                    </span>
-                  )}
-                  <span>{TOUCH_TIP_TEXT}</span>
-                </span>
+            {gestureText && (
+              <HudNote tone="main" className={`flex items-center gap-1 ${HUD_CHIP_COLUMN}`}>
+                <span role="status">{gestureText}</span>
                 <button
                   type="button"
-                  onClick={() => setTouchTipClosed(true)}
-                  aria-label="Close briefing"
+                  onClick={() => {
+                    ctrl.touchLessons.close();
+                    ctrl.refreshHud();
+                  }}
+                  aria-label="Close hint"
                   className="-my-2.5 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center text-sm text-[var(--text-muted)] active:text-[var(--text-strong)]"
                 >
                   ✕
@@ -1352,10 +1437,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <div className={`mt-auto flex w-full flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''}`} onPointerUp={refocusBattlefield}>
             {/* Polish loop 53 (390x844): the floating chat input covered the touch buttons and powers; it
                 sits in this column, above everything else in it. */}
-            {hud.crisis && ctrl.crisis && !finished && !(narrow && (hud.crisis.panel || hud.talkOpen || hud.watching)) && (
-              // Clear of the buttons of the views on the right.
-              <div className={`flex w-full ${narrow ? 'pr-[68px]' : ''}`}>
-              <CrisisTalk crisis={hud.crisis} desk={ctrl.crisis} online={!isSkirmish} more={chatOpen} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />
+            {hud.crisis && ctrl.crisis && !finished && !(narrow && (hud.crisis.panel || hud.talkOpen || (hud.watching && !oneRow))) && (
+              <div className={`flex w-full ${oneRow ? 'items-end justify-end gap-1' : narrow ? 'pr-[68px]' : ''} ${cardsAside ? (hud.crisis.held.length > 1 ? 'hidden' : '[@media(max-height:407px)]:group-has-[ul]/column:hidden') : ''}`} style={cardsAside ? { maxWidth: CHAIR_COLUMN_W, paddingRight: 0 } : undefined}>
+              {!(oneRow && hud.watching) && <CrisisTalk crisis={hud.crisis} desk={ctrl.crisis} online={!isSkirmish} more={chatOpen} brief={hud.crisis.panel !== null} single={oneRow} roomy={cardsAside} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />}
+              {viewsInRow && hud.view && !mapOpen && <ViewFold crisis view={hud.view} views={ctrl.views} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
               </div>
             )}
             {narrow && talkBoard}
@@ -1384,19 +1469,23 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             <div className={aimingTouch ? 'hidden' : 'contents'}>
             {/* The one-tap ATTACK's army (playtest 6): the camera follows it; this chip stops or resumes that. */}
             {!finished && hud.armyFollow && (
-              <HudButton label={hud.armyFollow === 'following' ? 'Following army' : 'Watch army'} on={hud.armyFollow === 'following'} aria-pressed={hud.armyFollow === 'following'} onClick={() => ctrl.toggleFollowArmy()} />
+              <HudButton data-keep label={hud.armyFollow === 'following' ? 'Following army' : 'Watch army'} on={hud.armyFollow === 'following'} aria-pressed={hud.armyFollow === 'following'} onClick={() => ctrl.toggleFollowArmy()} />
             )}
             </div>
-            {narrow && firstRide && hud.selection.count === 0 && hud.alerts.length === 0 && !briefing && <FirstRide name={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
+            {phoneHud && hud.drones && !hud.crisis && !finished && !hud.localDefeated && !hud.placing && !aimingTouch && !sheetOpen && <DroneButton drones={hud.drones} onAim={() => ctrl.aimDrones()} onAgain={() => ctrl.sendDronesAgain()} />}
+            {narrow && firstRide && hud.selection.count === 0 && hud.alerts.length === 0 && !(touch && hud.elapsedSeconds < TOUCH_RIDE_OFFER_S) && <FirstRide ask={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
             {phoneHud && (
               <div className={`flex w-full flex-col gap-1.5 ${sheetOpen ? 'invisible short:visible' : ''}`}>
                 {hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && !wideCabinet && (
-                  <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow folded={hud.watching !== null || hud.crisis.panel?.kind === 'cabinet'} onChange={ctrl.refreshHud} />
+                  <div data-keep style={cardsAside ? { width: CHAIR_COLUMN_W } : undefined}>
+                    <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow aside={cardsAside} folded={hud.watching !== null || hud.crisis.panel?.kind === 'cabinet'} onTall={oneRow ? deckTall : undefined} onChange={ctrl.refreshHud} />
+                  </div>
                 )}
                 <PhoneDock
                   hud={hud}
                   aiming={!!hud.powerTargeting}
                   mapOpen={mapOpen}
+                  step={cardsAside ? hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && !wideCabinet && <ChairStep crisis={hud.crisis} desk={ctrl.crisis} onChange={ctrl.refreshHud} /> : undefined}
                   map={
                     <MinimapPanel
                       hud={hud}
@@ -1451,7 +1540,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onPointerUp={refocusBattlefield}
           >
             <div className="pointer-events-none absolute inset-x-2 top-2 z-30 flex justify-between gap-1">
-              {hud.crisis ? <CrisisTop crisis={hud.crisis} compact onWill={openWill} /> : <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact />}
+              <div data-keep className="min-w-0">
+                {hud.crisis ? <CrisisTop crisis={hud.crisis} compact onWill={openWill} /> : <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact />}
+              </div>
               <TopActions
                 hud={hud}
                 compact
@@ -1461,10 +1552,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   ctrl.setDeckOpen(false);
                   setDiplomacyOpen((o) => !o);
                 }}
-                onSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
-                onControls={() => ctrl.toggleControls()}
-                onLeave={guardBack ? () => setBackConfirm(true) : leave}
-                leaveLabel={crisis ? 'Leave the war' : isSkirmish ? 'Leave skirmish' : 'Leave match'}
+                onMenu={() => ctrl.toggleMenu()}
               />
             </div>
             {sheetOpen && (
@@ -1495,17 +1583,19 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
         {!narrow && talkBoard && !finished && (
-          <div className="absolute bottom-[230px] left-1/2 z-20 w-[min(520px,60vw)] -translate-x-1/2" style={{ zoom: scale }}>
+          <div className={`absolute bottom-[230px] z-20 w-[min(520px,46vw)] ${ctrl.talkOnRight ? 'right-3' : 'left-3'}`} style={{ zoom: scale }}>
             {talkBoard}
           </div>
         )}
         {!narrow && (
+          <OnGamepad value={hud.view?.pad ?? false}>
           <WideHud
             scale={scale}
             touch={touch}
             aimWarning={placingPowerWarning}
             lesson={lesson}
             offer={firstRide}
+            onDeckTall={deckTall}
             onNoticeDone={() => canvasRef.current?.focus({ preventScroll: true })}
             hud={hud}
             ctrl={ctrl}
@@ -1526,13 +1616,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             online={!isSkirmish}
             diplomacyLabel={skirmishSetup ? skirmishDiplomacyLabel(skirmishSetup) : undefined}
             onChat={commsOn ? () => setChatOpen(true) : undefined}
-            onLeave={guardBack ? () => setBackConfirm(true) : leave}
-            leaveLabel={crisis ? 'Leave the war' : isSkirmish ? 'Leave skirmish' : 'Leave match'}
-            onMenu={setMenuOpen}
             inert={backConfirmShown || !!forfeit || hud.controlsOpen}
             lost={connectionLost && !finished}
             onPointerUp={refocusBattlefield}
           />
+          </OnGamepad>
         )}
         </div>
         {/* Playtest 12: the first-run card stayed undimmed over the Leave dialog and the 'Skirmish left' report. */}
@@ -1542,31 +1630,46 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             comms={!isSkirmish}
             pause={isSkirmish}
             diplomacy
+            drones={config.drones === true}
             simple={simple}
             flat={!hud.view}
-            start={riding ? (hud.view?.pad ? 'pad' : 'riding') : !crisis && (hud.deck.armed || sheetOpen) ? 'build' : 'command'}
+            riding={riding}
+            flying={hud.view?.drone?.away === true}
+            start={hud.view?.pad ? 'pad' : riding ? 'riding' : !crisis && (hud.deck.armed || sheetOpen) ? 'build' : 'command'}
             crisis={crisis}
             goal={crisis ? CRISIS_WIN : CAMPAIGN.find((op) => op.id === campaignId)?.objective}
             onSimpleChange={(on) => simpleControls.set(on)}
             onClose={() => ctrl.toggleControls(false)}
           />
         )}
+        {menuUp && (
+          <div className={`absolute z-40 ${narrow ? 'right-2 top-[58px]' : 'right-3 top-[62px]'}`} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }}>
+            <BattleMenu
+              hud={hud}
+              compact={narrow || (touch && riding)}
+              onSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
+              onControls={() => ctrl.toggleControls()}
+              onLeave={guardBack ? () => setBackConfirm(true) : leave}
+              leaveLabel={crisis ? 'Leave the war' : 'Leave battle'}
+              onClose={() => ctrl.toggleMenu(false)}
+            />
+          </div>
+        )}
         {backConfirmShown && (
           <LeaveDialog
             ref={backDialogRef}
-            skirmish={isSkirmish}
             crisis={crisis}
             cost={
               isSkirmish
                 ? hud.elapsedSeconds >= SKIRMISH_FORFEIT_AFTER_S && !hud.localDefeated
-                  ? `Ends this ${crisis ? 'war' : 'skirmish'} and counts as a loss: it cannot be resumed.`
-                  : `Ends this ${crisis ? 'war' : 'skirmish'}: it cannot be resumed.`
+                  ? `Ends this ${crisis ? 'war' : 'battle'} and counts as a loss: it cannot be resumed.`
+                  : `Ends this ${crisis ? 'war' : 'battle'}: it cannot be resumed.`
                 : // Playtest 10: the defeat was only said in the toast after leaving.
                   hud.localDefeated
-                  ? 'Your nation has fallen (recorded as a defeat): you cannot rejoin a running online match.'
+                  ? 'Your nation has fallen (recorded as a defeat): you cannot rejoin a running online battle.'
                   : crisis
                     ? 'A bot takes your chair and it counts as a defeat. You can come back only while the crisis still takes people in.'
-                    : 'Forfeits your seat and counts as a defeat: you cannot rejoin a running online match.'
+                    : 'Forfeits your seat and counts as a defeat: you cannot rejoin a running online battle.'
             }
             onStay={() => {
               setBackConfirm(false);
@@ -1604,13 +1707,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
 
-        <LoadingScreen
-          active={hud.artLoading && !hud.catchUp && (!fromEarth || restoring) && !connectionLost}
-          to={{ ...destinationOf(config.mapId, localCountryId), who: matchup(config.players, nationOfSeat(config, seatId) ?? seatId), seconds: hud.elapsedSeconds, seed: config.matchSeed }}
-          space={graphicsChoice !== '2d'}
-          doing={restoring ? 'Graphics were reset, restoring 3D…' : undefined}
-        />
-
         {hud.catchUp && !connectionLost && (
           <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--shade)] p-3">
             <Message kicker={isSkirmish ? 'Battle kept' : 'Connection restored'} title={isSkirmish ? 'Returning to your battle…' : 'Reconnecting to your battle…'} className="w-[min(34rem,100%)]">
@@ -1632,7 +1728,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             and alerts instead of on top of them (playtest 4 batch 2: PAUSED hid the match clock). */}
         <div
           className={`pointer-events-none absolute flex flex-col items-center gap-2 ${
-            sheetOpen
+            hud.view?.fallen
+              ? // Over the title of what was lost, not on it.
+                'inset-x-3 top-[60px] z-10 short:top-2 md:top-3'
+              : sheetOpen
               ? 'inset-x-3 top-[60px] z-30 short:right-[calc(50%+8px)]'
               : `inset-x-3 top-[38%] z-10 md:left-[23.5rem] md:top-[60px] wide:left-3 ${crisis ? 'wide:top-[56%]' : 'wide:top-[156px]'}`
           }`}
@@ -1641,7 +1740,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             <BarButton tone="main" lead onClick={() => ctrl.togglePause(false)}>
               <span className="text-[30px]">Paused</span>
               <HudLabel className="flex items-center gap-1.5">
-                {!touch && <KeyCap k="P" />}
+                {!touch && <KeyCap k={hud.view?.pad ? PAD.menu.name : 'P'} />}
                 {touch ? 'Tap to resume' : 'Resume'}
               </HudLabel>
             </BarButton>
@@ -1654,11 +1753,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </HudNote>
           )}
 
-          {fromEarth && hud.artLoading && !hud.catchUp && !connectionLost && !finished && (
-            <HudNote role="status" tone="main" className="max-w-full">
-              Loading the battlefield. Your orders work already.
+          {hud.view?.opening && !finished && (
+            <HudNote role="status">
+              {touch ? 'Tap to land' : hud.view.pad ? `Press ${PAD.ability.name} to land` : 'Press any key to land'}
             </HudNote>
           )}
+
+          {behind && !restoring && hud.artLoading && !hud.catchUp && !connectionLost && !finished && <StillLoading />}
 
           {reconnecting && (
             <Bar role="status" tone="warn" lead>
@@ -1697,7 +1798,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 <HudLabel className="block text-[20px]">{desyncCopy().title}</HudLabel>
                 <div className="mt-0.5">{desyncCopy().detail}</div>
               </div>
-              <HudButton label="Leave match" tone="danger" onClick={leave} />
+              <HudButton label="Leave battle" tone="danger" onClick={leave} />
             </HudNote>
           )}
         </div>
@@ -1785,7 +1886,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
 
         {finished && holding && (
-          <Finale title={resultsTitle} tone={resultsTone} line={ctrl.finaleMs > 0 ? (resultsTone === 'loss' ? `You held for ${heldFor}` : `Won in ${heldFor}`) : null} skip={touch ? 'Tap to skip' : 'Press any key to skip'}>
+          <Finale title={resultsTitle} tone={resultsTone} line={ctrl.finaleMs > 0 ? (resultsTone === 'loss' ? `You held for ${heldFor}` : `Won in ${heldFor}`) : null} skip={hud.view?.pad ? 'Press any button to skip' : touch ? 'Tap to skip' : 'Press any key to skip'}>
             {ctrl.victor && (
               <span ref={emblemRef} hidden>
                 <NationEmblem nation={ctrl.victor} color={INK} size={256} />
@@ -1828,7 +1929,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {forfeit && (
           <ResultsOverlay
-            title={forfeit.counted ? 'Defeat' : crisis ? 'You left the war' : 'Skirmish left'}
+            title={forfeit.counted ? 'Defeat' : crisis ? 'You left the war' : 'Battle left'}
             tone={forfeit.counted ? 'loss' : 'neutral'}
             body={
               forfeit.crisis
@@ -1846,7 +1947,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             ] : [
               ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: true, launches: true }] : []),
               ...easierAction,
-              { label: 'Change setup', onClick: changeSetup, primary: !rematch },
+              { label: setupLabel, onClick: changeSetup, primary: !rematch },
               { label: 'Main menu', onClick: () => navigateAway(exitHref) },
             ]}
             lead={forfeitTip && <p className={LEAD}>{forfeitTip}</p>}

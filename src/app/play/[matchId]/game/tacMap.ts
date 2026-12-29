@@ -6,10 +6,11 @@
 import { NEUTRAL_OWNER_ID, SUBTILES_PER_TILE, Terrain, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { Box } from '../game3d/hudBoxes';
+import { compassRow } from './compassNames';
 import type { RememberedStructure } from './fogMemory';
-import { BONE, DISC, HOSTILE, INFO, INK, PLATE, READY, SHADOW, WARN, DIM, text } from './hudInk';
+import { BONE, DISC, HOSTILE, INK, PLATE, SHADOW, WARN, DIM, text, unitSpot } from './hudInk';
 import type { Pilot } from './pilot';
-import { relationOf } from './relations';
+import { RELATION_MARKS, relationOf } from './relations';
 import type { Landmark } from './viewControl';
 
 /** Tiles from the middle to the rim. */
@@ -19,7 +20,7 @@ const VIEW_ANGLE = 0.5;
 /** A unit hit this recently blinks (ticks). */
 const BLINK_TICKS = 60;
 
-const COLOR = { self: READY, ally: INFO, enemy: HOSTILE, leaving: WARN, neutral: DIM } as const;
+const COLOR = { ...RELATION_MARKS, neutral: DIM } as const;
 const GROUND: Readonly<Record<number, readonly [number, number, number]>> = {
   [Terrain.Grass]: [74, 88, 62],
   [Terrain.Rock]: [104, 101, 95],
@@ -51,11 +52,21 @@ export interface TacMapInput {
 /** Middle and radius of the map on the canvas. */
 export function tacMapPlace(w: number, h: number, touch: boolean): { x: number; y: number; r: number } {
   if (!touch) return w < 640 || h < 600 ? { x: 74, y: h - 74, r: 62 } : { x: 108, y: h - 108, r: 92 };
-  return h < SIDEWAYS_H ? { x: w - 276, y: 120, r: 44 } : { x: w - 62, y: 194, r: 54 };
+  // On the lowest screens it moves up, off the buttons over a left-handed player's stick, as far as the view buttons let it.
+  return h < SIDEWAYS_H ? { x: w - 276, y: Math.max(105, Math.min(120, h - 255)), r: 44 } : lowUpright(w, h) ? { x: w - 52, y: 180 + compassRow(w, h), r: 42 } : { x: w - 62, y: 194 + compassRow(w, h), r: 54 };
 }
+
+/**
+ * An upright phone this low has no height for two rows of buttons between the ridden unit and the thumbs: the squad's
+ * orders wait behind one button (hud/TouchDrive.tsx), and the round map is smaller, so that the danger words fit under it.
+ */
+export const lowUpright = (w: number, h: number) => w < h && h < 800;
 
 /** A touch screen lower than this is a phone held sideways. */
 export const SIDEWAYS_H = 500;
+
+/** Under the compass a phone has room for a notice or for the order, not for both: only the tallest have it. */
+export const oneNotice = (w: number, h: number) => h < SIDEWAYS_H || (w < h && h < 840);
 /** What stands out over the rim, and the name of the button under it (hud/TouchDrive.tsx). */
 const RIM = 6;
 const NAME_H = 14;
@@ -136,7 +147,12 @@ export class TacMap {
       const rel = relationOf(sim, nationId, e.ownerId);
       const mine = rel === 'self';
       const hit = mine && sim.tick - e.lastHitTick < BLINK_TICKS && inp.nowMs % 500 < 250;
-      dot(ctx, sx, sy, rel === 'enemy' ? 4 : 3, hit ? WARN : colorOf(e.ownerId));
+      unitSpot(ctx, sx, sy, rel === 'enemy' ? 4 : 3, rel === 'enemy');
+      ctx.strokeStyle = SHADOW;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = hit ? WARN : colorOf(e.ownerId);
+      ctx.fill();
       if (!inp.squad.has(e.id)) continue;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.5;
@@ -189,7 +205,7 @@ export class TacMap {
     ctx.strokeStyle = SHADOW;
     ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.fillStyle = pilot.unit && pilot.unit.hp / pilot.unit.maxHp < 0.3 ? HOSTILE : READY;
+    ctx.fillStyle = pilot.unit && pilot.unit.hp / pilot.unit.maxHp < 0.3 ? HOSTILE : COLOR.self;
     ctx.fill();
     ctx.restore();
   }
@@ -215,14 +231,4 @@ export class TacMap {
     }
     ctx.putImageData(img, 0, 0);
   }
-}
-
-function dot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.strokeStyle = SHADOW;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = color;
-  ctx.fill();
 }

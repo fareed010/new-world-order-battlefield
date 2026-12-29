@@ -20,6 +20,8 @@ Prove: $ARGUMENTS
 
 `npm run shot` opens a page in Chrome, does what a player does and saves a picture. It starts the server on port 3100 when needed.
 
+In a worktree of your own, give every browser command a free port of its own: `DEV_PORT=3417 npm run test:corners`. A server that serves another folder is refused, as its pages would not show your change.
+
 ```
 npm run shot -- '/skirmish?country=usa&mode=ffa' OUT.png --do='click:Start battle' --do=wait:15000 --do=see:Credits
 ```

@@ -25,7 +25,8 @@ import { aiDifficultyLabel } from '@/config/aiLabels';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COUNTRIES, PARTNER_GRANTS, PLAYABLE_COUNTRY_IDS, type CountryDefinition } from '@/config/countries';
+import { COUNTRIES, PARTNER_GRANTS, PLAYABLE_COUNTRY_IDS, playedTree, type CountryDefinition } from '@/config/countries';
+import { nationWords } from '@/config/leadUnits';
 import { BLOCS, DOMESTIC_GRANT, NONALIGNED_RATIONALE } from '@/config/blocs';
 import { COUNTRY_FACTS, formatGdp } from '@/config/countryFacts';
 import { MAP_CATALOG } from '@/config/maps/catalog';
@@ -113,6 +114,12 @@ function duration(ticks: number): string {
 
 const allCountries = Object.values(COUNTRIES) as CountryDefinition[];
 
+/** A nation's unique units and its superweapon, by the names a player reads in a new battle. */
+function ownNames(c: CountryDefinition): string[] {
+  const tree = playedTree(c.id);
+  return [...Object.values(tree.units).filter((u) => u.exclusive).map((u) => u.name), tree.superweapon.name];
+}
+
 // ---------------------------------------------------------------------------
 // docs/player-guide.md
 // ---------------------------------------------------------------------------
@@ -127,12 +134,15 @@ function checkPlayerGuide(): void {
       c.name,
       [
         ...c.passives.map((p) => p.name),
-        ...c.exclusiveUnits.map((u) => u.name),
-        c.superweapon.name,
+        ...ownNames(c),
         ...c.supportPowers.map((p) => SUPPORT_POWERS[p].name),
       ],
       'nations table',
     );
+    const lead = nationWords(id);
+    if (lead && !rows(t, c.name).some((r) => [lead.strong, lead.weak, lead.first, lead.plan].every((words) => r.includes(words)))) problem(`${doc}: "How to play each nation" must say of ${c.name} what src/config/leadUnits.ts says`);
+    for (const u of Object.values(playedTree(id).units)) if (u.native?.trait && !u.exclusive) need(doc, t, `${u.name} (${u.native.trait.toLowerCase()})`, `${id}: table of its own weapons (src/config/arsenal)`);
+    need(doc, t, playedTree(id).structures.missile_emplacement.name, `${id}: its missile battery`);
   }
   for (const g of [...Object.values(PARTNER_GRANTS), DOMESTIC_GRANT]) if (g) need(doc, t, g.name, 'partner grant');
   for (const p of Object.values(SUPPORT_POWERS)) need(doc, t, p.name, 'support power');
@@ -176,7 +186,7 @@ function checkPlayerGuide(): void {
   for (const c of playable) {
     if (c.superweapon.chargeTicks === common) continue;
     const s = c.superweapon.chargeTicks / TICK_RATE_HZ;
-    need(doc, t, `${c.superweapon.name}: ${Math.floor(s / 60)} min ${s % 60} s`, `${c.id} superweapon chargeTicks`);
+    need(doc, t, `${playedTree(c.id).superweapon.name}: ${Math.floor(s / 60)} min ${s % 60} s`, `${c.id} superweapon chargeTicks`);
   }
 
   // Audio defaults (src/app/audio/settings.ts).
@@ -198,8 +208,7 @@ function checkCountryFacts(): void {
       const row = t.split('\n').find((l) => l.startsWith(`| ${p.name} (`));
       for (const n of row ? bonusNumbers(p) : []) if (!row!.includes(n)) problem(`${doc}: row "${p.name}" lacks "${n}" (src/config/countries.ts)`);
     }
-    for (const u of c.exclusiveUnits) need(doc, t, u.name, `${c.id} unique unit`);
-    need(doc, t, c.superweapon.name, `${c.id} superweapon`);
+    for (const name of ownNames(c)) need(doc, t, name, `${c.id}: unique unit or superweapon`);
     const facts = COUNTRY_FACTS[c.id as keyof typeof COUNTRY_FACTS];
     needRow(doc, t, c.name, [facts.capital, formatGdp(facts.gdp)], 'facts table (capital, GDP or "N/A")');
   }

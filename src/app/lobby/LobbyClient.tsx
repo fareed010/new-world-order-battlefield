@@ -9,6 +9,10 @@ import { TERMINAL_CODES, placeError } from './errors';
 import { leaveDestination, me as findMe, minNations, type LeaveChoice } from './model';
 import { dismissToast, lobbyActions, reconnectNow, showToast, useLobbySession } from './useLobbyActions';
 import { fallInto } from '@/app/earth/stage';
+import { warmBattle } from '@/app/earth/warm';
+import type { MapId } from '@/config/maps/catalog';
+import { Deploying } from '@/app/menu/Deploying';
+import { briefOf } from '@/lib/battleBrief';
 import LobbyEarth from './shell/LobbyEarth';
 import LobbyShell from './shell/LobbyShell';
 import TopBar from './shell/TopBar';
@@ -20,6 +24,7 @@ import CrisisRoom from './screens/CrisisRoom';
 import RoomScreen from './screens/RoomScreen';
 import DeployingOverlay from './screens/DeployingOverlay';
 import RemovedScreen from './screens/RemovedScreen';
+import HeldUp from './room/HeldUp';
 import MenuMusic from '@/app/audio/MenuMusic';
 import { useLobbyAudio } from './useLobbyAudio';
 import InviteLanding from '@/app/join/InviteLanding';
@@ -181,8 +186,12 @@ export default function LobbyClient() {
   const lobby = snap.lobby && snap.lobby.phase === 'waiting' ? snap.lobby : null;
   const self = findMe(lobby, snap.playerId);
   const connected = snap.status === 'open' && !!snap.playerId;
+  // A war with people waits for nobody's battlefield: it comes while the room is read, and all of it once this player is ready.
+  const land = lobby && self ? (lobby.settings.mapId as MapId) : null;
+  const certain = !!self?.ready;
+  useEffect(() => (land ? warmBattle(land, { certain }) : undefined), [land, certain]);
   const err = snap.lastError;
-  // Where the page goes once the room is gone (playtest 13: 'Leave for HQ' landed on /play, because
+  // Where the page goes once the room is gone (playtest 13: the way back to the main menu landed on /play, because
   // the no-room redirect below replaced the router.push('/') it raced).
   // Polish loop 67: kept with the room it was chosen in (leaveDestination), so a later lost room in
   // this cached route still goes to /play.
@@ -207,12 +216,14 @@ export default function LobbyClient() {
     </>
   );
 
-  // 2. Terminal.
-  if (err && TERMINAL_CODES.has(err.code) && !lobby) {
+  // 2. Terminal. Not on an invite: its own page says it. This screen would take that page away and, once the join has
+  // cleared the error, bring it back to join again, for ever.
+  if (err && TERMINAL_CODES.has(err.code) && !lobby && inviteCode === null) {
     return (
       <LobbyShell topBar={topBar(null)}>
         <RemovedScreen
           code={err.code}
+          by={err.removedBy}
           onBack={() => {
             relay.clearError();
             if (snap.status !== 'open') void relay.connect();
@@ -228,7 +239,7 @@ export default function LobbyClient() {
     const leaving = snap.lobby ?? session.heldLobby;
     return (
       <LobbyShell topBar={topBar(null)} backdrop={leaving && <LobbyEarth lobby={leaving} playerId={snap.playerId ?? session.heldPlayerId} frozen />}>
-        <DeployingOverlay lobby={snap.lobby ?? session.heldLobby} playerId={snap.playerId ?? session.heldPlayerId} />
+        {match ? <Deploying brief={briefOf(match.matchId)} /> : <DeployingOverlay lobby={snap.lobby ?? session.heldLobby} playerId={snap.playerId ?? session.heldPlayerId} />}
       </LobbyShell>
     );
   }
@@ -268,7 +279,7 @@ export default function LobbyClient() {
   }
 
   // A malformed invite code is broken whether or not HQ answers (playtest 10: relay down, /lobby?code=ab
-  // read "Can't reach HQ to join AB" and led to a dead end once the relay was back).
+  // read "Can't reach the game server to join AB" and led to a dead end once the relay was back).
   if (inviteCode !== null && !lobby && !ROOM_CODE_RE.test(inviteCode.trim().toUpperCase())) {
     return (
       <LobbyShell topBar={topBar(null)}>
@@ -282,7 +293,7 @@ export default function LobbyClient() {
     return (
       <LobbyShell topBar={topBar(null)}>
         <RelayDownScreen
-          context={inviteCode ? `Can't reach HQ to join ${inviteCode.toUpperCase()}` : undefined}
+          context={inviteCode ? `Can't reach the game server to join ${inviteCode.toUpperCase()}` : undefined}
           onRetry={() => void relay.connect()}
           retrying={snap.status === 'connecting'}
           onOffline={() => router.push(playVsAiUrl())}
@@ -305,7 +316,7 @@ export default function LobbyClient() {
     return (
       <LobbyShell topBar={topBar(null)}>
         <RelayDownScreen
-          context={inviteCode ? `Can't reach HQ to join ${inviteCode.toUpperCase()}` : undefined}
+          context={inviteCode ? `Can't reach the game server to join ${inviteCode.toUpperCase()}` : undefined}
           onRetry={() => void relay.connect()}
           onOffline={() => router.push(playVsAiUrl())}
         />
@@ -316,7 +327,7 @@ export default function LobbyClient() {
   // 8. Room.
   if (lobby && self) {
     return (
-      <LobbyShell topBar={topBar({ code: lobby.matchId, isHost: lobby.hostId === self.id, listed: lobby.settings.listed, alone: lobby.players.length === 1 })} backdrop={<LobbyEarth lobby={lobby} playerId={snap.playerId} frozen={!connected} />} statusLink fill>
+      <LobbyShell topBar={topBar({ code: lobby.matchId, isHost: lobby.hostId === self.id, listed: lobby.settings.listed, alone: lobby.players.length === 1 })} backdrop={<LobbyEarth lobby={lobby} playerId={snap.playerId} frozen={!connected} />} statusLink fill strip={<HeldUp heldUp={snap.heldUp} lobby={lobby} self={self} />}>
         {lobby.settings.theatre === null ? <RoomScreen lobby={lobby} playerId={snap.playerId} chat={snap.chat} connected={connected} frozen={false} /> : <CrisisRoom lobby={lobby} playerId={snap.playerId} chat={snap.chat} connected={connected} />}
       </LobbyShell>
     );
@@ -357,7 +368,7 @@ function LeaveForPlay({ to = '/play' }: { to?: '/' | '/play' }) {
   }, [router, to]);
   return (
     <p role="status" className="p-8 text-[13px] text-[var(--text-muted)]">
-      {to === '/' ? 'Back to HQ…' : 'Back to Play…'}
+      {to === '/' ? 'Back to the main menu…' : 'Back to Play…'}
     </p>
   );
 }

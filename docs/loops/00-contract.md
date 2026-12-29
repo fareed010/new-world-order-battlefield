@@ -31,8 +31,8 @@ and as fun as possible, on an ordinary laptop at 60 fps.
 
 - Work only in the files your loop owns. Another agent may be editing other files in this same tree right now.
   Never run git stash, reset, checkout of paths, clean or a blanket `git add -A`.
-- Commit only your own files on `feat/globe-3d` (`git add <paths>` then `git commit`), message in plain English,
-  ending with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. If the index is locked, retry.
+- Commit only your own files on the branch you were given (`git add <paths>` then `git commit`), message in plain English
+  and without credit to an AI ([CLAUDE.md](../../CLAUDE.md), [CONTRIBUTING.md](../../CONTRIBUTING.md)). If the index is locked, retry.
 - Never push, deploy, publish, message anyone, or use paid generation services.
 - Stop only processes you started. Do not delete anything you did not create.
 - Downloads go to a new directory under the session scratchpad, never the repo, until processed. Only public domain,

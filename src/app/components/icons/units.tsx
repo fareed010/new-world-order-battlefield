@@ -1,5 +1,18 @@
 import type { ReactNode } from 'react';
 
+/** The crew of a Drone Team, without what it has in the air. */
+export const DRONE_CREW = (
+  <>
+    <path d="M12.6 12.4h8.8v10h-8.8Z" opacity="0.6" />
+    <path d="M13.6.8h1.2v11.6h-1.2Z" />
+    <path d="M22.6 6.6c0-3 2-4.9 4.8-4.9s4.6 1.7 4.9 4.1v1.4h-9.7Z" />
+    <path d="M26.6 6.4h9v4.2h-9Z" />
+    <path d="M22.4 12.2h8.4l5 3.4h4.4V18h-5.6L31 16.4v4.2h-8Z" />
+    <path d="M39 14.8h6.6v3.8H39ZM43.8 9.6H45v5.2h-1.2Z" opacity="0.75" />
+    <path d="M22.8 21.4h9.6l3.4 1.4V29h-3.2v-3.8l-6-.6-2.6 3.2V29h-6.4v-1.4l3.4-1.6Z" />
+  </>
+);
+
 /** Unit silhouettes keyed by unit id. 64x32 box, facing right, ground or water line at y 29. */
 export const UNIT_SHAPES: Readonly<Record<string, ReactNode>> = {
   rifleman: (
@@ -11,6 +24,20 @@ export const UNIT_SHAPES: Readonly<Record<string, ReactNode>> = {
       <path d="M31 15h10.4v-1.2h1.4V15h5v-.3h6v1.6h-6v1.1h-6l-2 1.2h-.6l1 3.6h-3l-1-3.6H31Z" />
       <path d="M29.8 21.4H35l1.6 5.4 3 .7V29h-6.8l-1.4-4.2Z" />
       <path d="M24.2 21.4H29l-1.8 4.2-2.4 2.3V29h-5.8v-1.4l2.8-1.8Z" opacity="0.6" />
+    </>
+  ),
+  drone_team: (
+    <>
+      {DRONE_CREW}
+      <path d="M50 6.4h9v2.4h-9ZM52.6 8.8H56.4v2.6h-3.8ZM47.4 4.4h6v1.2h-6ZM55.6 4.4h6v1.2h-6Z" />
+    </>
+  ),
+  fpv_drone: (
+    <>
+      <path d="M22 13.6h20v4H22ZM27 9.8h10v3.8H27Z" />
+      <path d="M24 19.4h15l5.4 2.4-5.4 2.4H24Z" />
+      <path d="M12 12.6h12v2H12ZM40 12.6h12v2H40Z" />
+      <path d="M6 9.4h16v1.8H6ZM42 9.4h16v1.8H42Z" opacity="0.6" />
     </>
   ),
   rocket_trooper: (
@@ -182,6 +209,16 @@ export const UNIT_SHAPES: Readonly<Record<string, ReactNode>> = {
       <path d="M12.4 20.6h5.4l-.8 5.2h-4ZM40 19.6h4.4l-.6 3.6h-3.2Z" opacity="0.75" />
       <path d="M13.6 26.6h2.8l-.6 2.6h-1.6ZM41.2 24h2l-.4 2.6h-1.2Z" opacity="0.35" />
       <path d="M25.4 22.6H37l2 .8-2 .8H25.4Z" />
+    </>
+  ),
+  air_guard: (
+    <>
+      <path fillRule="evenodd" d="M12 19a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM12 22.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6ZM26 19a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM26 22.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6ZM48 19a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM48 22.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6Z" />
+      <path d="M4 21.4v-6h38V9.8h9l5 5.6 3 1.4v4.6Z" />
+      <path d="M17 14.6v-4h8v4ZM6 14.6V8.4H3.6V3.6H12v4.8H9.6v6.2Z" opacity="0.75" />
+      <g transform="rotate(-26 24 6)">
+        <path d="M13 1.4h23v3H13ZM13 5.6h23v3H13Z" />
+      </g>
     </>
   ),
 };

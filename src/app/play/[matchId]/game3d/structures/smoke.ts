@@ -4,6 +4,7 @@
  */
 
 import {
+  Color,
   CustomBlending,
   DataTexture,
   DynamicDrawUsage,
@@ -75,6 +76,11 @@ const DYES = {
 export type Dye = keyof typeof DYES;
 export const dyed = (d: Dye | null): number => (d ? DYES[d].id : 0);
 
+const BY_NIGHT = new Color(0.07, 0.08, 0.1);
+const BY_DAY = new Color(1.25, 1.2, 1.14);
+/** The light smoke of structures is seen by. */
+export const smokeLight = ({ daylight, airTint }: Pick<Environment, 'daylight' | 'airTint'>, out: Color): Color => out.copy(BY_NIGHT).lerp(BY_DAY, daylight).multiply(airTint);
+
 const VERTEX = /* glsl */ `
 attribute vec4 iPlace; // centre, size
 attribute vec4 iLook;  // opacity, shade, heat (below 0: a dye), spin + sprite
@@ -106,7 +112,7 @@ void main() {
 const FRAGMENT = /* glsl */ `
 uniform sampler2D uPuff;
 uniform vec3 uSunSide;
-uniform float uDay;
+uniform vec3 uLight;
 varying vec2 vPuffUv;
 varying vec2 vSide;
 varying vec3 vLook;
@@ -126,7 +132,7 @@ void main() {
     if (a < 0.004) discard;
     float lit = 0.62 + 0.38 * clamp(dot(vSide, uSunSide.xy) * 0.7 + 0.25 + (1.0 - d) * 0.3, 0.0, 1.0);
     vec3 dye = vLook.z > -0.5 ? vec3(1.0) : ${Object.entries(DYES).map(([, d]) => `vLook.z > ${(d.id - 0.5).toFixed(1)} ? vec3(${d.rgb.join(', ')}) : `).join('')}vec3(1.0);
-    vec3 col = vec3(vLook.y) * dye * lit * mix(vec3(0.07, 0.08, 0.1), vec3(1.25, 1.2, 1.14), uDay);
+    vec3 col = vec3(vLook.y) * dye * lit * uLight;
     gl_FragColor = vec4(col * a, a);
   }
   #ifdef USE_FOG
@@ -169,7 +175,7 @@ export class Smoke {
     g.setAttribute('iPlace', this.place);
     g.setAttribute('iLook', this.look);
     const material = new ShaderMaterial({
-      uniforms: UniformsUtils.merge([UniformsLib.fog, { uSunSide: { value: new Vector3() }, uDay: { value: 1 }, uPuff: { value: null } }]),
+      uniforms: UniformsUtils.merge([UniformsLib.fog, { uSunSide: { value: new Vector3() }, uLight: { value: new Color() }, uPuff: { value: null } }]),
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
       transparent: true,
@@ -310,7 +316,7 @@ export class Smoke {
     }
     const u = this.mesh.material.uniforms;
     (u.uSunSide.value as Vector3).copy(this.sun.copy(env.sunDirection).transformDirection(camera.matrixWorldInverse));
-    u.uDay.value = env.daylight;
+    smokeLight(env, u.uLight.value as Color);
   }
 
   dispose(): void {

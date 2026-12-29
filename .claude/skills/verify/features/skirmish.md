@@ -17,7 +17,7 @@ A battle against the computer, in this browser alone.
 ## Driving it with shot
 
 - **Start.** `npm run shot -- '/skirmish?country=usa&mode=ffa' OUT.png --do='click:Start battle' --do=wait:15000 --do='see:Build a Power Plant'`. The base is seen from above, and Field orders name the first building.
-- **Build.** Add `--do=key:KeyZ`, and `--eval='window.__game.sim.state.tick'` to see the match run on.
+- **Build.** Add `--do=key:KeyZ`, and `--eval='window.__game.sim.state.tick'` to see the match run on. A click on an own finished factory opens the same cards on its tab.
 - **Ride.** Add `--do=key:KeyV --do=wait:3000 --do=hold:KeyW:3000`. The camera is behind the vehicle, and it has moved.
 - **Start, end and small screens.** `npm run test:corners`. The campaign: `npm run standin -- --campaign`.
 

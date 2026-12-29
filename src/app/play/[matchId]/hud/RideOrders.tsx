@@ -1,5 +1,6 @@
 'use client';
 
+import { useContext } from 'react';
 import HardwareIcon from '@/app/components/icons/HardwareIcon';
 import type { HudSnapshot } from '../game/controller';
 import { PAD } from '../game/gamepad';
@@ -7,7 +8,7 @@ import { withArticle } from '../game/hudText';
 import { SQUAD_ORDERS } from '../game/squad';
 import type { ViewControl } from '../game/viewControl';
 import { hullTone } from './SelectionTiles';
-import { Figure, HudButton, HudFact, HudLabel, KeyCap, Meter, clock } from './ui';
+import { Figure, HudButton, HudFact, HudLabel, KeyCap, Meter, OnGamepad, clock } from './ui';
 
 type View = NonNullable<HudSnapshot['view']>;
 
@@ -21,7 +22,7 @@ export function SquadOrders({ view, waits = false }: { view: View; /** Its keys 
   return (
     <div role="group" aria-label="Squad orders" className={`hud-fade min-w-[224px] py-1.5 pl-3 pr-10 short:flex short:items-center short:gap-3 short:py-0.5 ${waits ? 'opacity-45' : ''}`}>
       <p className="mb-0.5 flex items-baseline gap-2 short:mb-0">
-        <HudFact className="text-[17px]">Squad</HudFact>
+        <HudFact className="text-[17px] short:max-[680px]:sr-only">Squad</HudFact>
         <Figure>{count}</Figure>
       </p>
       {SQUAD_ORDERS.filter((o) => count > 0 || o.order === 'follow').map((o, i) => (
@@ -87,15 +88,19 @@ export function AfterLoss({ fallen, pad, views, onDone }: { pad: boolean; fallen
               <button key={o.id} type="button" data-next={i === 0 || undefined} onClick={go(() => views.choose(i))} className="hud-card pointer-events-auto relative min-w-0 max-w-[224px] flex-1 pb-3 pl-5 pr-4 pt-2.5 max-[480px]:pl-4 max-[480px]:pr-3">
                 <span className="flex min-h-[18px] items-center justify-between gap-1">
                   <HudFact tone={o.why === 'Under fire' ? 'err' : 'dim'} className="text-[17px]">{o.why}</HudFact>
-                  <KeyCap k={pad ? PAD_CHOICES[i] : String(i + 1)} className={i === 0 ? 'text-[var(--cta)]' : ''} />
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {i === 0 && <HudFact aria-hidden className="text-[17px] normal-case text-[var(--cta)]">in {fallen.inS} s</HudFact>}
+                    <KeyCap k={pad ? PAD_CHOICES[i] : String(i + 1)} className={i === 0 ? 'text-[var(--cta)]' : ''} />
+                  </span>
                 </span>
-                <HardwareIcon id={o.typeId} className="mx-auto my-1.5 h-12 w-24 max-w-full short:h-8" />
-                <HudLabel className="line-clamp-2 text-[21px] short:text-[18px] max-[480px]:text-[17px] max-[480px]:tracking-[0.02em]">{o.name}</HudLabel>
+                <HardwareIcon id={o.icon} className="mx-auto my-1.5 h-12 w-24 max-w-full short:h-8" />
+                <HudLabel className="line-clamp-2 text-[21px] short:text-[18px] max-[480px]:text-[17px] max-[480px]:tracking-[0.02em]">{o.own?.role ?? o.name}</HudLabel>
+                {o.own && <HudFact className="line-clamp-2 text-[var(--text)]">{o.name}</HudFact>}
                 <HudFact className="mb-1.5 mt-0.5">
                   {o.tiles} {o.tiles === 1 ? 'tile' : 'tiles'} away
                 </HudFact>
                 <Meter share={Math.max(0.04, o.hull)} tone={hullTone(o.hull)} className="mt-auto w-full shrink-0" />
-                {i === 0 && <span aria-hidden className="absolute bottom-0 left-0 h-1 w-full origin-left bg-[var(--cta)] [animation:ride-choice_linear_forwards]" style={{ animationDuration: `${fallen.ms}ms` }} />}
+                {i === 0 && <span aria-hidden className="absolute bottom-0 left-0 h-1 w-full origin-left bg-[var(--cta)] [animation:ride-choice_linear_forwards]" style={{ animationDuration: `${fallen.ms}ms`, animationPlayState: fallen.held ? 'paused' : 'running' }} />}
               </button>
             ))}
           </div>
@@ -110,11 +115,12 @@ export function AfterLoss({ fallen, pad, views, onDone }: { pad: boolean; fallen
 }
 
 /** Another own unit is being shot at: one key (or tap) and the player is in it. */
-export function TroubleCall({ trouble, pad, views, touch, onDone }: { trouble: NonNullable<View['trouble']>; pad: boolean; views: ViewControl; touch: boolean; onDone: () => void }) {
+export function TroubleCall({ trouble, pad, views, touch, compact = false, onDone }: { /** A narrow column: the name comes before the distance and the hull. */ compact?: boolean; trouble: NonNullable<View['trouble']>; pad: boolean; views: ViewControl; touch: boolean; onDone: () => void }) {
   return (
     <HudButton
       tone="danger"
-      label={touch ? `Help ${trouble.name}` : `${trouble.name} under fire: take over`}
+      label={compact ? `Help ${trouble.short}` : touch ? `Help ${trouble.name}` : `${trouble.name} under fire: take over`}
+      wrap={compact}
       onClick={() => {
         views.help();
         onDone();
@@ -122,20 +128,26 @@ export function TroubleCall({ trouble, pad, views, touch, onDone }: { trouble: N
       className="h-10 max-w-full pl-6 pr-5 pointer-coarse:h-11 pointer-coarse:pr-3 text-[var(--text-strong)] [--bar-w:12px] [--bar:var(--err)]"
     >
       {!touch && <KeyCap k={pad ? PAD.alert.name : 'G'} className="text-[var(--cta)]" />}
-      <HudFact className="shrink-0 normal-case pointer-coarse:hidden">
-        {trouble.tiles} {trouble.tiles === 1 ? 'tile' : 'tiles'}
-      </HudFact>
-      <Meter share={Math.max(0.06, trouble.hull)} tone={trouble.hull > 0.4 ? 'warn' : 'err'} className="w-12 shrink-0 pointer-coarse:hidden" />
+      {!compact && (
+        <>
+          <HudFact className="shrink-0 normal-case pointer-coarse:hidden">
+            {trouble.tiles} {trouble.tiles === 1 ? 'tile' : 'tiles'}
+          </HudFact>
+          <Meter share={Math.max(0.06, trouble.hull)} tone={hullTone(trouble.hull)} className="w-12 shrink-0 pointer-coarse:hidden" />
+        </>
+      )}
     </HudButton>
   );
 }
 
 /** The one thing a newcomer is asked to try: take a unit over. Gone for good after the first ride. */
-export function FirstRide({ name, views, narrow, onDone }: { name: string; views: ViewControl; narrow: boolean; onDone: () => void }) {
+export function FirstRide({ ask, views, narrow, onDone }: { /** "Drive the Light Tank". */ ask: string; views: ViewControl; narrow: boolean; onDone: () => void }) {
+  const pad = useContext(OnGamepad);
   return (
     <button
       type="button"
       data-hud="first-ride"
+      data-keep
       data-tone="main"
       onClick={() => {
         views.takeFirstRide();
@@ -147,10 +159,10 @@ export function FirstRide({ name, views, narrow, onDone }: { name: string; views
       <KeyCap k="V" className="h-7 min-w-7 text-[21px] text-[var(--cta)]" />
       <span className="min-w-0">
         <HudLabel tone="main" className="block truncate text-[21px]">
-          Drive the {name}
+          {ask}
         </HudLabel>
         <HudFact className="block truncate normal-case">
-          <span className="pointer-coarse:hidden">Esc brings you back here</span>
+          <span className="pointer-coarse:hidden">{pad ? PAD.command.name : 'Esc'} brings you back here</span>
           <span className="hidden pointer-coarse:inline">Tap to get in. Command brings you back</span>
         </HudFact>
       </span>

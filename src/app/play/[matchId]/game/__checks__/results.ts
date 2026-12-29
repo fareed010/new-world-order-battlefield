@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { aiDisplayName, splitAiName } from '@/shared/aiNames';
 import { FINALE_MS, Finale } from '../finale';
+import { emblemPlace } from '../victoryBanner';
 import { battleAwards, drivenKills, driverRank, emptyCareer, emptyTally, medalProgress, validCareer, withBattle, type BattleTally } from '@/lib/career';
 import type { HistoryEntry } from '@/lib/history';
 import { HighlightLog, defeatTip, highlightCards, personalChallenge } from '../highlights';
@@ -32,6 +33,15 @@ function check(cond: unknown, msg: string) {
     console.error(`  FAIL ${msg}`);
   }
 }
+
+// The winner's emblem is whole in the picture or not there at all: a country in the middle, over an edge, and outside.
+for (const [land, shown] of [
+  [{ x0: 500, y0: 300, x1: 800, y1: 500 }, true],
+  [{ x0: -400, y0: -300, x1: 1900, y1: 1200 }, true],
+  [{ x0: 920, y0: 200, x1: 1900, y1: 980 }, false],
+  [{ x0: 100, y0: 610, x1: 700, y1: 1300 }, false],
+  [{ x0: 1500, y0: 300, x1: 1800, y1: 500 }, false],
+] as const) check((emblemPlace(land, 1440, 810) !== null) === shown, `the winner's emblem over a country at ${land.x0}, ${land.y0} is ${shown ? 'missing' : 'cut off'}`);
 
 const [A, B, C, D] = ['n-a', 'n-b', 'n-c', 'n-d'];
 const NATIONS = [
@@ -307,9 +317,14 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   check(gun.kills === 1 && best?.victim === name && best.unit === sim.getUnitDef(gun)!.name, `highlights: the kill is named (${JSON.stringify(best)})`);
   check(!!longest && longest.tiles >= 1 && longest.tiles <= 8 && driven === 0, 'highlights: the shot has its length, and nobody drove');
   check(!highlightCards(log.result).some((c) => c.value === '0'), 'highlights: a nought is no highlight (the next challenge invites to drive)');
-  const sea = highlightCards(log.result, { what: '6 drones', target: 'Kharg terminal', km: 410, fate: 'destroyed' });
-  check(sea[0].label === 'Best strike' && sea[0].detail === '6 drones from 410 km away: destroyed' && !sea.concat(highlightCards(log.result, null)).some((c) => c.label === 'Longest shot'), 'highlights: a World Crisis has its best strike, not the longest shot');
-  check(highlightCards({ best: null, longest: null, driven: 0, drove: false, tally: emptyTally() }).length === 0, 'highlights: a match without a kill shows none');
+  const sea = highlightCards(log.result, { strike: { what: '6 drones', target: 'Kharg terminal', km: 410, fate: 'destroyed' }, chairs: 0 });
+  check(sea[0].label === 'Best strike' && sea[0].detail === '6 drones from 410 km away: destroyed' && !sea.concat(highlightCards(log.result, { strike: null, chairs: 0 })).some((c) => c.label === 'Longest shot'), 'highlights: a World Crisis has its best strike, not the longest shot');
+  const carrier = { unit: 'Submarine', victim: 'Carrier', cost: 9_000, tiles: 4, driven: false };
+  const tank = { unit: 'Heavy Tank', victim: 'Rifleman', cost: 100, tiles: 4, driven: false };
+  const cabinet = { best: carrier, longest: null, byDuty: new Map([[16, carrier], [8, tank]]), driven: 0, drove: false, tally: emptyTally() };
+  const killed = (chairs: number) => highlightCards(cabinet, { strike: null, chairs }).find((c) => c.label === 'Best kill')?.value;
+  check(killed(8) === 'Rifleman' && killed(16) === 'Carrier' && killed(24) === 'Carrier' && killed(1) === undefined, 'highlights: the best kill of a minister is by the units of his own chair');
+  check(highlightCards({ best: null, longest: null, byDuty: new Map(), driven: 0, drove: false, tally: emptyTally() }).length === 0, 'highlights: a match without a kill shows none');
   check(personalChallenge({ ...log.result, driven: 5 }).includes('10 driven kills'), 'challenge: one step beyond what was reached');
   const tallied = log.result.tally.units[gun.typeId];
   check(tallied?.kills === 1 && tallied.driven === 0 && log.result.tally.tiles === 0, 'tally: a kill nobody drove goes to the army alone');

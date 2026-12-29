@@ -5,11 +5,16 @@ import { build } from 'esbuild';
 import { chromium, type Page } from 'playwright-core';
 import { ROOT } from '../devServer';
 import { acquireLock } from '../processLock';
+import { SOUNDS_MISSING, hasGeneratedSounds } from './generated';
 
 const HOST = 'http://localhost:9';
 
 /** `script`: a file of scripts/sound. `run` gets one fresh page for each of its turns. */
 export async function inSoundPage<T>(script: string, turns: readonly ((page: Page) => Promise<T>)[]): Promise<T[]> {
+  if (!hasGeneratedSounds(ROOT)) {
+    console.error(`Not measured: ${SOUNDS_MISSING}.`);
+    process.exit(1);
+  }
   const bundle = await build({ entryPoints: [path.join(ROOT, 'scripts/sound', script)], bundle: true, write: false, format: 'iife', platform: 'browser', tsconfig: path.join(ROOT, 'tsconfig.json'), define: { 'process.env.NODE_ENV': '"production"', process: '{"env":{}}' }, logLevel: 'error' });
   const release = await acquireLock('shot', (pids) => console.log(`two browsers are at work (pids ${pids.join(', ')}); waiting`));
   const browser = await chromium.launch({ channel: 'chrome', headless: true });

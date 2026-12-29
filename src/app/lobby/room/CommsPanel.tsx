@@ -14,13 +14,7 @@ import { useDismiss } from '../ui/useDismiss';
 /** Width of the Direct ▾ menu (14 rem). */
 const DM_MENU_PX = 224;
 
-function timeOf(ms: number): string {
-  const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
 const TAG_TONE = {
-  all: 'border-[var(--line-strong)] text-[var(--text-muted)]',
   nation: 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)] text-[var(--accent)]',
   dm: 'border-[rgba(251,191,36,0.45)] text-[var(--warn)]',
 } as const;
@@ -154,7 +148,11 @@ export default function CommsPanel({
   const disabledTab = (c: ChannelVM) => c.key !== 'all' && !self?.countryId;
 
   return (
-    <Panel title="Comms" titleId="comms-title" className="h-full min-h-0">
+    <Panel labelledBy="comms-title" className="h-full min-h-0">
+      {/* The channels say what this is; on a low window every line is one of the talk. */}
+      <h2 id="comms-title" className="sr-only">
+        Comms
+      </h2>
       <div className="flex flex-wrap items-center gap-1">
         <div role="tablist" aria-label="Channels" className="flex flex-wrap items-center gap-1">
           {tabs.map((c, i) => {
@@ -173,14 +171,14 @@ export default function CommsPanel({
                   aria-controls="comms-log"
                   tabIndex={sel ? 0 : -1}
                   aria-disabled={disabledTab(c) || undefined}
-                  title={disabledTab(c) ? 'Join a nation to use this channel' : undefined}
+                  title={disabledTab(c) ? 'Join a nation to use this channel' : c.label}
                   onKeyDown={(e) => onTabKey(e, i)}
                   onClick={() => !disabledTab(c) && activate(c.key)}
                   className={`flex min-h-[44px] max-w-[11rem] items-center gap-1.5 rounded-sm px-2.5 text-[13px] font-semibold ${
                     sel ? 'bg-[var(--panel-raised)] text-[var(--text-strong)] shadow-[inset_0_-2px_0_var(--accent)]' : 'text-[var(--text-muted)] hover:text-[var(--text-strong)]'
                   }`}
                 >
-                  <span className="truncate">{c.key === 'nation' ? `Nation: ${c.label}` : c.key.startsWith('to:') ? c.label.replace('Direct: ', 'DM ') : c.label}</span>
+                  <span className="truncate">{c.key === 'nation' ? 'My nation' : c.key.startsWith('to:') ? c.label.replace('Direct: ', 'DM ') : c.label}</span>
                   {n > 0 && (
                     <span className="rounded-sm bg-[var(--warn-bg)] px-1.5 text-[12px] text-[var(--warn)]">
                       {n}
@@ -306,20 +304,18 @@ export default function CommsPanel({
               if (!bottom) setIdWhenScrolledUp(lastId);
             }
           }}
-          className="flex min-h-[72px] flex-1 flex-col gap-1 overflow-y-auto bg-[rgba(2,4,6,0.5)] p-2 text-sm [scrollbar-width:thin] lg:max-h-none"
+          className="flex min-h-[56px] flex-1 flex-col gap-1 overflow-y-auto bg-[rgba(2,4,6,0.5)] p-2 text-sm [scrollbar-width:thin] lg:max-h-none"
           style={{ maxHeight: 'min(60dvh, 520px)' }}
         >
           {lines.length === 0 && (
             <div className="flex flex-col gap-1 p-2 text-[var(--text-muted)]">
-              <span>No messages yet. Say hello to the room.</span>
-              <span className="text-[13px]">Nation and direct messages are not kept when you rejoin.</span>
+              <span>No messages yet. {active.key === 'all' ? 'Say hello to the room.' : 'They are not kept when you rejoin.'}</span>
             </div>
           )}
           {lines.map((m) => {
             if (m.fromId === null)
               return (
                 <div key={m.id} className="italic text-[var(--text-muted)]">
-                  <span className="mr-1.5 text-[12px] not-italic tabular-nums">{timeOf(m.serverTime)}</span>
                   {m.text}
                 </div>
               );
@@ -327,11 +323,10 @@ export default function CommsPanel({
             const sender = lobby.players.find((p) => p.id === m.fromId);
             return (
               <div key={m.id} className="break-words leading-snug">
-                <span className="mr-1.5 text-[12px] tabular-nums text-[var(--text-muted)]">{timeOf(m.serverTime)}</span>
-                <span className={`mr-1.5 rounded border px-1 text-[12px] font-semibold ${TAG_TONE[tag.tone]}`}>{tag.tag}</span>
+                {tag.tone !== 'all' && <span className={`mr-1.5 rounded border px-1 text-[12px] font-semibold ${TAG_TONE[tag.tone]}`}>{tag.tag}</span>}
                 {sender && sender.slot >= 0 && <SlotGlyph slot={sender.slot} size={11} className="mr-1 align-[-1px]" />}
                 {m.fromId === self?.id ? (
-                  <span className="font-semibold text-[var(--text-strong)]">{m.name} (you):</span>
+                  <span className="font-semibold text-[var(--text-strong)]">You:</span>
                 ) : (
                   <button type="button" title={`Mute ${m.name}`} onClick={() => setMuteMenu(true)} className="font-semibold text-[var(--text-strong)] hover:underline">
                     {m.name}:

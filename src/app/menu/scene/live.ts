@@ -1,5 +1,6 @@
 /** The scene in 3D: one picture as a World3D of its own. Loaded only where it will be shown. */
 
+import { Beat } from './beat';
 import { CLIMB_S, cameraModule, type MenuCamera } from './camera';
 import { Cast } from './cast';
 import { ALL_MODULES, World3D } from '@/app/play/[matchId]/game3d/World3D';
@@ -38,11 +39,11 @@ const FORMS: Record<
     /** Below this the picture gives way: the menu over it has to answer at once. */
     slowFps: number;
     /** Most frames a second. */
-    cap: number | null;
+    most: number;
   }
 > = {
-  full: { lighten: 0, pixels: 3_500_000, density: 1.5, least: 1.4, slowFps: 45, cap: null },
-  light: { lighten: 2, pixels: 600_000, density: 1.25, least: 1, slowFps: 27, cap: 30 },
+  full: { lighten: 0, pixels: 3_500_000, density: 1.5, least: 1.4, slowFps: 27, most: 60 },
+  light: { lighten: 2, pixels: 600_000, density: 1.25, least: 1, slowFps: 27, most: 30 },
 };
 /** Without these there is no picture. */
 const NEEDED = ['terrain', 'units', 'sky', 'camera'] as const;
@@ -53,7 +54,7 @@ export class Live {
   readonly shown: Promise<void>;
   private readonly cast: Cast;
   private readonly pacer: Pacer;
-  private drawnMs = -Infinity;
+  private readonly beat: Beat;
   /** What the world fills: on a large screen smaller than the container and stretched over it, on a coarse one larger and drawn together. */
   private readonly sheet = document.createElement('div');
   private readonly fitter = new ResizeObserver(() => this.fit());
@@ -73,6 +74,7 @@ export class Live {
     private readonly lost: (why: Lost) => void,
   ) {
     this.pacer = new Pacer(FORMS[form].slowFps);
+    this.beat = new Beat(FORMS[form].most);
     const poster = composed(POSTERS[nation], shapeFor(container.clientWidth / Math.max(1, container.clientHeight)));
     this.sheet.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;';
     container.append(this.sheet);
@@ -138,13 +140,13 @@ export class Live {
 
   private readonly draw = (now: number): void => {
     this.raf = requestAnimationFrame(this.draw);
-    const { cap } = FORMS[this.form];
-    // A little early counts: screens do not tick to the millisecond.
-    if (cap && now - this.drawnMs < 1000 / cap - 4) return;
-    this.drawnMs = now;
+    if (!this.beat.due(now)) return;
     this.world.render(this.cast.frame(now, !this.held ? 'live' : this.settled >= 0 && this.settled < SETTLE_FRAMES ? 'rehearsing' : 'still'));
     if (this.settled >= 0 && this.settled < SETTLE_FRAMES && ++this.settled === SETTLE_FRAMES) this.resolve();
-    if (this.pacer.frame(now, this.settled === SETTLE_FRAMES, cap)) this.world.setEffort(this.effort);
+    const settled = this.settled === SETTLE_FRAMES;
+    this.beat.drawn(now, settled);
+    // First fewer pictures, then a lesser one.
+    if (this.pacer.frame(now, settled && !this.beat.whole, this.beat.fps)) this.world.setEffort(this.effort);
     this.judge(now);
   };
 
@@ -161,7 +163,7 @@ export class Live {
     this.last.at = now;
     const seconds = (now - this.last.since) / 1000;
     if (seconds < HOPELESS.seconds) return;
-    const slow = this.last.frames / seconds < HOPELESS.fps;
+    const slow = this.last.frames / seconds < Math.min(HOPELESS.fps, this.beat.fps * 0.8);
     this.last = null;
     if (slow) this.lost('slow');
   }
@@ -170,6 +172,11 @@ export class Live {
   hold(still: boolean): void {
     this.held = still;
     if (this.camera) this.camera.still = still;
+  }
+
+  /** A page stands before it. */
+  aside(on: boolean): void {
+    this.beat.aside = on;
   }
 
   climb(up: boolean): void {

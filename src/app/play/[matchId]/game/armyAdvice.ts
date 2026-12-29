@@ -1,5 +1,6 @@
 /** What Field orders ask a player to train next: an army of several kinds, not one cheap unit over and over. Pure. */
 
+import { DRONE_TEAM } from '@/config/arsenal';
 import type { WarheadId } from '@/config/units';
 
 /** What a unit is for in an attack. */
@@ -25,6 +26,9 @@ const TANKS_FIRST = 2000;
 export function enoughFoot(units: number, infantry: number): boolean {
   return units > 0 && infantry >= units * FOOT_ENOUGH;
 }
+
+/** A Drone Team waits behind the lines and is no part of an attack: Field orders never ask for one to make an army stronger. */
+export const marches = (unitId: string): boolean => unitId !== DRONE_TEAM.id;
 
 export function armyRole(warhead: WarheadId | string | null, infantry: boolean, lead = false): ArmyRole {
   if (lead) return 'lead';
@@ -57,7 +61,7 @@ export interface TrainOption {
  * `footEnough` (enoughFoot): no more soldiers, but the nation's lead unit may be one.
  */
 export function nextToTrain<T extends TrainOption>(options: readonly T[], mix: ArmyMix, { rich, factory, defences = 0, footEnough = false, leadShare = SHARES.lead }: { rich: boolean; factory: boolean; defences?: number; footEnough?: boolean; leadShare?: number }): T | null {
-  const of = (role: ArmyRole) => options.filter((o) => o.available && armyRole(o.warhead, o.infantry, o.lead) === role);
+  const of = (role: ArmyRole) => options.filter((o) => o.available && marches(o.id) && armyRole(o.warhead, o.infantry, o.lead) === role);
   const cheapest = (list: readonly T[]) => list.reduce<T | null>((a, b) => (!a || b.cost < a.cost ? b : a), null);
   // A buggy is no tank: only a cannon holds the line, where one is to be had.
   const guns = of('tank').filter((o) => o.warhead === 'cannon');
@@ -85,7 +89,7 @@ export interface PlanOption extends TrainOption {
   strength: number;
 }
 
-/** More units than this are not counted out: the plan says 'many more'. */
+/** More units than this are not counted out. */
 const PLAN_MOST = 40;
 
 /**
@@ -105,12 +109,4 @@ export function armyPlan(options: readonly PlanOption[], mix: ArmyMix, missing: 
     left -= next.strength;
   }
   return plan;
-}
-
-/** 'about 6 more Light Tanks', or 'about 9 more units' where the plan is mixed. `plural`: hudText.pluralUnit. */
-export function planText(plan: readonly PlanOption[], plural: (name: string, n: number) => string): string {
-  const n = plan.length;
-  const kinds = new Set(plan.map((p) => p.id));
-  const what = kinds.size === 1 ? plural(plan[0].name, n) : 'units';
-  return n >= PLAN_MOST ? `many more ${what}` : n === 1 ? `1 more ${what}` : `about ${n} more ${what}`;
 }

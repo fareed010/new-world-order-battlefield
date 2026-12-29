@@ -103,10 +103,13 @@ export interface BatterySpec {
   refillTicks: number;
   /** Percent, in the order of HIT_CLASSES. */
   chances: readonly number[];
+  /** Cheap shots: it keeps none for something worse, and no order to save counts it. */
+  spends?: true;
 }
 
 export const BATTERIES: Readonly<Record<BatteryId, BatterySpec>> = {
-  point: { name: 'Point defence', rangeTiles: 5, shots: 3, volleyTicks: 16, magazine: 40, roundCost: 20, refillTicks: 20, chances: [55, 40, 0, 0, 25, 50] },
+  point: { name: 'Point defence', rangeTiles: 5, shots: 3, volleyTicks: 16, magazine: 40, roundCost: 20, refillTicks: 20, chances: [55, 40, 0, 0, 25, 50], spends: true },
+  point_far: { name: 'Point defence', rangeTiles: 7, shots: 2, volleyTicks: 16, magazine: 30, roundCost: 25, refillTicks: 24, chances: [50, 45, 0, 0, 25, 0], spends: true },
   medium: { name: 'Medium battery', rangeTiles: 12, shots: 2, volleyTicks: 36, magazine: 16, roundCost: 80, refillTicks: 80, chances: [65, 60, 35, 0, 50, 60] },
   long: { name: 'Long-range battery', rangeTiles: 22, shots: 2, volleyTicks: 20, magazine: 8, roundCost: 240, refillTicks: 160, chances: [0, 45, 75, 2, 55, 40] },
 };

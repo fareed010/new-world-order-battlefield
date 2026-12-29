@@ -17,6 +17,7 @@
 import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
 import { MAP_GLOBE_LOCATIONS } from '@/config/countryFacts';
 import { COUNTRY_MAP_IDS, MAP_CONTENT_DIGESTS, WORLD_MAP_ID, assignSpawns, getMapCatalogEntry, getMapDefinition, startsOf, type CountryMapId, type MapDefinition } from '@/config/maps';
+import type { MapSpawn } from '@/config/maps/types';
 import { PASSABLE_MAP_TILES } from '@/config/maps/types';
 import { analyzeMapFairness, MAP_FAIRNESS_RULES, reachableFrom, validateMapDefinition } from '@/config/maps/validate';
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
@@ -51,27 +52,39 @@ function checkCatalogAndData(): void {
     if (problems.length) fail(`${id}: invalid map: ${problems.join('; ')}`);
     const fair = analyzeMapFairness(def);
     if (fair.problems.length) fail(`${id}: unfair map: ${fair.problems.join('; ')}`);
-    if (def.starts) checkStarts(id, def);
+    if (def.starts || def.manyStarts) checkStarts(id, def);
   }
 }
 
 /** The starting places of new matches keep every rule of `spawns`; a recorded match starts where it did. */
 function checkStarts(id: CountryMapId, def: MapDefinition): void {
-  const starts = startsOf(def, true);
-  if (starts !== def.starts || startsOf(def, false) !== def.spawns) fail(`${id}: startsOf mixes up new and older matches`);
+  const duel = def.starts ?? def.spawns;
+  const many = def.manyStarts ?? duel;
+  for (const [nations, want] of [[2, duel], [3, many], [5, many]] as const)
+    if (startsOf(def, true, nations) !== want || startsOf(def, false, nations) !== def.spawns) fail(`${id}: startsOf mixes up matches between ${nations}`);
+  for (const starts of new Set([duel, many])) checkPlaces(id, def, starts);
+  const at = (finalRules: boolean, nations: number) => {
+    const sim = new Simulation({ matchId: 'STARTS', matchSeed: 1, tickRateHz: 20, inputDelayTicks: 1, mapId: id, finalRules, players: Array.from({ length: nations }, (_, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId: 'usa' as const })) });
+    return sim.state.players.map((p) => `${p.spawn.x},${p.spawn.y}`).join(' ');
+  };
+  for (const nations of [2, 3, def.spawns.length])
+    for (const finalRules of [true, false]) {
+      // Everybody plays the USA here: the first gets her place, the rest those of their slots.
+      const list = finalRules ? (nations > 2 ? many : duel) : def.spawns;
+      const want = Array.from({ length: nations }, (_, i) => list.find((s) => s.slot === i)!).map((s) => `${s.x},${s.y}`).join(' ');
+      if (at(finalRules, nations) !== want) fail(`${id}: ${nations} nations of ${finalRules ? 'a new' : 'an older'} match start at ${at(finalRules, nations)}, not ${want}`);
+    }
+}
+
+function checkPlaces(id: CountryMapId, def: MapDefinition, starts: readonly MapSpawn[]): void {
   if (starts.length !== def.spawns.length) fail(`${id}: ${starts.length} starts for ${def.spawns.length} spawns`);
+  if (starts.some((s, i) => s.slot !== def.spawns[i].slot || s.home !== def.spawns[i].home)) fail(`${id}: the starts are not those of the same nations as the spawns`);
   // A base field belongs to whoever starts nearest to where its first owner did.
   const nearest = (s: { x: number; y: number }) => starts.reduce((a, b) => ((b.x - s.x) ** 2 + (b.y - s.y) ** 2 < (a.x - s.x) ** 2 + (a.y - s.y) ** 2 ? b : a)).slot;
   const owner = new Map(def.spawns.map((s) => [s.slot, nearest(s)] as const));
-  const moved: MapDefinition = { ...def, spawns: starts, oreFields: def.oreFields.map((o) => ({ ...o, nearSlot: o.nearSlot === null ? null : owner.get(o.nearSlot)! })) };
+  const moved: MapDefinition = { ...def, spawns: [...starts], oreFields: def.oreFields.map((o) => ({ ...o, nearSlot: o.nearSlot === null ? null : owner.get(o.nearSlot)! })) };
   const problems = [...validateMapDefinition(moved), ...analyzeMapFairness(moved).problems];
   if (problems.length) fail(`${id}: starts: ${problems.join('; ')}`);
-  const at = (finalRules: boolean) => {
-    const sim = new Simulation({ matchId: 'STARTS', matchSeed: 1, tickRateHz: 20, inputDelayTicks: 1, mapId: id, finalRules, players: [0, 1].map((i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId: 'usa' as const })) });
-    return sim.state.players.map((p) => `${p.spawn.x},${p.spawn.y}`).join(' ');
-  };
-  const want = (list: typeof starts) => [0, 1].map((i) => list.find((s) => s.slot === i)!).map((s) => `${s.x},${s.y}`).join(' ');
-  if (at(true) !== want(starts) || at(false) !== want(def.spawns)) fail(`${id}: a new match starts at ${at(true)}, an older one at ${at(false)}`);
 }
 
 function checkTheatres(): void {

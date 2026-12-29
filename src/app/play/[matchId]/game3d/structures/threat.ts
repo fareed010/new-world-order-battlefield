@@ -24,6 +24,7 @@ import {
   UniformsUtils,
   Vector3,
 } from 'three';
+import { farthestReach, mayHit } from '@/config/reach';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId } from '@/shared/types';
 import type { Frame, ModuleContext } from '../contract';
@@ -60,9 +61,16 @@ const WATCH_EVERY_S = 0.3;
 const STAND_DOWN_S = 6;
 const SHOT_ALERT_S = 4;
 
-/** Places on the models (modelsField.ts). */
-export const TURRET_LIGHT = { x: 0.09, y: PAD + 0.43, z: 0 } as const;
-export const LAUNCHER_LIGHT = { x: -0.1, y: PAD + 0.82, z: 0 } as const;
+/** The searchlight of a defence, on what turns; `lamp` is how far along the warning lamp behind it sits. */
+export interface Spotlight {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly lamp: number;
+}
+/** Places on the models (modelsField.ts; a nation's own battery has its own, modelsBattery.ts). */
+export const TURRET_LIGHT: Spotlight = { x: 0.09, y: PAD + 0.43, z: 0, lamp: -0.16 };
+export const LAUNCHER_LIGHT: Spotlight = { x: -0.1, y: PAD + 0.82, z: 0, lamp: -0.16 };
 export const PYLON = { x: 1.12, foot: PAD + 0.24, top: PAD + 1.0, inset: 0.11, beacon: 1.23, beaconIn: 0.18 } as const;
 const RIM = { r: 0.78, y: PAD + 0.28 } as const;
 const STEPS = 5;
@@ -371,10 +379,10 @@ export class Threat {
   private nearestFoe(b: Post, e: Entity, frame: Frame): EntityId | null {
     const weapon = frame.sim.getStructureDef(e)?.weapon;
     if (!weapon) return null;
-    let least = weapon.rangeTiles + WATCH_BEYOND;
+    let least = farthestReach(weapon) + WATCH_BEYOND;
     let found: EntityId | null = null;
     for (const o of frame.units) {
-      if (o.ownerId === e.ownerId || o.hp <= 0 || o.transportId !== null || !weapon.targets.includes(o.layer)) continue;
+      if (o.ownerId === e.ownerId || o.hp <= 0 || o.transportId !== null || !mayHit(weapon, o)) continue;
       const d = Math.hypot(o.x / SUBTILES_PER_TILE - b.x, o.y / SUBTILES_PER_TILE - b.z);
       if (d >= least || !frame.sim.isHostile(e.ownerId, o.ownerId)) continue;
       least = d;
@@ -384,17 +392,16 @@ export class Threat {
   }
 
   /** Warning lamp and searchlight of a gun or a missile launcher. `aim`: what it points at, if anything. */
-  defence(b: Post, missile: boolean, aim: Readonly<Vector3> | null): void {
+  defence(b: Post, missile: boolean, aim: Readonly<Vector3> | null, fit = missile ? LAUNCHER_LIGHT : TURRET_LIGHT): void {
     const { look } = b;
     if (look.light < 0.05) return;
     const calm = this.frame!.reducedMotion;
     const [c, s] = [Math.cos(look.yaw), Math.sin(look.yaw)];
-    const fit = missile ? LAUNCHER_LIGHT : TURRET_LIGHT;
-    const [x, y, z] = [b.x + fit.x * c, b.y + fit.y, b.z + fit.x * s];
+    const [x, y, z] = [b.x + fit.x * c - fit.z * s, b.y + fit.y, b.z + fit.x * s + fit.z * c];
     if (b.alert > 0.02) {
       const pulse = calm ? 0.7 : 0.25 + 0.75 * Math.max(0, Math.sin(this.seconds * 9 + look.seed * 6)) ** 2;
       const k = b.alert * pulse * look.light * 2.4;
-      this.glow(b.x - 0.16 * c, y - 0.01, b.z - 0.16 * s, 0.1, k, k * 0.07, k * 0.03);
+      this.glow(b.x + fit.lamp * c - fit.z * s, y - 0.01, b.z + fit.lamp * s + fit.z * c, 0.1, k, k * 0.07, k * 0.03);
     }
     const k = this.dark * look.light;
     if (k < 0.02 || this.at.set(b.x, b.y, b.z).distanceTo(this.eye) > BEAM_RANGE) return;

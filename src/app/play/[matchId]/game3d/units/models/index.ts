@@ -1,68 +1,82 @@
-/** Every unit type's model. A new unit in `src/config` needs an entry here; __checks__/units.ts says which is missing. */
+/**
+ * Every unit type's model, army by army. A new unit in `src/config` needs an entry here; __checks__/units.ts says which is
+ * missing. This table alone says what a nation's machine is like: `{ ...alike(attackHelicopter), russia: ka52 }` gives Russia
+ * one of its own, and size, muzzle, eye and motion follow everywhere.
+ */
 
-import type { Army } from '../armies';
-import { attackHelicopter, talonVtol } from './aircraft';
-import { engineer, highlandRanger, jadeGuard, rifleman, rocketTrooper } from './infantry';
-import { destroyer, gunboat, hoverTransport, riverMonitor } from './naval';
-import type { UnitModel } from './model';
+import { ARMIES, type Army } from '../armies';
+import { airGuard } from './airGuard';
+import { talonVtol } from './aircraft';
+import { apache, ka52, toufan, wildcat, z10 } from './helicopters';
+import { fpvDrone } from './drone';
+import { droneTeam, engineer, highlandRanger, jadeGuard, rifleman, rocketTrooper } from './infantry';
+import { hoverTransport, riverMonitor } from './naval';
+import { burke, gorshkov, markVI, missileMarkVI, moudge, raptor, river, seraj, type022, type055, type45 } from './warships';
+import { alike, type ByArmy, type UnitModel } from './model';
 import { raijinWalker } from './walker';
-import { dingoRaider, harvester, mcv, reconBuggy, volnaBattery, zagrosBattery } from './wheeled';
+import { jackal2, jltv, mengshi, safir, tigrM } from './scouts';
+import { dingoRaider, harvester, mcv } from './wheeled';
+import { archer, fajr5, himars, phl16, prsmLauncher, tornadoS } from './rocketTrucks';
 import { lightTank } from './lightTanks';
 import { heavyTank } from './mainTanks';
-import { BUGGY, HAULER, HOWITZER, fitted } from './national';
-import { artillery, bastionTank } from './tanks';
+import { HAULER, fitted } from './national';
+import { bastionTank } from './tanks';
 import { carrier, missileBoat, submarine } from './fleet';
-import { ballisticLauncher, cruiseLauncher, droneLauncher } from './launchers';
+import { ballisticLauncher, cruiseLauncher, droneLauncher, lucasLauncher, typhonLauncher } from './launchers';
 
-export const MODELS: Readonly<Record<string, UnitModel>> = {
+export const MODELS: Readonly<Record<string, ByArmy>> = {
   rifleman,
   rocket_trooper: rocketTrooper,
   engineer,
-  jade_guard: jadeGuard,
-  highland_ranger: highlandRanger,
+  jade_guard: alike(jadeGuard),
+  highland_ranger: alike(highlandRanger),
   light_tank: lightTank,
   heavy_tank: heavyTank,
-  bastion_tank: bastionTank,
-  artillery: fitted(artillery, HOWITZER),
-  recon_buggy: fitted(reconBuggy, BUGGY),
-  dingo_raider: dingoRaider,
-  volna_battery: volnaBattery,
-  zagros_battery: zagrosBattery,
-  attack_helicopter: attackHelicopter,
-  talon_vtol: talonVtol,
-  raijin_walker: raijinWalker,
+  bastion_tank: alike(bastionTank),
+  artillery: { usa: himars, united_kingdom: archer, russia: tornadoS, china: phl16, iran: fajr5 },
+  recon_buggy: { usa: jltv, united_kingdom: jackal2, russia: tigrM, china: mengshi, iran: safir },
+  dingo_raider: alike(dingoRaider),
+  volna_battery: alike(tornadoS),
+  zagros_battery: alike(fajr5),
+  air_guard: airGuard,
+  // MatchConfig.drones, off in every battle so far.
+  drone_team: droneTeam,
+  fpv_drone: alike(fpvDrone),
+  attack_helicopter: { usa: apache, united_kingdom: wildcat, russia: ka52, china: z10, iran: toufan },
+  talon_vtol: alike(talonVtol),
+  raijin_walker: alike(raijinWalker),
   harvester: fitted(harvester, HAULER),
-  mcv,
-  gunboat,
-  river_monitor: riverMonitor,
-  destroyer,
-  hover_transport: hoverTransport,
+  mcv: alike(mcv),
+  gunboat: { usa: markVI, united_kingdom: river, russia: raptor, china: type022, iran: seraj },
+  river_monitor: alike(riverMonitor),
+  destroyer: { usa: burke, united_kingdom: type45, russia: gorshkov, china: type055, iran: moudge },
+  hover_transport: alike(hoverTransport),
   // The forces of World Crisis (src/config/theatre/forces.ts). A landing group sails as the transport it is.
-  ballistic_launcher: ballisticLauncher,
-  cruise_launcher: cruiseLauncher,
-  drone_launcher: droneLauncher,
-  missile_boat: missileBoat,
-  submarine,
-  carrier,
-  landing_group: hoverTransport,
+  ballistic_launcher: { ...alike(ballisticLauncher), usa: prsmLauncher },
+  cruise_launcher: { ...alike(cruiseLauncher), usa: typhonLauncher },
+  drone_launcher: { ...alike(droneLauncher), usa: lucasLauncher },
+  missile_boat: { ...alike(missileBoat), usa: missileMarkVI },
+  submarine: alike(submarine),
+  carrier: alike(carrier),
+  landing_group: alike(hoverTransport),
 };
 
 /** Stands in for a type without a model, so a unit is never invisible. */
-export const FALLBACK_MODEL = lightTank;
+const FALLBACK_MODEL = lightTank;
 
-const NATIONAL = '@';
-/** What one drawn shape goes by: the type, and the army that builds it where armies differ (`light_tank@russia`). */
-export const shapeOf = (typeId: string, army: Army): string => ((MODELS[typeId] ?? FALLBACK_MODEL).armies ? `${typeId}${NATIONAL}${army}` : typeId);
-
-const national = new Map<string, UnitModel>();
-/** The model of a shape: its type's, with that army's build. */
-export function modelOf(shape: string): UnitModel {
-  let m = national.get(shape);
-  if (!m) {
-    const [typeId, army] = shape.split(NATIONAL) as [string, Army | undefined];
-    const base = MODELS[typeId] ?? FALLBACK_MODEL;
-    m = army && base.armies ? { ...base, build: base.armies[army] } : base;
-    national.set(shape, m);
-  }
-  return m;
+/** One drawn shape: the type, and the first army that has just this model of it (`light_tank@russia`; `mcv@usa` where all have the same). */
+export type ShapeId = `${string}@${Army}`;
+export function shapeOf(typeId: string, army: Army): ShapeId {
+  const models = MODELS[typeId] ?? FALLBACK_MODEL;
+  return `${typeId}@${ARMIES.find((a) => models[a] === models[army])!}`;
 }
+/** The shapes a type is drawn in, one per different model. */
+export const shapesOf = (typeId: string): ShapeId[] => [...new Set(ARMIES.map((army) => shapeOf(typeId, army)))];
+
+export function modelOf(shape: ShapeId): UnitModel {
+  const [typeId, army] = shape.split('@') as [string, Army];
+  return (MODELS[typeId] ?? FALLBACK_MODEL)[army];
+}
+
+/** An army's model of a type; undefined for a type without one. */
+export const modelFor = (typeId: string, army: Army): UnitModel | undefined => (MODELS as Partial<typeof MODELS>)[typeId]?.[army];

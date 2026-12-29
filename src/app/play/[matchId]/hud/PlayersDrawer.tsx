@@ -46,7 +46,7 @@ function YourAlliance({ d, allies, fallen, modeLabel, actions }: { d: Diplomacy;
       {fallen ? (
         <p className={NOTE}>{allies.length ? `Your nation has fallen. You still win if ${allies.join(' + ')} wins.` : 'Your nation has fallen.'}</p>
       ) : !d.alliancesPossible ? (
-        <p className={NOTE}>Alliances need 3 or more nations. In this match every nation fights alone.</p>
+        <p className={NOTE}>Alliances need 3 or more nations. In this battle every nation fights alone.</p>
       ) : (
         <>
           <p className="text-[14px] text-[var(--text-strong)]">
@@ -54,7 +54,7 @@ function YourAlliance({ d, allies, fallen, modeLabel, actions }: { d: Diplomacy;
             <span className="text-[var(--text-muted)]">{allies.length ? `, ${d.size} of ${d.cap} nations` : `. An alliance holds up to ${d.cap} nations.`}</span>
           </p>
           {allies.length > 0 && d.leave.leavingInS === null && <p className={NOTE}>You share vision, never shoot each other, and win together.</p>}
-          {locked && <p className={NOTE}>Alliances are fixed for this match.</p>}
+          {locked && <p className={NOTE}>Alliances are fixed for this battle.</p>}
           {d.leadName && !locked && d.leave.leavingInS === null && <p className={NOTE}>{splitAiName(d.leadName).callSign} speaks for your alliance and makes its offers. You can veto them.</p>}
           {!d.canAct && d.heldBy && !locked && <p className={NOTE}>Alliance decisions: {d.heldBy.replace(/^Held/, 'held')}.{d.canSuggest ? ' You can suggest a move.' : ''}</p>}
           {d.leave.leavingInS !== null ? (
@@ -163,7 +163,7 @@ export default function PlayersDrawer({
   const weLeave = d?.leave.leavingInS != null;
   const allies = hud.nations.filter((n) => (n.relation === 'ally' || n.relation === 'leaving') && !n.defeated).map((n) => n.countryName);
   return (
-    <section aria-labelledby="players-title" className={`${POPOVER} flex max-h-full w-[min(352px,calc(100vw-1.5rem))] flex-col overflow-y-auto [scrollbar-width:thin]`}>
+    <section aria-labelledby="players-title" className={`${POPOVER} hud-enter flex max-h-full w-[min(352px,calc(100vw-1.5rem))] flex-col overflow-y-auto [scrollbar-width:thin]`}>
       <header className="flex h-12 shrink-0 items-center justify-between pl-4 pr-1.5">
         <h2 id="players-title" className="hud-title text-[30px]">
           Players
@@ -208,7 +208,7 @@ export default function PlayersDrawer({
           );
         })}
       </ul>
-      {!d && <p className={`${NOTE} shrink-0 px-4 pt-2`}>Alliances are off in this match: every nation fights alone.</p>}
+      {!d && <p className={`${NOTE} shrink-0 px-4 pt-2`}>Alliances are off in this battle: every nation fights alone.</p>}
       <div className="shrink-0 p-2">
         <HudButton label={hud.relationColors ? 'Map colours: you, allies, enemies' : 'Map colours: one per player'} k="C" onClick={onRelationColors} className="w-full" />
       </div>

@@ -1,6 +1,6 @@
 /** The one way to a World Crisis match: online (server/relay.ts) and against bots alone. */
 import { aiSeatIdOf, nationIdOf, type AIDifficultyId, type CountryId, type MatchConfig, type MatchSeat, type PlayerId } from '@/shared/types';
-import { COUNTRIES, isCountryId } from '../countries';
+import { COUNTRIES, NEW_BATTLE, isCountryId } from '../countries';
 import { BOT_SEAT_ORDER, cabinetRoles } from './chairs';
 import type { TheatreDefinition } from './types';
 
@@ -24,10 +24,12 @@ export interface CrisisMatchInput {
   vacantIds?: readonly [readonly PlayerId[], readonly PlayerId[]];
   difficulty?: AIDifficultyId;
   contentHash?: string;
+  /** FPV drones: as in every new battle, unless somebody measures. */
+  drones?: boolean;
 }
 
 export function matchConfigFor(input: CrisisMatchInput): MatchConfig {
-  const { def, people, vacantIds, difficulty = 'normal' } = input;
+  const { def, people, vacantIds, difficulty = 'normal', drones = NEW_BATTLE.drones } = input;
   const seats: MatchSeat[] = [];
   const players: MatchConfig['players'] = def.sides.map((side, i) => {
     const nationId = nationIdOf(side.countryId);
@@ -51,6 +53,7 @@ export function matchConfigFor(input: CrisisMatchInput): MatchConfig {
     longGuns: true,
     bigFights: true,
     finalRules: true,
+    ...(drones && { drones }),
     players,
     seats,
     ...(input.contentHash === undefined ? {} : { contentHash: input.contentHash }),

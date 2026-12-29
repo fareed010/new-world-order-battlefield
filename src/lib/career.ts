@@ -193,6 +193,7 @@ function validUnits(raw: unknown): Record<string, UnitRecord> {
   if (!isObject(raw)) return {};
   return Object.fromEntries(
     Object.entries(raw)
+      .filter(([id]) => id.length <= 64)
       .slice(0, 60)
       .flatMap(([id, u]): [string, UnitRecord][] => {
         const category = isObject(u) ? CATEGORIES.find((c) => c === u.category) : undefined;
@@ -212,11 +213,11 @@ export function validCareer(raw: unknown): Career | null {
   return {
     units: validUnits(raw.units),
     tiles: count(raw.tiles),
-    mapsWon: Array.isArray(raw.mapsWon) ? [...new Set(raw.mapsWon.filter((m): m is string => typeof m === 'string'))].slice(0, 100) : [],
+    mapsWon: Array.isArray(raw.mapsWon) ? [...new Set(raw.mapsWon.filter((m): m is string => typeof m === 'string' && m.length <= 64))].slice(0, 100) : [],
     medals,
     battles: (Array.isArray(raw.battles) ? raw.battles : [])
       .filter(isObject)
-      .filter((b) => typeof b.id === 'string' && isObject(b.tally))
+      .filter((b) => typeof b.id === 'string' && b.id.length <= 64 && isObject(b.tally))
       .map((b) => {
         const t = b.tally as Record<string, unknown>;
         return { id: b.id as string, tally: { units: validUnits(t.units), tiles: count(t.tiles), longShot: count(t.longShot), upset: count(t.upset) } };

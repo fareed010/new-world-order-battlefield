@@ -15,7 +15,7 @@ export default function MapTable({ mapId, markers }: { mapId: string; markers: M
     <div className="flex flex-col gap-2">
       <Stencil as="h3">Battlefield: {map.name}</Stencil>
       <div className="relative mx-auto w-full max-w-[360px] overflow-hidden bg-[var(--wash)] p-1.5">
-        <MapPreview mapId={mapId} markers={markers} label={label} />
+        <MapPreview mapId={mapId} nations={taken} markers={markers} label={label} />
       </div>
       <p className="text-[13px] text-[var(--text-muted)]">
         {map.blurb} <span className="whitespace-nowrap tabular-nums">Up to {map.maxPlayers} nations.</span>

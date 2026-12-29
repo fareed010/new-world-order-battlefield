@@ -225,7 +225,7 @@ export const JOIN_REASON_COPY: Record<Exclude<BlockReason, 'MINE'>, (cap: number
   AI_CONTROLLED: () => 'Controlled by AI',
   NO_SPAWN: () => 'Map has no spawn left',
   NOT_PLAYABLE: () => 'Not available yet',
-  ROOM_STARTING: () => 'The match is starting',
+  ROOM_STARTING: () => 'The battle is starting',
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -551,7 +551,7 @@ export function startBlockers(lobby: LobbyState, self: LobbyPlayer | null): Bloc
     out.push({
       id: 'nations',
       text: `Need at least ${min} nations (${have} now)`,
-      clause: `the match needs at least ${min} nations (${have} now)`,
+      clause: `the battle needs at least ${min} nations (${have} now)`,
       // With others in the room it cannot deploy at once: a new AI nation asks everyone to ready up again.
       fix: isHost
         ? lobby.players.length > 1
@@ -827,7 +827,7 @@ export function slotOrder(lobby: LobbyState): Array<{ countryId: CountryId; slot
 
 /**
  * How the local nation `mine` will see `countryId` when the match starts (playtest 13: DEPLOYING showed
- * slot colours while the match showed you green / enemy red). Allies are nations that start in the
+ * slot colours while the match showed you and the enemy by relation). Allies are nations that start in the
  * same bloc group (blocPreview), as the sim allies them at tick 0; everyone else is an enemy.
  */
 export function deployRelation(lobby: LobbyState, mine: CountryId | null, countryId: CountryId): 'self' | 'ally' | 'enemy' {
@@ -858,6 +858,23 @@ export interface EarthSides {
 
 /** Degrees north or south the briefing's Earth looks from at most. */
 const MOST_TILT = 45;
+const tilted = (lat: number) => Math.max(-MOST_TILT, Math.min(MOST_TILT, lat));
+/** Degrees the battlefield may lie off the middle of the globe: from about 73 on it is behind the rim, and near it hard to make out. */
+const MOST_OFF_MIDDLE = 50;
+
+const D = Math.PI / 180;
+/** Degrees between two places. */
+const apart = ([lon, lat]: readonly [number, number], [lon2, lat2]: readonly [number, number]) =>
+  Math.acos(Math.min(1, Math.sin(lat * D) * Math.sin(lat2 * D) + Math.cos(lat * D) * Math.cos(lat2 * D) * Math.cos((lon - lon2) * D))) / D;
+
+/** `from`, turned towards the battlefield until that is well in sight. */
+function turnedTo(field: readonly [number, number], from: readonly [number, number]): readonly [number, number] {
+  const east = ((field[0] - from[0] + 540) % 360) - 180;
+  const north = tilted(field[1]) - from[1];
+  let at = from;
+  for (let part = 0.05; part <= 1 && apart(at, field) > MOST_OFF_MIDDLE; part += 0.05) at = [from[0] + east * part, from[1] + north * part];
+  return at;
+}
 
 export function earthSides(lobby: LobbyState, playerId: PlayerId | null): EarthSides {
   const mine = me(lobby, playerId)?.countryId ?? null;
@@ -880,11 +897,10 @@ export function earthSides(lobby: LobbyState, playerId: PlayerId | null): EarthS
     if (id === mine) leaders[id] = rest.length ? `You +${rest.length}` : 'You';
     else leaders[id] = first ? `${first.name}${rest.length ? ` +${rest.length}` : ''}` : 'AI';
   }
-  // The battlefield weighs as much as all nations together: it is always on the near side.
+  // The battlefield weighs as much as all nations together, and where both do not fit it wins.
   const { mapId } = lobby.settings;
   const places = taken.map((id) => getCountryFacts(id)?.capitalLonLat).filter((at) => at !== undefined);
   const field = mapId === WORLD_MAP_ID ? [] : Array<readonly [number, number]>(Math.max(1, places.length)).fill(battlefieldAt(mapId));
-  const D = Math.PI / 180;
   const sum = [0, 0, 0];
   for (const [lon, lat] of [...field, ...places]) {
     sum[0] += Math.cos(lat * D) * Math.cos(lon * D);
@@ -893,8 +909,8 @@ export function earthSides(lobby: LobbyState, playerId: PlayerId | null): EarthS
   }
   const level = Math.hypot(sum[0], sum[1]);
   // From over a pole nobody knows the continents.
-  const lat = Math.max(-MOST_TILT, Math.min(MOST_TILT, Math.atan2(sum[2], level) / D));
-  const facing = level < 0.01 ? battlefieldAt(mapId) : ([Math.atan2(sum[1], sum[0]) / D, lat] as const);
+  const middle = level < 0.01 ? battlefieldAt(mapId) : ([Math.atan2(sum[1], sum[0]) / D, tilted(Math.atan2(sum[2], level) / D)] as const);
+  const facing = mapId === WORLD_MAP_ID ? middle : turnedTo(battlefieldAt(mapId), middle);
   return { mine, rivals: others.filter((id) => deployRelation(lobby, mine, id) === 'enemy'), allies: others.filter((id) => deployRelation(lobby, mine, id) === 'ally'), leaders, facing, closed: false };
 }
 
@@ -906,9 +922,9 @@ const BLOC_DISCLAIMER_BASE = 'Starting alignment loosely based on present-day ag
  * nation primer): the generic "in a match" wording.
  */
 export function blocDisclaimer(diplomacy: RoomDiplomacy | null): string {
-  if (diplomacy === null) return `${BLOC_DISCLAIMER_BASE} Presidents can change alliances in a match.`;
-  if (diplomacy === 'locked') return `${BLOC_DISCLAIMER_BASE} Alliances are locked for this match.`;
-  if (diplomacy === 'blocs' || diplomacy === 'open') return `${BLOC_DISCLAIMER_BASE} Presidents can change alliances in the match.`;
+  if (diplomacy === null) return `${BLOC_DISCLAIMER_BASE} Presidents can change alliances in a battle.`;
+  if (diplomacy === 'locked') return `${BLOC_DISCLAIMER_BASE} Alliances are locked for this battle.`;
+  if (diplomacy === 'blocs' || diplomacy === 'open') return `${BLOC_DISCLAIMER_BASE} Presidents can change alliances in the battle.`;
   return BLOC_DISCLAIMER_BASE;
 }
 

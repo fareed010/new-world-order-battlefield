@@ -6,11 +6,8 @@ import { clearsForEarth, climbInto, fallInto, freeEarth, isFallingInto } from '@
 import { strugglesInBattle, type GraphicsChoice } from '@/app/play/[matchId]/game/graphics';
 import { reducedMotionNow } from '@/app/shell/motion';
 import { localStore } from '@/lib/localStore';
-import { sceneForm, type Machine } from './form';
+import { sceneForm, type Machine, type SceneUse } from './form';
 import { createMenuScene, type MenuNation, type MenuScene } from './scene';
-
-/** `live`: seen and moving. `covered`: something nearly hides it, so it holds still. `earth`: the Earth takes its place. */
-export type SceneUse = 'live' | 'covered' | 'earth';
 
 /** When this machine could not keep the live scene moving (ms since 1970, 0 = never): Auto keeps to the still for a week. */
 const tooSlow = localStore<number>('rts.menu.slow', () => 0, (raw) => (typeof raw === 'number' && Number.isFinite(raw) ? raw : null));
@@ -31,6 +28,7 @@ function thisMachine(): Machine {
 
 let scene: MenuScene | null = null;
 let use: SceneUse = 'live';
+let waiting = false;
 let nation: MenuNation = 'usa';
 
 clearsForEarth(async () => scene?.setView('globe'));
@@ -38,15 +36,20 @@ clearsForEarth(async () => scene?.setView('globe'));
 function follow(): void {
   if (!scene) return;
   scene.setNation(nation);
-  if (use === 'covered') scene.pause();
+  if (use === 'covered' || (waiting && scene.picture === 'still')) scene.pause();
   else scene.resume();
+  scene.aside(use === 'beside');
   void scene.setView(use === 'earth' ? 'globe' : 'base');
 }
 
-/** How much of the scene is wanted, and whose it is. Holds for the scene there is and for the next one. */
-export function directScene(of: MenuNation, wanted: SceneUse): void {
+/**
+ * How much of the scene is wanted, and whose it is. Holds for the scene there is and for the next one. `answerDue`: a press waits
+ * for the game server, so a scene that is not up yet leaves the line to the answer.
+ */
+export function directScene(of: MenuNation, wanted: SceneUse, answerDue: boolean): void {
   nation = of;
   use = wanted;
+  waiting = answerDue;
   follow();
 }
 
@@ -60,7 +63,7 @@ export function showScene(host: HTMLElement, choice: GraphicsChoice): () => void
       nation,
       form: sceneForm(choice, thisMachine()),
       reducedMotion: reducedMotionNow(),
-      paused: use !== 'live',
+      paused: waiting || use === 'covered' || use === 'earth',
       makeRoom: freeEarth,
       onTooSlow: () => tooSlow.set(Date.now()),
     });

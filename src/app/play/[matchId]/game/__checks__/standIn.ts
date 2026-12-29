@@ -4,7 +4,9 @@
  *   npm run standin                                       Recruit, Regular and Seasoned, all nations, four maps
  *   npm run standin -- --levels=medium --seeds=1,2,3 --maps=deu,usa --nations=iran --verbose
  *   npm run standin -- --without=finalRules               play without a setting, to see what it changes
- *   npm run standin -- --campaign --seeds=1,2,3             the eight operations of the campaign, or --campaign=first-light,dry-wind
+ *   npm run standin -- --with=RULE                        play with one that new battles do not have yet (TECH_RULES)
+ *   npm run standin -- --campaign --seeds=1,2,3             the eight operations of the campaign, or --campaign=first-light,dry-wind;
+ *                                                          against Recruit, or --levels=easy,medium,normal
  *   npm run standin -- --log                              with one battle: every order pressed, with its time
  *   npm run standin -- --list                             a player who keeps the whole list open, not only the line
  *
@@ -16,11 +18,12 @@ import { fork } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { AIDifficulty } from '@/config/ai';
-import { CAMPAIGN, type CampaignOperation } from '@/config/campaign';
-import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
+import { CAMPAIGN, CAMPAIGN_LEVELS, type CampaignOperation } from '@/config/campaign';
+import { NEW_BATTLE, PLAYABLE_COUNTRY_IDS, techRule, type TechRule } from '@/config/countries';
 import type { SkirmishBot } from '@/engine';
 import { campaignSetup } from '@/lib/campaign';
 import { createSkirmish } from '@/lib/skirmish';
+import type { GameController } from '../controller';
 import { Panel } from './panel';
 import { TICK_RATE_HZ, isAIDifficultyId, type CountryId, type MatchConfig } from '@/shared/types';
 
@@ -32,18 +35,18 @@ const FRAME_MS = 100;
 const AFTERMATH_S = 240;
 /** Where the goal is to hold buildings it presses Send army once the panel says to take them, and again this long after. */
 const PARTY_AGAIN_S = 60;
-const SKIRMISH_RULES = { airlift: true, mapEvents: true, raids: true, navies: true, steadyWar: true, longGuns: true, spacing: true, lastingOre: true, bigFights: true, finalRules: true } as const;
 
-interface Battle {
+export interface Battle {
   mapId: string;
   seed: number;
   nation: string;
   rival: string;
   level: AIDifficulty;
   minutes: number;
-  /** An operation of the campaign instead of a duel; map, rivals and levels are its own. */
+  /** An operation of the campaign instead of a duel; map and rivals are its own. */
   operation: string | null;
   without: string[];
+  added: TechRule[];
   log: boolean;
   /** The whole list of orders is open; else only what the line shows can be pressed. */
   list: boolean;
@@ -95,7 +98,7 @@ interface Seats {
 }
 
 function campaignBattle(op: CampaignOperation, b: Battle): Seats {
-  const { config, bots, playerId } = createSkirmish(campaignSetup(op, b.nation as CountryId, 'Me'));
+  const { config, bots, playerId } = createSkirmish(campaignSetup(op, b.nation as CountryId, 'Me', CAMPAIGN_LEVELS.find((l) => l === b.level)));
   return { config: { ...config, matchSeed: b.seed }, bots, playerId };
 }
 
@@ -104,14 +107,25 @@ function duel(b: Battle): Seats {
     config: {
       matchId: 'SKIRMISH-STANDIN', matchSeed: b.seed, tickRateHz: TICK_RATE_HZ, inputDelayTicks: 1, mapId: b.mapId,
       players: [{ id: 'me', name: 'Me', slot: 0, countryId: b.nation }, { id: 'ai', name: 'AI', slot: 1, countryId: b.rival }],
-      ...SKIRMISH_RULES,
+      mapEvents: true, ...NEW_BATTLE,
     },
     bots: [{ playerId: 'ai', difficulty: b.level }],
     playerId: 'me',
   };
 }
 
-export async function playOrders(b: Battle): Promise<StandInResult> {
+/** What another check adds to the stand-in (droneHand.ts). */
+export interface Aid {
+  rules: Partial<MatchConfig>;
+  /** Game time between two looks at the battle. */
+  frameMs: number;
+  /** Buttons that this player never presses. */
+  leaves(label: string): boolean;
+  /** Once, before the battle, and then after every frame. */
+  begin(seat: { ctrl: GameController; me: string; issue(cmd: unknown): boolean; place(): void }): () => void;
+}
+
+export async function playOrders(b: Battle, aid?: Aid): Promise<StandInResult> {
   const g = globalThis as unknown as Record<string, unknown>;
   g.window ??= globalThis;
   g.addEventListener ??= () => undefined;
@@ -124,6 +138,8 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
   const op = b.operation === null ? null : operationOf(b.operation);
   const { config, bots, playerId: me } = op ? campaignBattle(op, b) : duel(b);
   for (const key of b.without) Reflect.deleteProperty(config, key);
+  for (const key of b.added) config[key] = true;
+  Object.assign(config, aid?.rules);
   const ctrl = new GameController(config, me, bots);
   const inside = ctrl as unknown as { frame(now: number): void; phone: { matches: boolean }; placement: { typeId: string; suggest: { x: number; y: number } | null } | null; issue(c: unknown): boolean };
   inside.phone = { matches: false };
@@ -166,13 +182,15 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
     out.sent.push(log);
     watched.push({ log, ids: army.map((e) => e.id), buildings: standing(), until: clock + AFTERMATH_S * 1000 });
   };
+  const help = aid?.begin({ ctrl, me, issue: (cmd) => inside.issue(cmd), place });
   let next = 6 * 1000 + clock;
   let scouted = -Infinity;
   let sent = -Infinity;
   const last = b.minutes * 60 * TICK_RATE_HZ;
   while (sim.state.phase !== 'finished' && sim.tick < last) {
-    clock += FRAME_MS;
+    clock += aid?.frameMs ?? FRAME_MS;
     inside.frame(clock);
+    help?.();
     judge(false);
     if (sim.tick % 2400 === 0 || sim.tick % 2400 === 1) {
       const k = Math.floor(sim.tick / 2400);
@@ -186,7 +204,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
     const hud = ctrl.buildHudSnapshot();
     const of = (type: string) => hud.unitGroups.filter((u) => u.producerType === type).flatMap((u) => u.units);
     const goal = goalOrder(sim.objectiveStatus);
-    const buttons = panel.look({
+    const all = panel.look({
       ...hud,
       units: hud.unitGroups.flatMap((u) => u.units),
       factoryUnits: of('war_factory'),
@@ -214,6 +232,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
       onSellSpare: (id: string) => ctrl.sellSpare(id),
       onNextStructure: (id: string | null) => { asked = id; },
     });
+    const buttons = aid ? all.filter((x) => !aid.leaves(x.label)) : all;
     ctrl.setRepeatGoal(asked, null);
     const site = nextGoalSite(sim, me);
     if (site && goal && panel.words.includes(goal.text) && clock - sent > PARTY_AGAIN_S * 1000) {
@@ -245,11 +264,12 @@ const list = (name: string, fallback: string) => flag(name, fallback).split(',')
 function schedule(): Battle[] {
   const out: Battle[] = [];
   const nations = list('nations', PLAYABLE_COUNTRY_IDS.join());
-  const common = { without: list('without', ''), log: process.argv.includes('--log'), list: process.argv.includes('--list') };
+  const common = { without: list('without', ''), added: list('with', '').map(techRule), log: process.argv.includes('--log'), list: process.argv.includes('--list') };
   if (process.argv.some((a) => a === '--campaign' || a.startsWith('--campaign='))) {
+    const campaignLevels = CAMPAIGN_LEVELS.filter((l) => list('levels', CAMPAIGN_LEVELS[0]).includes(l));
     for (const id of list('campaign', CAMPAIGN.map((o) => o.id).join())) {
-      const { mapId, difficulty: level } = operationOf(id);
-      for (const seed of list('seeds', '1').map(Number)) for (const nation of nations) out.push({ mapId, seed, nation, rival: '', level, minutes: Number(flag('minutes', '60')), operation: id, ...common });
+      const { mapId } = operationOf(id);
+      for (const level of campaignLevels) for (const seed of list('seeds', '1').map(Number)) for (const nation of nations) out.push({ mapId, seed, nation, rival: '', level, minutes: Number(flag('minutes', '60')), operation: id, ...common });
     }
     return out;
   }
@@ -289,8 +309,10 @@ async function main(): Promise<void> {
     console.log(`${name.padEnd(26)} won ${won.length}/${rs.length} (${Math.round((100 * won.length) / rs.length)}%), wins at ${middle(won.map((r) => r.minute)).toFixed(1)} min, losses at ${middle(rs.filter((r) => r.decided && !r.won).map((r) => r.minute)).toFixed(1)}, ${rs.filter((r) => !r.decided).length} undecided; middle bank at minute 6/10/14: ${[3, 5, 7].map((k) => middle(rs.flatMap((r) => (r.bank[k] === undefined ? [] : [r.bank[k]])))).join(' / ')}`);
   };
   for (const { id } of CAMPAIGN) {
-    const rs = done.filter((r) => r.operation === id);
-    if (rs.length) line(`${id}, ${rs.filter((r) => r.star).length} stars`, rs);
+    for (const level of CAMPAIGN_LEVELS) {
+      const rs = done.filter((r) => r.operation === id && r.level === level);
+      if (rs.length) line(`${id} ${level}, ${rs.filter((r) => r.star).length} stars`, rs);
+    }
   }
   for (const level of [...new Set(done.flatMap((r) => (r.operation === null ? [r.level] : [])))].sort()) {
     const rs = done.filter((r) => r.level === level);

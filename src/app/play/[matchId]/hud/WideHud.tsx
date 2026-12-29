@@ -13,6 +13,7 @@ import MinimapPanel from './MinimapPanel';
 import NoticeSlot from './NoticeSlot';
 import OfferPins from './OfferPins';
 import PlayersDrawer, { type AllianceActions } from './PlayersDrawer';
+import DroneButton from './DroneButton';
 import PowerRail from './PowerRail';
 import ResourceBar from './ResourceBar';
 import TopActions from './TopActions';
@@ -39,9 +40,6 @@ export default function WideHud({
   online,
   diplomacyLabel,
   onChat,
-  onLeave,
-  leaveLabel,
-  onMenu,
   inert,
   lost,
   touch,
@@ -50,6 +48,7 @@ export default function WideHud({
   offer,
   onNoticeDone,
   onPointerUp,
+  onDeckTall,
   scale,
 }: {
   /** HUD_SCALE for this window. */
@@ -71,9 +70,6 @@ export default function WideHud({
   online: boolean;
   diplomacyLabel?: string;
   onChat?: () => void;
-  onLeave: () => void;
-  leaveLabel: string;
-  onMenu: (open: boolean) => void;
   /** Behind a dialog that owns the keyboard. */
   inert: boolean;
   /** Seat lost: the battle goes on without this player. */
@@ -85,6 +81,8 @@ export default function WideHud({
   offer: string | null;
   onNoticeDone: () => void;
   onPointerUp: (e: PointerEvent) => void;
+  /** World Crisis: how tall the cards of the chair are. */
+  onDeckTall: (px: number, chairs: number) => void;
 }) {
   const stacked = useMedia(STACK_QUERY);
   const over = hud.phase === 'finished';
@@ -105,7 +103,7 @@ export default function WideHud({
   );
   return (
     <div data-hud="wide" className={`pointer-events-none absolute inset-0 z-[5] ${lost ? 'opacity-40 grayscale' : inert ? 'opacity-40' : ''}`} style={{ zoom: scale }} inert={inert || lost} onPointerUp={onPointerUp}>
-      <div className="absolute left-3 top-3">
+      <div data-keep className="absolute left-3 top-3">
         <HudErrorBoundary>
           {hud.crisis ? <CrisisTop
               crisis={hud.crisis}
@@ -118,7 +116,7 @@ export default function WideHud({
       </div>
       {commanding && hud.crisis && (
         // What is on its way comes first and the notice stands under it, however many lines there are. On the map of the theatre they keep to the side, in a narrow window under the buttons of the views.
-        <div className={`absolute top-[72px] flex w-[min(420px,34vw)] flex-col gap-1.5 ${hud.view?.kind === 'globe' ? 'right-3 max-[1159px]:top-[118px]' : 'left-1/2 -translate-x-1/2'}`}>
+        <div data-keep className={`absolute top-[72px] flex w-[min(420px,34vw)] flex-col gap-1.5 ${hud.view?.kind === 'globe' ? 'right-3 max-[1159px]:top-[118px]' : 'left-1/2 -translate-x-1/2'}`}>
           <HudErrorBoundary>
             <Incoming crisis={hud.crisis} watching={hud.watching} onGo={(at) => ctrl.lookAt(at)} onAim={(id) => ctrl.crisis?.aimReport(id)} />
             <Asked crisis={hud.crisis} onGo={(at) => ctrl.lookAt(at)} onChair={(chair) => ctrl.crisis?.setChair(chair)} />
@@ -135,24 +133,20 @@ export default function WideHud({
             playersOpen={playersOpen}
             onPlayers={() => onPlayers(!playersOpen)}
             onPause={online ? undefined : () => ctrl.togglePause()}
-            onSpeed={online ? undefined : (pct) => ctrl.setSpeed(pct)}
             onChat={onChat}
-            onControls={() => ctrl.toggleControls()}
-            onLeave={onLeave}
-            leaveLabel={leaveLabel}
-            onMenu={onMenu}
+            onMenu={() => ctrl.toggleMenu()}
           />
         </HudErrorBoundary>
       </div>
       {offers.length > 0 && hud.diplomacy && (
-        <div className="absolute right-3 top-[72px] z-20 w-[320px]">
+        <div data-keep className="absolute right-3 top-[72px] z-20 w-[320px]">
           <HudErrorBoundary>
             <OfferPins offers={offers} diplomacy={hud.diplomacy} onRespond={allianceActions.onRespond} onVeto={allianceActions.onVeto} onSuggest={allianceActions.onSuggest} />
           </HudErrorBoundary>
         </div>
       )}
       {playersOpen && !hud.crisis && (
-        <div className="absolute right-3 top-[72px] z-20 flex max-h-[max(260px,calc(100%-400px))]">
+        <div data-keep className="absolute right-3 top-[72px] z-20 flex max-h-[max(260px,calc(100%-400px))]">
           <HudErrorBoundary>
             <PlayersDrawer
               hud={hud}
@@ -169,7 +163,7 @@ export default function WideHud({
       )}
       <div className={`absolute bottom-3 left-3 flex gap-2 ${stacked ? 'flex-col-reverse' : 'items-end'}`}>
         {!(hud.crisis && hud.view?.kind === 'globe') && <HudErrorBoundary>{minimap}</HudErrorBoundary>}
-        <div style={{ width: `min(480px, calc(100vw - ${2 * HUD_GAP + 8 + DECK_W + (stacked ? 0 : MINIMAP_W + 8)}px))` }}>
+        <div data-keep style={{ width: `min(480px, calc(100vw - ${2 * HUD_GAP + 8 + DECK_W + (stacked ? 0 : MINIMAP_W + 8)}px))` }}>
           <HudErrorBoundary>
             <CommandBar
               hud={hud}
@@ -195,14 +189,15 @@ export default function WideHud({
         </div>
       </div>
       {commanding && hud.crisis && ctrl.crisis && (
-        <div className="absolute bottom-3 right-3" style={{ width: DECK_W }}>
+        <div data-keep className="absolute bottom-3 right-3" style={{ width: DECK_W }}>
           <HudErrorBoundary>
-            <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} onChange={ctrl.refreshHud} />
+            <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} onTall={onDeckTall} onChange={ctrl.refreshHud} />
           </HudErrorBoundary>
         </div>
       )}
       {commanding && !hud.crisis && (
         <div className="absolute bottom-3 right-3 flex flex-col items-end gap-2">
+          {hud.drones && <DroneButton drones={hud.drones} onAim={() => ctrl.aimDrones()} onAgain={() => ctrl.sendDronesAgain()} />}
           <HudErrorBoundary>
             <PowerRail powers={hud.powers} targeting={hud.powerTargeting} onSelect={(id) => ctrl.togglePowerTargeting(id)} onExplain={(text) => ctrl.explainUnavailable(text)} />
           </HudErrorBoundary>

@@ -1,6 +1,7 @@
 /** The war aims at the top of the screen: each says whose it is, what it is and how far, and fits its place there. */
 import { getTheatre, type AimId } from '@/config/theatre';
 import { foeAimLine, ownAimLine, type AimLine } from '../aimNow';
+import { aimLine } from '../decks';
 import { aimWords } from '../words';
 
 let passed = 0;
@@ -28,11 +29,14 @@ is(foe(1, 'blockade', 0.64), 'Their aim: blockade, 64%');
 is(foe(0, 'strait', 0.64), 'Their aim: open strait, 64%');
 
 /** The longest each can say (aimNow.ts); of the strait it is the side's own word. The bar of CrisisTop.tsx is measured for these. */
-const LONGEST: Partial<Record<AimId, string>> = { disarm: '29% of 30%', blockade: 'trade flows', coalition: 'from 22:00', foothold: 'no post yet', expel: '10 host them' };
+const LONGEST: Partial<Record<AimId, string>> = { disarm: '29% of 30%', blockade: 'trade flows', coalition: 'in 2:59', foothold: 'no post yet', expel: '10 host them' };
 for (const side of [0, 1] as const)
   for (const aim of sides[side].aims) {
     const longest = own(side, aim, 0.45, false, LONGEST[aim] ?? sides[side].aimWords?.strait?.not ?? 'still open');
     check(longest.length <= 34, `too long for the own place: ${longest}`);
+    // The President's card, a third of a phone wide.
+    const card = aimLine({ id: aim, progress: 100 }, { short: aim === 'disarm' ? '35% of 36%' : (LONGEST[aim] ?? sides[side].aimWords?.strait?.not ?? 'still open') });
+    check(card.length <= 18, `too long for the card of a phone: ${card}`);
     check(foe(side, aim, 1).length <= 29, `too long for the enemy's place: ${foe(side, aim, 1)}`);
   }
 

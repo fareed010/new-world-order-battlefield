@@ -3,7 +3,8 @@
  * that, where the place itself lies behind a river or rock. Pure TypeScript.
  */
 
-import { Pathfinder, isTerrainPassable, type Entity, type Simulation } from '@/engine';
+import { isTerrainPassable, type Entity, type Simulation } from '@/engine';
+import { WaySearch } from './waySearch';
 
 export interface Point {
   x: number;
@@ -22,12 +23,20 @@ const OLD_TICKS = 200;
 const REST_TICKS = 20;
 /** Tiles by which the target may move before the way to it is another. */
 const SAME_PLACE = 4;
+/** This many tiles away is somewhere else: only from there a way that was not found is looked for again, or after so many ticks. */
+const ELSEWHERE = 12;
+const FORGET_TICKS = 600;
+/** Tiles looked at in one tick: well under a millisecond, and the largest map takes a second or two. */
+export const TILES_A_TICK = 2000;
 
 export class DriveWay {
-  private finder: Pathfinder | null = null;
+  private search: WaySearch | null = null;
   private way: Point[] = [];
   private to: Point | null = null;
+  private from: Point | null = null;
   private atTick = -Infinity;
+  /** Where the last search began, if it found that no way leads there. */
+  private cutOff: Point | null = null;
 
   /** `known`: whether the player may know of the building with this id: one in the fog must not bend the way. */
   constructor(private readonly sim: Pick<Simulation, 'state'>, private readonly known: (structureId: number) => boolean) {}
@@ -50,21 +59,35 @@ export class DriveWay {
     return true;
   }
 
-  /** Where to steer from `at` to come to `to`; null = straight there, or no better way is known. */
-  next(unit: Pick<Entity, 'layer' | 'naval'>, at: Point, to: Point, tick: number): Point | null {
+  /**
+   * Where to steer from `at` to come to `to`; null = straight there, or no better way is known (yet).
+   * Asked every tick, it searches a part at a time and the old way stays until the new one is there; `whole` = answer now.
+   */
+  next(unit: Pick<Entity, 'layer' | 'naval'>, at: Point, to: Point, tick: number, whole = false): Point | null {
     if (unit.layer === 'air' || unit.naval) return null;
     const { width, height } = this.sim.state;
-    const moved = !this.to || Math.hypot(to.x - this.to.x, to.y - this.to.y) > SAME_PLACE;
+    const shift = this.to ? Math.hypot(to.x - this.to.x, to.y - this.to.y) : Infinity;
+    const moved = shift > SAME_PLACE;
     const near = () => this.way.reduce((best, p, i) => (Math.hypot(p.x - at.x, p.y - at.y) < Math.hypot(this.way[best].x - at.x, this.way[best].y - at.y) ? i : best), 0);
     const off = () => !this.way.length || Math.hypot(this.way[near()].x - at.x, this.way[near()].y - at.y) > OFF_WAY;
-    if (moved || (tick - this.atTick >= REST_TICKS && (tick - this.atTick >= OLD_TICKS || off()))) {
-      this.finder ??= new Pathfinder(width, height);
+    const age = tick - this.atTick;
+    const { cutOff } = this;
+    const stale = () => (cutOff ? age >= FORGET_TICKS || (off() && Math.hypot(cutOff.x - at.x, cutOff.y - at.y) > ELSEWHERE) : age >= OLD_TICKS || off());
+    if (moved || (!this.search && age >= REST_TICKS && stale())) {
+      // To somewhere near, the old way still leads until the new one is there.
+      if (shift > ELSEWHERE) this.way = [];
       const index = (p: Point) => Math.floor(p.y) * width + Math.floor(p.x);
-      this.way = this.finder
-        .findPath(index(at), index(to), (i) => this.passes(i % width, Math.floor(i / width)), width * height)
-        .map((i) => ({ x: (i % width) + 0.5, y: Math.floor(i / width) + 0.5 }));
+      const open = new Uint8Array(width * height);
+      for (let i = 0; i < open.length; i++) if (this.passes(i % width, Math.floor(i / width))) open[i] = 1;
+      this.search = new WaySearch(width, height, index(at), index(to), open);
+      this.from = { ...at };
       this.to = { ...to };
       this.atTick = tick;
+    }
+    if (this.search?.go(whole ? Infinity : TILES_A_TICK)) {
+      this.way = this.search.way!.map((i) => ({ x: (i % width) + 0.5, y: Math.floor(i / width) + 0.5 }));
+      this.cutOff = this.search.reached ? null : this.from;
+      this.search = null;
     }
     if (!this.way.length) return null;
     const from = near();

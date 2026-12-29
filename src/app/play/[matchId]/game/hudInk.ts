@@ -79,11 +79,16 @@ function cell(ctx: CanvasRenderingContext2D, c: string, px: number): number {
   return w;
 }
 
-/** A number, whose digits keep their place while it changes. Returns its width. */
-export function figure(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, px: number, align: 'left' | 'center' | 'right' = 'left'): number {
+export function figureWidth(ctx: CanvasRenderingContext2D, s: string, px: number): number {
   setFont(ctx, 'figure', px);
   let width = 0;
   for (const c of s) width += cell(ctx, c, px);
+  return width;
+}
+
+/** A number, whose digits keep their place while it changes. Returns its width. */
+export function figure(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, px: number, align: 'left' | 'center' | 'right' = 'left'): number {
+  const width = figureWidth(ctx, s, px);
   const from = align === 'left' ? x : align === 'right' ? x - width : x - width / 2;
   ctx.textAlign = 'center';
   halo(ctx, px);
@@ -115,6 +120,19 @@ export function line(ctx: CanvasRenderingContext2D, color: string, width: number
   ctx.beginPath();
   path();
   ctx.stroke();
+}
+
+/** The outline of a unit on a map: a dot, and for an enemy the triangle he has over his head on the battlefield. */
+export function unitSpot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, enemy: boolean): void {
+  ctx.beginPath();
+  if (!enemy) {
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    return;
+  }
+  ctx.moveTo(x - r * 1.35, y - r);
+  ctx.lineTo(x + r * 1.35, y - r);
+  ctx.lineTo(x, y + r * 1.35);
+  ctx.closePath();
 }
 
 /** How far the slanted sides lean over a plate's height. */

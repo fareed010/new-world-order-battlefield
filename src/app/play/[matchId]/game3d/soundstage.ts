@@ -7,14 +7,16 @@
 
 import { Vector3 } from 'three';
 import { getAudio, type AudioEngine } from '@/app/audio/engine';
-import { footfallOf, runningOf, type Running } from '@/app/audio/running';
+import { runningOf } from '@/app/arsenal';
+import { footfallOf, type Running } from '@/app/audio/running';
 import { SOUND_SPEED, doppler, echoesOf, hear, type Ear, type Heard } from '@/app/audio/space';
 import { RunningVoice, WorldLoop, loopSounds, recordingsReady } from '@/app/audio/worldLoop';
 import { drivenWeapon } from '@/config/driving';
-import { SUBTILES_PER_TILE, type Entity } from '@/engine';
+import { SUBTILES_PER_TILE, wasStopped, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId } from '@/shared/types';
 import type { Frame, ModuleTypes, ShotFx, UnitPose } from './contract';
 import { CrisisSound } from './crisisSound';
+import { bodyAt, tilesUp } from './drawnAt';
 import { flightS, passing, type Pass } from './shotPath';
 
 /** Engines heard at once: the loudest ones. */
@@ -59,6 +61,9 @@ const MAGAZINE = 8;
 const OVER_THEATRE = 0.14;
 /** Up there the thunder of the whole theatre is one roll as if so many tiles off, and rare (s). */
 const ORBIT_THUNDER = { away: 60, every: [5, 11] } as const;
+
+/** Tiles over the ground at which a rider hears all of the wind. */
+const WINDY_UP = 3.2;
 
 const WIND = [{ sound: 'wind_open', made: 'wind' }] as const;
 
@@ -204,7 +209,7 @@ export class Soundstage {
   private radio(frame: Frame, own: Entity | null): void {
     const { nowMs } = frame;
     const def = own && frame.sim.getUnitDef(own);
-    const inside = !!own && !!def && frame.view.mode === 'first' && runningOf(own.typeId, def) !== null;
+    const inside = !!own && !!def && frame.view.mode === 'first' && runningOf(def) !== null;
     if (inside && this.radioMs > 0 && nowMs < this.radioMs) return;
     const call = inside && this.radioMs > 0;
     const [least, most] = this.hotMs > nowMs - 6000 ? RADIO.fight : RADIO.calm;
@@ -218,7 +223,7 @@ export class Soundstage {
   private enclosure(frame: Frame, own: Entity | null, flying: boolean): number {
     if (!own || frame.view.mode !== 'first' || flying) return 0;
     const def = frame.sim.getUnitDef(own);
-    return (def && runningOf(own.typeId, def)?.enclosed) || 0;
+    return (def && runningOf(def)?.enclosed) || 0;
   }
 
   // -------------------------------------------------------------------------
@@ -232,13 +237,14 @@ export class Soundstage {
       for (const e of frame.units) {
         if (e.transportId !== null) continue;
         const def = frame.sim.getUnitDef(e);
-        const running = def && runningOf(e.typeId, def);
+        const running = def && runningOf(def);
         if (!running) continue;
-        const x = e.x / SUBTILES_PER_TILE;
-        const z = e.y / SUBTILES_PER_TILE;
-        if (!hear(engineEar, x, this.world.groundAt(x, z), z, running.reach, heard)) continue;
+        const { x, y, z } = this.body(frame, e);
+        if (!hear(engineEar, x, y, z, running.reach, heard)) continue;
         // A voice that sounds already is kept unless another is clearly louder.
-        const gain = e === own ? 2 : heard.gain * (voices.some((v) => v.id === e.id) ? 1.6 : 1);
+        // The one that comes for the player is never drowned by his own tanks.
+        const hunts = e.flight?.lit && e.ownerId !== frame.localNationId ? 3 : 1;
+        const gain = e === own ? 2 : heard.gain * hunts * (voices.some((v) => v.id === e.id) ? 1.6 : 1);
         if (candidates.length === VOICES && gain <= candidates[VOICES - 1].gain) continue;
         let at = candidates.length;
         while (at > 0 && candidates[at - 1].gain < gain) at--;
@@ -284,13 +290,19 @@ export class Soundstage {
     return out && sounds && audio.context ? new RunningVoice(audio.context, out, sounds, running, inside, (e.id * 0.618) % 1, standIn) : null;
   }
 
+  private body(frame: Frame, e: Entity): UnitPose {
+    return bodyAt(this.world.modules.units, e, frame.alpha, this.groundAt, this.pose);
+  }
+
+  /** Tiles over the ground at which it is drawn. */
+  private upOf(frame: Frame, e: Entity): number {
+    const { x, y, z } = this.body(frame, e);
+    return Math.max(0, y - this.world.groundAt(x, z));
+  }
+
   private run(frame: Frame, e: Entity, v: Voice, isOwn: boolean, within: boolean, inside: number, riding: boolean, dt: number): void {
-    const { pose, heard, engineEar } = this;
-    if (!this.world.modules.units?.pose(e.id, pose)) {
-      pose.x = e.x / SUBTILES_PER_TILE;
-      pose.z = e.y / SUBTILES_PER_TILE;
-      pose.y = this.world.groundAt(pose.x, pose.z);
-    }
+    const { heard, engineEar } = this;
+    const pose = this.body(frame, e);
     const top = Math.max(1, frame.sim.getUnitDef(e)?.speed ?? 1);
     const speed = Math.min(1, Math.hypot(e.x - e.prevX, e.y - e.prevY) / top);
     // Turning on the spot works an engine as well.
@@ -300,7 +312,8 @@ export class Soundstage {
     v.work += (wanted - v.work) * Math.min(1, dt * (wanted > v.work ? REV_UP : REV_DOWN));
     hear(engineEar, pose.x, pose.y + 0.2, pose.z, v.running.reach, heard);
     const d = Math.hypot(pose.x - engineEar.x, pose.y - engineEar.y, pose.z - engineEar.z);
-    const bend = riding && !isOwn && v.distance >= 0 && dt > 0 ? doppler((v.distance - d) / dt) : 1;
+    // A drone is heard to come nearer from above as well.
+    const bend = (riding || e.flight) && !isOwn && v.distance >= 0 && dt > 0 ? doppler((v.distance - d) / dt) : 1;
     v.distance = d;
     if (within) {
       // Felt through the seat: all of the low end, less of the rest the better it is shut.
@@ -327,7 +340,7 @@ export class Soundstage {
     }
     const { windX, windZ } = this.world.wind;
     const breeze = Math.min(1, Math.hypot(windX, windZ) / 2);
-    const high = own?.layer === 'air' ? 0.5 : riding ? 0 : Math.min(1, frame.view.altitude / 60);
+    const high = own ? Math.min(1, this.upOf(frame, own) / WINDY_UP) : riding ? 0 : Math.min(1, frame.view.altitude / 60);
     const level = live ? 0.05 + 0.1 * breeze + 0.16 * high + (riding ? 0.4 * this.rush : 0) : 0;
     this.wind.set(0, level, 0.85 + 0.35 * high + (riding ? 0.4 * this.rush : 0));
   }
@@ -344,7 +357,7 @@ export class Soundstage {
       const z = e.y / SUBTILES_PER_TILE;
       if (e.transportId !== null || Math.abs(x - ear.x) + Math.abs(z - ear.z) > FEET_WITHIN) continue;
       const def = frame.sim.getUnitDef(e);
-      const foot = def && footfallOf(e.typeId, def);
+      const foot = def && footfallOf(def);
       if (!foot || !this.world.modules.units?.pose(e.id, pose)) continue;
       const f = feet.get(e.id);
       if (!f) {
@@ -383,10 +396,15 @@ export class Soundstage {
     const { audio, ear } = this;
     const [ax, az, bx, bz] = [s.fromX / SUBTILES_PER_TILE, s.fromY / SUBTILES_PER_TILE, s.toX / SUBTILES_PER_TILE, s.toY / SUBTILES_PER_TILE];
     const target = frame.sim.getEntity(s.targetId);
-    const up = target?.layer === 'air' ? 1.6 : 0.2;
+    // What a shot destroyed is gone from the simulation; the shot still says how high that was.
+    const up = Math.max(0.2, target?.kind === 'unit' ? this.upOf(frame, target) : target || s.at === 'structure' ? 0 : tilesUp(s.toUp));
     const reach = Math.hypot(bx - ax, bz - az);
     const flight = flightS(s.warhead, reach);
     const def = target?.kind === 'unit' ? frame.sim.getUnitDef(target) : undefined;
+    if (wasStopped(frame.sim.getEntity(s.shooterId), s.targetId)) {
+      audio.playInWorld('stopped', bx, bz, up + 0.3, { delayS: flight });
+      return;
+    }
     const hard = !target || target.kind === 'structure' || (def !== undefined && def.category !== 'infantry');
     if (s.warhead === 'small_arms') {
       if (hard && Math.random() < RICOCHET_CHANCE) audio.playInWorld('ricochet', bx, bz, up, { delayS: flight + Math.random() * 0.15 });
@@ -465,7 +483,7 @@ export class Soundstage {
     this.toReload = -1;
     // Within the hull it is right beside the listener; from behind the unit it is out there.
     if (frame.view.mode === 'first') this.audio.playSfx(sound, { gain: 0.9, rate: rateToFit(sound, own.cooldown) });
-    else this.audio.playInWorld(sound, x, z, 0.3, { gain: 0.6, rate: rateToFit(sound, own.cooldown) });
+    else this.audio.playInWorld(sound, x, z, 0.3 + this.upOf(frame, own), { gain: 0.6, rate: rateToFit(sound, own.cooldown) });
   }
 
   // -------------------------------------------------------------------------

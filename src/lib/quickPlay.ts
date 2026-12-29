@@ -14,9 +14,10 @@ import { isAIDifficultyId, type CountryId, type ErrorCode, type LobbyState, type
 import { showToast } from '@/app/toasts/toastStore';
 import { askLiveMatchElsewhere, getRelay } from './relayClient';
 import { loadProfile, saveProfile, type Profile } from './profile';
-import { defaultSkirmishDifficulty, finishedCount, loadHistory, type HistoryEntry } from './history';
+import { finishedCount, loadHistory, type HistoryEntry } from './history';
 import { createSkirmish, type SkirmishSetup } from './skirmish';
-import { battlefieldChoice, battlefieldFor, rivalsFor } from './battlefieldChoice';
+import { QUICK_BATTLE } from '@/config/playNames';
+import { battlefieldChoice, battlefieldFor, levelChoice, levelFor, rivalsFor } from './battlefieldChoice';
 import { selectedNation, type NationChoiceProfile } from './nationChoice';
 import { requestInviteSheet } from './invite';
 
@@ -46,9 +47,6 @@ export const quickPlayStore = {
   getServerSnapshot: (): QuickPlaySnapshot => IDLE,
 };
 const IDLE: QuickPlaySnapshot = { state: 'idle', coolUntil: 0 };
-
-/** The one label for the offline PLAY (hero, nav, Matches, invite / relay-down screens; playtest 13 found three). */
-export const PLAY_VS_AI = 'Play vs AI';
 
 export const isBusy = (s: QuickPlayState) => s === 'connecting' || s === 'searching';
 
@@ -99,13 +97,19 @@ const JOIN_ERRORS: ReadonlySet<ErrorCode> = new Set([
   'BAD_MESSAGE',
 ]);
 
+/** So long a join may take before the player is told that nobody answers. */
+export const JOIN_ANSWER_MS = 8000;
+
 function awaitJoin(): Promise<JoinOutcome> {
   return waitFor<JoinOutcome>((m) => {
     if (m.type === 'LOBBY_STATE' && m.lobby.phase === 'waiting') return { lobby: m.lobby };
     if (m.type === 'REJOINED' && m.joined) return { running: `/play/${encodeURIComponent(m.config.matchId)}?player=${encodeURIComponent(m.playerId)}&seed=${m.config.matchSeed}` };
     if (m.type === 'ERROR' && JOIN_ERRORS.has(m.code)) return { error: m.code };
     return undefined;
-  }, 8000).then((v) => v ?? { error: 'TIMEOUT' });
+  }, JOIN_ANSWER_MS).then((v) => {
+    if (!v) getRelay().giveUpJoin();
+    return v ?? { error: 'TIMEOUT' };
+  });
 }
 
 /**
@@ -151,7 +155,7 @@ async function seat(lobby: LobbyState, autoReady: boolean, team: CountryId | nul
 export function joinCodeErrorCopy(code: ErrorCode | 'TIMEOUT' | 'OFFLINE', roomCode: string): string | null {
   if (code === 'ROOM_NOT_FOUND') return `No room with code ${roomCode}. Check the code: the room may also have closed.`;
   if (code === 'ROOM_FULL' || code === 'LISTING_GONE') return `Room ${roomCode} is full or just closed.`;
-  if (code === 'WRONG_PHASE') return `Room ${roomCode} already deployed: its match has started.`;
+  if (code === 'WRONG_PHASE') return `Room ${roomCode} already deployed: its battle has started.`;
   if (code === 'KICKED') return `The host removed you from room ${roomCode}. You cannot rejoin it.`;
   return null;
 }
@@ -168,24 +172,24 @@ export function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
   } else if (code === 'ROOM_NOT_FOUND') {
     showToast({ title: 'No room with that code', body: 'Check the 5-character code. The room may also have closed.', tone: 'info', key: 'gone' });
   } else if (code === 'WRONG_PHASE') {
-    showToast({ title: 'That room already deployed', body: 'Its match has started. Play finds another one.', tone: 'info', key: 'gone' });
+    showToast({ title: 'That room already deployed', body: 'Its battle has started. Play finds another one.', tone: 'info', key: 'gone' });
   } else if (code === 'KICKED') {
     showToast({ title: 'Removed from that room', body: 'The host removed you. You cannot rejoin it.', tone: 'warning' });
   } else if (code === 'TIMEOUT') {
-    showToast({ title: 'HQ did not answer', body: 'Try again in a moment.', tone: 'warning' });
+    showToast({ title: 'The game server did not answer', body: 'Try again in a moment.', tone: 'warning' });
   }
   if (relay.getSnapshot().lastError) relay.clearError();
 }
 
 /**
- * Play vs AI: always the selected nation against the AI at the level the service record suits, on the
+ * Play vs AI: always the selected nation against the AI at the level chosen (else the one the service record suits), on the
  * battlefield and against the rivals Home shows (battlefieldChoice). The button can therefore say exactly
  * what it starts. A one-off: a custom setup saved from the skirmish screen stays the player's own (rematchUrl).
  */
-export function playVsAiSetup(profile: Profile, history: readonly HistoryEntry[], choice = battlefieldChoice.initial): SkirmishSetup {
+export function playVsAiSetup(profile: Profile, history: readonly HistoryEntry[], choice = battlefieldChoice.initial, level = levelChoice.initial): SkirmishSetup {
   const countryId = selectedNation(profile, history);
   const mapId = battlefieldFor(countryId, choice);
-  const difficulty = defaultSkirmishDifficulty(history);
+  const difficulty = levelFor(level, history);
   return {
     playerName: profile.callSign,
     countryId,
@@ -198,14 +202,14 @@ export function playVsAiSetup(profile: Profile, history: readonly HistoryEntry[]
 
 /** Starts Play vs AI (D9: also what PLAY does while the relay is down). Returns the play URL. */
 export function playVsAiUrl(): string {
-  return startSkirmish(playVsAiSetup(loadProfile(), loadHistory(), battlefieldChoice.get()));
+  return startSkirmish(playVsAiSetup(loadProfile(), loadHistory(), battlefieldChoice.get(), levelChoice.get()));
 }
 
 /** Starts the last custom skirmish again, exactly as it was set up (Play vs AI without one). */
 export function rematchUrl(): string {
   const { lastSkirmish: last, callSign } = loadProfile();
   if (!last) return playVsAiUrl();
-  return startSkirmish({ playerName: callSign, countryId: last.countryId, mapId: last.mapId, opponents: last.ai, mode: last.mode ?? 'ffa', partners: last.partners ?? [], mapEvents: last.mapEvents, weather: last.weather, time: last.time });
+  return startSkirmish({ playerName: callSign, countryId: last.countryId, mapId: last.mapId, opponents: last.ai, mode: last.mode ?? 'ffa', partners: last.partners ?? [], mapEvents: last.mapEvents, drones: last.drones, weather: last.weather, time: last.time });
 }
 
 /**
@@ -219,7 +223,7 @@ export function startSkirmish(setup: SkirmishSetup): string {
   const lobby = relay.getSnapshot().lobby;
   if (lobby?.phase === 'waiting') {
     relay.leaveRoom();
-    showToast({ title: `Left room ${lobby.matchId} to start a skirmish`, tone: 'info' });
+    showToast({ title: `Left room ${lobby.matchId} to start a battle`, tone: 'info' });
   }
   if (!setup.oneOff) saveSetup(setup);
   // Every new skirmish starts at 1x (playtest 8: a rematch at 2x; playtest 10: a fresh skirmish from the
@@ -240,6 +244,7 @@ function saveSetup(setup: SkirmishSetup): void {
         ? { partners: setup.partners.map((o) => ({ countryId: o.countryId, difficulty: isAIDifficultyId(o.difficulty) ? o.difficulty : 'normal' })) }
         : {}),
       ...(setup.mapEvents === false ? { mapEvents: false } : {}),
+      ...(setup.drones === false ? { drones: false } : {}),
       ...(setup.weather ? { weather: setup.weather } : {}),
       ...(setup.time ? { time: setup.time } : {}),
     },
@@ -305,7 +310,7 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
   if (isBusy(snap.state) || Date.now() < snap.coolUntil) return;
   if (!opts.force) {
     const lobby = waitingBriefing();
-    if (lobby) return confirmLeaveBriefing(lobby, navigate, 'Leave and quick play', () => void quickPlay(navigate, { ...opts, force: true }));
+    if (lobby) return confirmLeaveBriefing(lobby, navigate, 'Leave and find players', () => void quickPlay(navigate, { ...opts, force: true }));
   }
   const my = ++run;
   // Playtest 7: a duplicated match tab hosted a public quick match as the commander who was mid-battle
@@ -318,7 +323,7 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
       set({ state: 'idle' });
       showToast({
         title: 'You are in a battle in another tab',
-        body: `Match ${live} is still live in another tab or window. Finish or leave it there before starting a new one.`,
+        body: `Battle ${live} is still live in another tab or window. Finish or leave it there before starting a new one.`,
         tone: 'warning',
         key: 'quick-play-live-elsewhere',
         actions: [{ label: 'Play here anyway', onClick: () => void quickPlay(navigate, { ...opts, force: true }) }],
@@ -344,11 +349,11 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
       } else {
         // The button promised a quick match: never swap it for a skirmish without asking.
         showToast({
-          title: 'HQ did not answer',
-          body: 'Online play is unreachable right now. Try again, or play a skirmish against the AI.',
+          title: 'The game server did not answer',
+          body: 'Online play is unreachable right now. Try again, or play a battle against the AI.',
           tone: 'warning',
           key: 'offline-play',
-          actions: [{ label: PLAY_VS_AI, onClick: () => navigate(playVsAiUrl()) }],
+          actions: [{ label: QUICK_BATTLE, onClick: () => navigate(playVsAiUrl()) }],
         });
       }
       set({ state: 'idle' });
@@ -535,9 +540,9 @@ export async function createPrivateBriefing(
     showToast({
       key: 'offline-play',
       title: 'Uplink offline',
-      body: 'Could not reach HQ. Try again, or play vs AI.',
+      body: 'Could not reach the game server. Try again, or play vs AI.',
       tone: 'warning',
-      actions: [{ label: PLAY_VS_AI, onClick: () => go(playVsAiUrl()) }],
+      actions: [{ label: QUICK_BATTLE, onClick: () => go(playVsAiUrl()) }],
     });
     return null;
   }
@@ -563,7 +568,7 @@ export const REOPEN_WAIT_MS = 90_000;
 /**
  * Wait for the host to reopen a lost room under its old code: CHECK_CODE every REOPEN_POLL_MS (inside
  * the relay's lookup-miss budget of a burst of 20, then one per 3 s) for up to REOPEN_WAIT_MS.
- * Resolves true once the code is OPEN, false when the wait ends or the caller gave up.
+ * Resolves true once a join is worth a try (the code is OPEN), false when the wait ends or the caller gave up.
  */
 export async function awaitReopen(
   code: string,
@@ -575,7 +580,8 @@ export async function awaitReopen(
   while (opts.stillWanted() && now() < until) {
     const r = await getRelay().checkCode(code);
     if (!opts.stillWanted()) return false;
-    if (r?.status === 'OPEN') return true;
+    // A page older than the relay may not wait either: the join then says that a reload is needed.
+    if (r?.status === 'OPEN' || r?.status === 'PROTOCOL_MISMATCH' || r?.status === 'VERSION_MISMATCH') return true;
     await new Promise((resolve) => setTimeout(resolve, interval));
   }
   return false;

@@ -223,6 +223,21 @@ html[data-motion='reduce'] .outcome-in { animation: none; }
   font: 500 clamp(20px, 3vh, 30px) / 1.2 var(--display);
   letter-spacing: 0.05em;
 }
+/* What wins, then one tip: read in the seconds that loading takes. */
+.deploying-wins {
+  max-width: 640px;
+  margin-top: 6px;
+  font: 700 clamp(19px, 2.8vh, 28px) / 1.15 var(--display);
+  letter-spacing: 0.04em;
+  color: var(--cta);
+}
+.deploying-tip {
+  max-width: 560px;
+  margin-top: 6px;
+  font-size: clamp(14px, 1.9vh, 18px);
+  line-height: 1.35;
+  text-transform: none;
+}
 .deploying-bar {
   width: min(520px, 100%);
   height: 14px;
@@ -239,10 +254,15 @@ html[data-motion='reduce'] .outcome-in { animation: none; }
   background: var(--cta);
   animation: loading-sweep 1.4s ease-in-out infinite;
 }
-@media (prefers-reduced-motion: reduce) {
-  html:not([data-motion='full']) .deploying-bar > i { width: 100%; animation: none; }
+/* A battle's loading is counted (play/[matchId]/loading/share.ts): the bar fills. */
+.deploying-bar > i[data-share] {
+  transition: width 400ms ease-out;
+  animation: none;
 }
-html[data-motion='reduce'] .deploying-bar > i { width: 100%; animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) .deploying-bar > i:not([data-share]) { width: 100%; animation: none; }
+}
+html[data-motion='reduce'] .deploying-bar > i:not([data-share]) { width: 100%; animation: none; }
 /* The bar: work of unknown length. */
 @keyframes loading-sweep {
   from {
@@ -270,3 +290,52 @@ html[data-motion='reduce'] .bf-fade { animation: none; }
   html:not([data-motion='full']) .earth-route { animation: none; }
 }
 html[data-motion='reduce'] .earth-route { animation: none; }
+
+/* High contrast (Windows): the system paints every plate in one colour and drops the pale and amber ones, so what is
+   pressed, chosen or in focus has to be a line. The slants would cut those lines off. Chosen: a thick frame in the
+   system's highlight. In focus: a second line round it, in the colour of the text. */
+@media (forced-colors: active) {
+  :root {
+    --slant: none;
+    --slant-s: none;
+  }
+  button:not(:where(.menu-item)),
+  [role='radio'],
+  .menu-option,
+  :is(.menu-act, .menu-mission, .menu-chip) {
+    border: 1px solid ButtonText !important;
+  }
+  /* Signs and arrows on these take the system's text colour, and unlike words they get no ground of their own. */
+  [role='radio'],
+  .menu-option,
+  .menu-back {
+    background-color: Canvas !important;
+  }
+  [aria-pressed='true'],
+  [aria-checked='true'],
+  [aria-selected='true'] {
+    border: 4px solid Highlight !important;
+  }
+  :is(button, a, input, select, textarea, summary, [role='radio']):focus-visible,
+  .menu-option:has(:focus-visible) {
+    outline: 3px dashed CanvasText !important;
+    outline-offset: 1px !important;
+  }
+  /* The level is a mask over a colour that is gone: the browser's own slider shows it. */
+  .menu-option-level::before {
+    display: none;
+  }
+  .menu-option-level input {
+    opacity: 1 !important;
+  }
+  .fc-range,
+  .fc-range::-webkit-slider-thumb {
+    appearance: auto;
+  }
+  /* The arrows of a row are shapes cut out of a colour. */
+  .menu-option-value i::before,
+  .menu-arrow {
+    forced-color-adjust: none;
+    background: CanvasText !important;
+  }
+}

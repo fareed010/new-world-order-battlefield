@@ -3,10 +3,10 @@
 import type { Vector3 } from 'three';
 import { ARMIES, type Army } from '../armies';
 import type { Kit, P3, PaintName } from '../kit';
-import type { Loading, UnitModel } from './model';
+import { builtBy, type ByArmy, type Loading, type UnitModel } from './model';
 import { chain, joint, oval, rigid, wrap } from './cloth';
 import { between, falls } from './falls';
-import { breachingBar, launcher, marksmanRifle, rifle, rotaryCannon } from './firearms';
+import { BEHIND, STAND_AT, breachingBar, controller, grenadeLauncher, launcher, marksmanRifle, rifle } from './firearms';
 import { STYLE, head, vest, type Outfit } from './gear';
 import { BONE, HELD, RUN_STEP, WALK_STEP, bakeSkeleton, type Figure, type Grasp, type Pose } from './skeleton';
 
@@ -183,9 +183,11 @@ interface Drill {
   prone?: Hold;
   /** Where the wearer sees it: rear grip in front of the eye (forward, up, right) and where it points. */
   view: Hold;
+  /** Where his left hand is while he sees it, if the usual place is hidden from him by the weapon. */
+  viewL?: { grip: P3; grasp: Grasp };
   loading?: Loading & { pose: (t: number) => Change };
-  /** Radians the barrels turn in one burst. */
-  spin?: number;
+  /** The loose part is the legs of a stand, folded up unless he shoots. */
+  stand?: boolean;
   /** The shot leaves with the loose part. */
   spent?: boolean;
   /** Shots per burst, and how hard each kicks (metres). */
@@ -224,6 +226,7 @@ const KNEEL = -0.42;
 function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
   const grasps = { graspR: d.graspR, graspL: d.graspL };
   const grips = { gripR: d.gripR, gripL: d.gripL, ...grasps };
+  const carried = d.stand ? { ...grips, loose: { by: [0, 0, 0] as P3, fold: { at: STAND_AT, pitch: -Math.PI / 2, spread: 0.22 } } } : grips;
   const gait = (step: typeof RUN_STEP, run: boolean, stoop = 0) => (t: number): Pose => {
     const bob = run ? 0.035 * wave(2 * t, 0.12) - 0.05 - stoop : 0.018 * wave(2 * t, 0.2) - 0.02;
     const swing = wave(t, 0.2) * (run ? 0.24 : 0.12);
@@ -235,7 +238,7 @@ function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
       head: [0, run ? 0.02 : 0, 0],
       weapon: [d.carry.at[0] + (run ? 0.05 + stoop * 0.7 : 0) + wave(2 * t, 0.3) * 0.012, d.carry.at[1] + bob * 1.2 - stoop * 0.35 - (run ? 0.02 : 0) + wave(2 * t, 0.3) * 0.012, d.carry.at[2] - swing * 0.12],
       weaponTurn: [d.carry.turn[0] - swing * 0.4, d.carry.turn[1] + wave(2 * t) * 0.05, d.carry.turn[2]],
-      ...grips,
+      ...carried,
       footR: [step.x(t), 0.095 + step.y(t), 0.085],
       footL: [step.x(t + 0.5), 0.095 + step.y(t + 0.5), -0.085],
       toeR: step.toe(t),
@@ -252,7 +255,7 @@ function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
       head: [Math.sin(t * Math.PI * 2) * 0.32 + Math.sin(t * Math.PI * 4) * 0.12, -0.03, 0],
       weapon: [d.rest.at[0], d.rest.at[1] + breath * 1.5 - 0.015, d.rest.at[2] + shift],
       weaponTurn: [d.rest.turn[0], d.rest.turn[1] + breath, d.rest.turn[2]],
-      ...grips,
+      ...carried,
       footR: [-0.05, 0.095, 0.15],
       footL: [0.08, 0.095, -0.12],
       toeR: 0,
@@ -307,8 +310,9 @@ function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
       weapon: [at[0] - kick * 1.6, at[1] + breath + kick * 0.25, at[2] + breath * 0.6],
       weaponTurn: [d.view.turn[0] + turn[0] + kick * 0.25, d.view.turn[1] + turn[1] + breath * 0.8 + kick * 1.7, d.view.turn[2] + turn[2] - kick * 0.8],
       gripR: c.gripR ?? d.gripR,
-      gripL: c.gripL ?? d.gripL,
-      ...grasps,
+      gripL: c.gripL ?? d.viewL?.grip ?? d.gripL,
+      graspR: d.graspR,
+      graspL: d.viewL?.grasp ?? d.graspL,
       ...(c.loose ? { loose: { ...c.loose, axisY: -0.03 } } : {}),
       footR: [-0.2, 0.1, 0.17],
       footL: [0.2, 0.095, -0.12],
@@ -335,7 +339,7 @@ function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
         pose: (t) => aimed(0, burst(t)),
       },
       hold: { frames: 24, pose: (t) => held(wave(t) * 0.003, 0) },
-      shot: { frames: 32, pose: (t) => held(0, burst(t), d.spent ? { loose: { by: POUCH } } : d.spin ? { loose: { by: [0, 0, 0], roll: t * d.spin } } : {}) },
+      shot: { frames: 32, pose: (t) => held(0, burst(t), d.spent ? { loose: { by: POUCH } } : {}) },
       ...(loading ? { reload: { frames: 60, pose: (t: number) => held(0, 0, loading.pose(t)) } } : {}),
       ...falls(aimed(0, 0), FIGURE.hip[1]),
       dash: { frames: 32, pose: gait(RUN_STEP, true, 0.13) },
@@ -358,6 +362,23 @@ const CRADLE: Grasp = { points: [0.2, 0.25, 0.94], faces: [-0.1, 0.96, -0.24] };
 /** Both hands on a bar, palms up. */
 const BAR_R: Grasp = { points: [0.25, 0.3, -0.9], faces: [0, 1, 0.3] };
 
+/** Magazine out, down to the pouch, a full one in with a knock, hand back to `fore`. `x`: where along the weapon it hangs. */
+function magazineOut(x: number, fore: P3 = [0.262, 0.036, -0.002]): NonNullable<Drill['loading']> {
+  return {
+    every: 3,
+    after: 1.15,
+    seconds: 1.7,
+    pose: (t) => {
+      const tilt = during(t, 0, 0.16, 0.74, 0.95);
+      const away = during(t, 0.24, 0.4, 0.46, 0.64);
+      const hand = during(t, 0.04, 0.2, 0.68, 0.86);
+      const knock = during(t, 0.62, 0.66, 0.67, 0.76);
+      const by: P3 = [POUCH[0] * away, POUCH[1] * away, POUCH[2] * away];
+      return { at: [0.03 * tilt, 0.075 * tilt + knock * 0.018, 0.02 * tilt], turn: [-0.18 * tilt, 0.3 * tilt + knock * 0.05, 0.75 * tilt], gripL: mix(fore, plus([x, -0.13, 0], by), hand), loose: { by } };
+    },
+  };
+}
+
 const RIFLE_DRILL: Drill = {
   gripR: [-0.036, -0.046, 0],
   gripL: [0.262, 0.036, -0.002],
@@ -369,28 +390,23 @@ const RIFLE_DRILL: Drill = {
   kneels: false,
   prone: { at: [0.56, 0.325, 0.09], turn: [0, 0.02, 0] },
   view: { at: [0.3, -0.18, 0.105], turn: [-0.05, 0.02, 0] },
-  // Magazine out, down to the pouch, a full one in with a knock, hand back.
-  loading: {
-    every: 3,
-    after: 1.15,
-    seconds: 1.7,
-    pose: (t) => {
-      const tilt = during(t, 0, 0.16, 0.74, 0.95);
-      const away = during(t, 0.24, 0.4, 0.46, 0.64);
-      const hand = during(t, 0.04, 0.2, 0.68, 0.86);
-      const knock = during(t, 0.62, 0.66, 0.67, 0.76);
-      const by: P3 = [POUCH[0] * away, POUCH[1] * away, POUCH[2] * away];
-      return { at: [0.03 * tilt, 0.075 * tilt + knock * 0.018, 0.02 * tilt], turn: [-0.18 * tilt, 0.3 * tilt + knock * 0.05, 0.75 * tilt], gripL: mix([0.262, 0.036, -0.002], plus([0.125, -0.13, 0], by), hand), loose: { by } };
-    },
-  },
+  loading: magazineOut(0.125),
   shots: 3,
   kick: 0.022,
   fireSeconds: 0.55,
 };
 
-/** `army`: the one nation that fields them; without it every army has its own kit for the trade. */
-function soldier(o: Omit<Outfit, 'army'>, d: Drill, muzzle: P3, army?: Army): UnitModel {
-  const wears = (a: Army) => (k: Kit) => body(k, { ...o, army: a });
+const wears = (o: Omit<Outfit, 'army'>, army: Army) => (k: Kit) => body(k, { ...o, army });
+
+/** Every army has its own kit for the trade. */
+const soldiers = (o: Omit<Outfit, 'army'>, d: Drill, muzzle: P3): ByArmy =>
+  builtBy(bearing(d, muzzle), Object.fromEntries(ARMIES.map((a) => [a, wears(o, a)])) as Record<Army, UnitModel['build']>);
+
+/** Only `army` fields them. */
+const soldier = (o: Omit<Outfit, 'army'>, d: Drill, muzzle: P3, army: Army): UnitModel => ({ ...bearing(d, muzzle), build: wears(o, army) });
+
+/** How anybody on foot stands, moves and holds his weapon. */
+function bearing(d: Drill, muzzle: P3): Omit<UnitModel, 'build'> {
   return {
     scale: SOLDIER_SCALE,
     motion: 'foot',
@@ -410,70 +426,93 @@ function soldier(o: Omit<Outfit, 'army'>, d: Drill, muzzle: P3, army?: Army): Un
     radius: 1.15,
     look: { blotch: 0.13, panel: 0.4, panelStrength: 0, dust: 0.42 },
     skeleton: skeleton(d),
-    build: wears(army ?? 'usa'),
-    ...(army ? {} : { armies: Object.fromEntries(ARMIES.map((a) => [a, wears(a)])) as Record<Army, (k: Kit) => void> }),
   };
 }
 
-export const rifleman = soldier({ bulk: 1, helmet: 'combat', pack: 'assault', vest: 'carrier', weapon: rifle }, RIFLE_DRILL, [0.85, 1.42, 0.1]);
+const RIFLEMAN = { bulk: 1, helmet: 'combat', pack: 'assault', vest: 'carrier', weapon: rifle } as const;
+export const rifleman: ByArmy = {
+  ...soldiers(RIFLEMAN, RIFLE_DRILL, [0.85, 1.42, 0.1]),
+  // His magazine is behind the grip, under his arm.
+  united_kingdom: soldier(RIFLEMAN, { ...RIFLE_DRILL, loading: magazineOut(BEHIND + 0.01) }, [0.85, 1.42, 0.1], 'united_kingdom'),
+};
 
-export const rocketTrooper = soldier(
-  { bulk: 1, helmet: 'combat', pack: 'rockets', vest: 'carrier', weapon: launcher },
-  {
-    ...RIFLE_DRILL,
-    gripR: [-0.008, 0, 0],
-    gripL: [0.242, 0, 0],
-    graspL: UPRIGHT,
-    rest: { at: [0.17, 1.33, 0.19], turn: [-0.08, 0.28, 0] },
-    carry: { at: [0.18, 1.3, 0.2], turn: [-0.1, 0.22, 0] },
-    aim: { at: [0.2, 1.42, 0.17], turn: [0, 0, 0] },
-    kneels: true,
-    prone: undefined,
-    view: { at: [0.31, -0.36, 0.16], turn: [-0.06, 0.03, 0] },
-    spent: true,
-    // A fresh rocket comes up from the pack, over the muzzle and down the tube.
-    loading: {
-      every: 1,
-      after: 0.6,
-      seconds: 1.3,
-      pose: (t) => {
-        const tilt = during(t, 0, 0.2, 0.8, 1);
-        const down = 1 - step(t, 0.22, 0.52);
-        const out = 1 - step(t, 0.56, 0.72);
-        const by: P3 = [0.26 * out + (POUCH[0] - 0.1) * down, POUCH[1] * down, POUCH[2] * down - 0.02 * out];
-        const hand = during(t, 0.02, 0.2, 0.76, 0.96);
-        return { at: [-0.13 * tilt, 0.04 * tilt, -0.02 * tilt], turn: [-0.42 * tilt, 0.3 * tilt, -0.15 * tilt], gripL: mix([0.242, 0, 0], plus([0.56, 0.06, -0.02], by), hand), loose: { by } };
-      },
+const MISSILES = { bulk: 1, helmet: 'combat', pack: 'rockets', vest: 'carrier', weapon: launcher } as const;
+/** Under the tube in front of the sight, far enough to the left that he sees it. */
+const UNDER_TUBE: P3 = [0.36, 0.05, -0.05];
+/** From the shoulder, on one knee. */
+const SHOULDER_DRILL: Drill = {
+  ...RIFLE_DRILL,
+  gripR: [-0.008, 0, 0],
+  gripL: [0.242, 0, 0],
+  graspL: UPRIGHT,
+  rest: { at: [0.17, 1.33, 0.19], turn: [-0.08, 0.28, 0] },
+  carry: { at: [0.18, 1.3, 0.2], turn: [-0.1, 0.22, 0] },
+  aim: { at: [0.2, 1.42, 0.17], turn: [0, 0, 0] },
+  kneels: true,
+  prone: undefined,
+  view: { at: [0.3, -0.31, 0.16], turn: [-0.06, 0.03, 0] },
+  viewL: { grip: UNDER_TUBE, grasp: CRADLE },
+  spent: true,
+  // A fresh missile comes up from the pack, over the muzzle and down the tube.
+  loading: {
+    every: 1,
+    after: 0.6,
+    seconds: 1.3,
+    pose: (t) => {
+      const tilt = during(t, 0, 0.2, 0.8, 1);
+      const down = 1 - step(t, 0.22, 0.52);
+      const out = 1 - step(t, 0.56, 0.72);
+      const by: P3 = [0.26 * out + (POUCH[0] - 0.1) * down, POUCH[1] * down, POUCH[2] * down - 0.02 * out];
+      const hand = during(t, 0.02, 0.2, 0.76, 0.96);
+      return { at: [-0.13 * tilt, 0.04 * tilt, -0.02 * tilt], turn: [-0.42 * tilt, 0.3 * tilt, -0.15 * tilt], gripL: mix(UNDER_TUBE, plus([0.56, 0.06, -0.02], by), hand), loose: { by } };
     },
-    shots: 1,
-    kick: 0.05,
-    fireSeconds: 0.7,
   },
-  [0.74, 1.12, 0.17],
-);
+  shots: 1,
+  kick: 0.05,
+  fireSeconds: 0.7,
+};
+/** From a stand low before him: the whole tube is changed for a full one. */
+const STAND_DRILL: Drill = {
+  ...SHOULDER_DRILL,
+  aim: { at: [0.3, 1.17, 0.13], turn: [0, 0, 0] },
+  spent: undefined,
+  stand: true,
+  loading: {
+    every: 1,
+    after: 0.6,
+    seconds: 1.3,
+    pose: (t) => {
+      const away = during(t, 0, 0.42, 0.5, 0.95);
+      return { at: [-0.08 * away, -0.5 * away, 0.05 * away], turn: [-0.2 * away, -0.5 * away, 0.2 * away] };
+    },
+  },
+};
+const onStand = (army: Army): UnitModel => soldier(MISSILES, STAND_DRILL, [0.94, 0.87, 0.13], army);
 
-export const engineer = soldier({ bulk: 1, helmet: 'combat', pack: 'tools', vest: 'hivis', weapon: breachingBar }, { ...RIFLE_DRILL, loading: undefined, prone: undefined, view: { at: [0.26, -0.26, 0.16], turn: [-0.5, 0.45, 0] }, gripR: [0, 0, 0], gripL: [0.32, 0, 0], graspR: BAR_R, rest: { at: [0.2, 1.0, 0.18], turn: [-1.0, 0.35, 0] }, carry: { at: [0.2, 1.05, 0.18], turn: [-1.0, 0.4, 0] } }, [0.6, 1.2, 0]);
+export const rocketTrooper: ByArmy = { ...soldiers(MISSILES, SHOULDER_DRILL, [0.74, 1.12, 0.17]), russia: onStand('russia'), iran: onStand('iran') };
 
+export const engineer = soldiers({ bulk: 1, helmet: 'combat', pack: 'tools', vest: 'hivis', weapon: breachingBar }, { ...RIFLE_DRILL, loading: undefined, prone: undefined, view: { at: [0.26, -0.26, 0.16], turn: [-0.5, 0.45, 0] }, gripR: [0, 0, 0], gripL: [0.32, 0, 0], graspR: BAR_R, rest: { at: [0.2, 1.0, 0.18], turn: [-1.0, 0.35, 0] }, carry: { at: [0.2, 1.05, 0.18], turn: [-1.0, 0.4, 0] } }, [0.6, 1.2, 0]);
+
+/** A grenadier in heavy plate, on one knee behind a long launcher. */
 export const jadeGuard: UnitModel = {
   ...soldier(
-    { bulk: 1.16, helmet: 'shield', pack: 'ammo', vest: 'plates', weapon: rotaryCannon },
+    { bulk: 1.16, helmet: 'shield', pack: 'ammo', vest: 'plates', weapon: grenadeLauncher },
     {
       ...RIFLE_DRILL,
-      gripR: [-0.19, -0.03, 0],
-      gripL: [0.25, -0.15, 0],
-      graspL: UPRIGHT,
-      rest: { at: [0.2, 1.0, 0.24], turn: [-0.22, -0.32, 0] },
-      carry: { at: [0.2, 1.02, 0.24], turn: [-0.2, -0.12, 0] },
-      aim: { at: [0.18, 1.08, 0.22], turn: [0, 0, 0] },
+      gripR: [-0.036, -0.046, 0],
+      gripL: [0.3, 0.02, 0],
+      rest: { at: [0.2, 1.1, 0.14], turn: [-0.9, -0.4, 0.1] },
+      carry: { at: [0.2, 1.12, 0.15], turn: [-1.0, 0.32, 0.1] },
+      aim: { at: [0.26, 1.44, 0.12], turn: [0, 0, 0] },
+      kneels: true,
       prone: undefined,
-      view: { at: [0.34, -0.23, 0.2], turn: [-0.05, 0.02, 0] },
-      loading: { every: 1, after: 0.8, seconds: 1.2, pose: (t) => ({ loose: { by: [0, 0, 0], roll: (1 - (1 - t) ** 3) * 3 } }) },
-      spin: Math.PI * 4,
-      shots: 6,
-      kick: 0.014,
-      fireSeconds: 0.8,
+      view: { at: [0.34, -0.21, 0.12], turn: [-0.045, 0.02, 0] },
+      loading: { ...magazineOut(0.13, [0.3, 0.02, 0]), every: 5 },
+      shots: 1,
+      kick: 0.04,
+      fireSeconds: 0.7,
     },
-    [1.05, 1.0, 0.22],
+    [1.21, 1.06, 0.12],
     'china',
   ),
   scale: SOLDIER_SCALE * 1.08,
@@ -497,4 +536,30 @@ export const highlandRanger = soldier(
   },
   [1.28, 1.07, 0.1],
   'united_kingdom',
+);
+
+/** Both hands on the sides of a box held level before him. */
+const BOX_R: Grasp = { points: [0.95, 0.2, -0.25], faces: [0.05, 0.1, -1] };
+const BOX_L: Grasp = { points: [0.95, 0.2, 0.25], faces: [0.05, 0.1, 1] };
+/** Flies with his hands at his belt and his eyes behind the goggles, down on one knee. */
+export const droneTeam = soldiers(
+  { bulk: 1, helmet: 'goggles', pack: 'drones', vest: 'carrier', weapon: controller },
+  {
+    ...RIFLE_DRILL,
+    gripR: [0, 0, 0.115],
+    gripL: [0, 0, -0.115],
+    graspR: BOX_R,
+    graspL: BOX_L,
+    rest: { at: [0.3, 1.1, 0], turn: [0, -0.1, 0] },
+    carry: { at: [0.29, 1.12, 0], turn: [0, 0.1, 0] },
+    aim: { at: [0.33, 1.17, 0], turn: [0, 0.12, 0] },
+    kneels: true,
+    prone: undefined,
+    view: { at: [0.47, -0.17, 0], turn: [0, 0.35, 0] },
+    loading: undefined,
+    shots: 1,
+    kick: 0,
+    fireSeconds: 0.5,
+  },
+  [0.45, 1.0, 0],
 );

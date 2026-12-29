@@ -5,9 +5,13 @@ import type { GameController } from './game/controller';
 import { graphics, graphicsQuality, rememberEffort, type GraphicsChoice } from './game/graphics';
 import type { Whereabouts } from './game/viewControl';
 import type { BattleView } from './game3d/BattleView';
+import { whileArriving } from './loading/arrivals';
+import { loadingShare } from './loading/share';
 
 /** A graphics card lost twice within this time is left alone until the player asks for it. */
 const STEADY_MS = 60_000;
+/** How often the loading bar looks at what is there. */
+const FILL_MS = 100;
 
 /**
  * Builds the 3D battlefield in `host` and hands it to the controller, which draws it. Without WebGL2,
@@ -27,7 +31,9 @@ export function useBattleWorld(ctrl: GameController, host: RefObject<HTMLDivElem
     let live = true;
     let battle: BattleView | null = null;
     let lostAt = -Infinity;
+    let filling: ReturnType<typeof setInterval> | undefined;
     const drop = () => {
+      clearInterval(filling);
       const gone = battle;
       battle = null;
       ctrl.dropWorld();
@@ -46,6 +52,7 @@ export function useBattleWorld(ctrl: GameController, host: RefObject<HTMLDivElem
       lostAt = performance.now();
       drop();
       setRestoring(!again);
+      loadingShare.again();
       if (!again) return build(before);
       const retry = () => {
         if (!live || battle) return;
@@ -56,13 +63,15 @@ export function useBattleWorld(ctrl: GameController, host: RefObject<HTMLDivElem
     };
     const build = (before: Whereabouts | null) => {
       ctrl.awaitWorld();
-      import('./game3d/BattleView')
+      whileArriving(import('./game3d/BattleView'))
         .then((m) => {
           if (!live) return;
           if (!m.hasWebGL2()) return fail();
           const made = new m.BattleView({ container, mapId: ctrl.config.mapId, seed: ctrl.config.matchSeed, state: ctrl.sim.state, quality, reducedMotion: reducedMotionNow(), onFailed: fail, onContextLost: lost });
           battle = made;
           ctrl.mountWorld(made);
+          filling = setInterval(() => loadingShare.parts(ctrl.config.matchId, made.world.loaded), FILL_MS);
+          void made.ready.then(() => battle === made && clearInterval(filling));
           if (!before) return;
           return made.ready.then(() => {
             if (battle !== made) return;

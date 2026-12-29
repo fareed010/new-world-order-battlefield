@@ -1,9 +1,10 @@
 /** The Ground Forces' program: posts and bases are guarded, lost posts are retaken, and a landing goes to the enemy's coast. */
 import { CHAIR_GROUND, SHORE, TROOPS_MEND, chairIndex } from '@/config/theatre';
-import type { EntityId, TilePos } from '@/shared/types';
+import type { EntityId, TilePos, UnitTypeId } from '@/shared/types';
 import { isTerrainNavigable, type Entity } from '../../types';
 import { asked, build, distSq, idle, isOpen, near, nearest, own, seaNear, stateOf, tileOf } from './field';
 import { may } from './court';
+import { huntCrews, isTeam, thinkDrones } from './drones';
 import type { ChairContext } from './index';
 
 const GUARDS = 2;
@@ -19,6 +20,10 @@ const MEND_UNDER_PCT = 85;
 /** Who mends a base comes from no further than this. */
 const MEND_TILES = 14;
 const ARMY_WANTED = 26;
+/** What the army is made of, in parts. The scout and the main tank are where the two sides differ (SIDE_NUMBERS): without them nobody would meet those. */
+const ARMY_MIX: readonly (readonly [UnitTypeId, number])[] = [['light_tank', 3], ['rocket_trooper', 3], ['rifleman', 3], ['heavy_tank', 2], ['recon_buggy', 1]];
+/** So many of these also in an army that is large enough, as the guard of its capital: who begins with a crowd of riflemen would never train one. At the strait they shot the other side's fleet from the shore, and Iran won 84 of 100 wars. */
+const ARMOUR_LEAST: readonly (readonly [UnitTypeId, number])[] = [['heavy_tank', 3], ['recon_buggy', 2]];
 const LANDINGS_WANTED = 2;
 /** Troops a transport takes aboard for a second landing, the fewest worth it, and how far off they may stand. */
 const WAVE = 5;
@@ -31,7 +36,7 @@ export function thinkGround(ctx: ChairContext): void {
   const { sim, view, plan } = ctx;
   const mine = own(ctx);
   const posts = sim.state.entities.filter((e) => e.typeId === 'sea_post').map((e) => ({ ...tileOf(e), mine: e.ownerId === ctx.nationId, id: e.id }));
-  const troops = mine.filter((e) => e.kind === 'unit' && !e.naval && e.layer === 'ground' && !e.load);
+  const troops = mine.filter((e) => e.kind === 'unit' && !e.naval && e.layer === 'ground' && !e.load && !isTeam(ctx, e));
   const ships = mine.filter((e) => e.typeId === 'hover_transport');
   // Without a base in reach on land, whoever comes over the sea fights by landing.
   const lands = plan.aim === 'foothold' || (view.def.sides[view.side].offMap && !mine.some((e) => e.typeId === 'army_base' || e.typeId === 'forward_base'));
@@ -87,7 +92,8 @@ export function thinkGround(ctx: ChairContext): void {
   const empty = mine.filter((e) => e.battery && may(ctx, { type: 'RUN_OP', op: 'resupply', targetId: e.id })).sort((a, b) => a.battery!.rounds - b.battery!.rounds || a.id - b.id)[0];
   if (empty) ctx.issue({ type: 'RUN_OP', op: 'resupply', targetId: empty.id });
 
-  const purse = view.purses[chairIndex(CHAIR_GROUND)];
+  huntCrews(ctx, troops.filter((e) => !busy.has(e.id)));
+  const purse = view.purses[chairIndex(CHAIR_GROUND)] - thinkDrones(ctx, mine, troops);
   const { units } = sim.getPlayer(ctx.nationId).techTree;
   // A transport that has landed its troops brings no second wave: another one does.
   const loaded = ships.filter((s) => sim.passengersOf(s.id).length > 0);
@@ -95,9 +101,21 @@ export function thinkGround(ctx: ChairContext): void {
     if (purse >= units.landing_group.cost) build(ctx, 'landing_group', goal);
     return;
   }
-  if (troops.length >= ARMY_WANTED) return;
-  const next = troops.length % 3 === 0 ? 'light_tank' : troops.length % 3 === 1 ? 'rocket_trooper' : 'rifleman';
-  if (purse >= units[next].cost + (lands ? units.landing_group.cost : 0)) build(ctx, next, view.def.lanes[0]);
+  const large = troops.length >= ARMY_WANTED;
+  const next = large ? armourWanted(mine) : troopsWanted(mine);
+  if (!next) return;
+  if (purse >= units[next].cost + (lands ? units.landing_group.cost : 0)) build(ctx, next, large ? view.def.sides[view.side].home : view.def.lanes[0]);
+}
+
+/** Those there and those on order. */
+const count = (mine: readonly Entity[], id: UnitTypeId): number => mine.reduce((n, e) => n + (e.kind === 'unit' ? (e.typeId === id ? 1 : 0) : e.productionQueue.filter((q) => q === id).length), 0);
+
+const armourWanted = (mine: readonly Entity[]): UnitTypeId | null => ARMOUR_LEAST.find(([id, least]) => count(mine, id) < least)?.[0] ?? null;
+
+/** What the army lacks most for its mix. */
+function troopsWanted(mine: readonly Entity[]): UnitTypeId {
+  // a/b < c/d as a*d < c*b: whole numbers only. Among equals the first of the list.
+  return ARMY_MIX.map(([id, parts]) => ({ id, parts, n: count(mine, id) })).reduce((a, b) => (b.n * a.parts < a.n * b.parts ? b : a)).id;
 }
 
 /** Whether troops at `a` can walk to `b`: a post itself stands in the way, so the ground about it is asked. */

@@ -8,6 +8,7 @@
  *   npm run balance -- --undecided                        also name the matches nobody won
  *
  *   npm run balance -- --without=lastingOre               play without a setting, to see what it changes
+ *   npm run balance -- --with=RULE                        play with one that new battles do not have yet (TECH_RULES)
  *
  * A report, not a pass/fail check: `npm run check:all` does not run it. Each pair plays every map and seed twice
  * with the seats swapped, so a good spawn helps both nations equally. Matches run with a skirmish's settings
@@ -17,7 +18,7 @@
 import { fork } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
+import { NEW_BATTLE, PLAYABLE_COUNTRY_IDS, techRule, type TechRule } from '@/config/countries';
 import { TICK_RATE_HZ, compareCommands, isAIDifficultyId, type GameCommand, type MatchConfig } from '@/shared/types';
 import type { AIDifficulty } from '@/config/ai';
 import { AIController } from '../ai/AIController';
@@ -33,6 +34,8 @@ interface Duel {
   swapped: boolean;
   /** Match settings left out. */
   without: string[];
+  /** Match settings switched on. */
+  added: TechRule[];
 }
 interface Result extends Duel {
   /** Seat that won, or -1 at the time limit. */
@@ -49,19 +52,12 @@ function play(duel: Duel): Result {
     tickRateHz: TICK_RATE_HZ,
     inputDelayTicks: 1,
     mapId: duel.mapId,
-    players: duel.countries.map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: duel.swapped ? 1 - i : i, countryId })),
-    airlift: true,
+    players: duel.countries.map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: duel.swapped ? 1 - i : i, countryId, control: 'ai' as const })),
     mapEvents: true,
-    raids: true,
-    navies: true,
-    steadyWar: true,
-    longGuns: true,
-    spacing: true,
-    lastingOre: true,
-    bigFights: true,
-    finalRules: true,
+    ...NEW_BATTLE,
   };
   for (const key of duel.without) if (!Reflect.deleteProperty(config, key)) throw new Error(`cannot leave out ${key}`);
+  for (const key of duel.added) config[key] = true;
   const sim = new Simulation(config);
   const ais = config.players.map((p, i) => new AIController(sim, p.id, duel.levels[i], new Set()));
   while (sim.state.phase !== 'finished' && sim.tick < duel.minutes * MINUTE) {
@@ -83,6 +79,7 @@ function schedule(): Duel[] {
   const nations = list('nations', PLAYABLE_COUNTRY_IDS.join());
   const versus = list('versus', '').map(level);
   const without = list('without', '');
+  const added = list('with', '').map(techRule);
   const mirror = process.argv.includes('--mirror');
   for (const mapId of list('maps', 'random,deu,usa,gbr,irn')) {
     if (mirror) {
@@ -90,17 +87,17 @@ function schedule(): Duel[] {
       for (const l of list('levels', 'normal').map(level))
         for (let k = 1; k <= Number(flag('duels', '30')); k++) {
           const c = nations[k % nations.length];
-          out.push({ mapId, seed: 800 + k, countries: [c, c], levels: [l, l], minutes, swapped: k % 2 === 0, without });
+          out.push({ mapId, seed: 800 + k, countries: [c, c], levels: [l, l], minutes, swapped: k % 2 === 0, without, added });
         }
       continue;
     }
     for (const seed of list('seeds', '1').map(Number)) {
       if (versus.length === 2) {
-        for (const c of nations) for (const levels of [[versus[0], versus[1]], [versus[1], versus[0]]] as [AIDifficulty, AIDifficulty][]) out.push({ mapId, seed, countries: [c, c], levels, minutes, swapped: false, without });
+        for (const c of nations) for (const levels of [[versus[0], versus[1]], [versus[1], versus[0]]] as [AIDifficulty, AIDifficulty][]) out.push({ mapId, seed, countries: [c, c], levels, minutes, swapped: false, without, added });
         continue;
       }
       for (const l of list('levels', 'normal').map(level)) {
-        for (const a of nations) for (const b of nations) if (a !== b) out.push({ mapId, seed, countries: [a, b], levels: [l, l], minutes, swapped: false, without });
+        for (const a of nations) for (const b of nations) if (a !== b) out.push({ mapId, seed, countries: [a, b], levels: [l, l], minutes, swapped: false, without, added });
       }
     }
   }

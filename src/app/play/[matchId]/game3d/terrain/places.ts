@@ -9,7 +9,8 @@ import { Terrain as Tile } from '@/engine';
 import type { Borders } from './borders';
 import { NODES_PER_TILE, PAD, type Heightfield } from './heightfield';
 import { CROPS, type Living } from './living';
-import { fbm, noise2, randomFrom } from './noise';
+import { fbm, noise2, randomFrom, smoothstep } from './noise';
+import type { Crossing } from './rivers';
 
 export interface Point {
   readonly x: number;
@@ -133,6 +134,8 @@ export interface Road {
 export interface Country {
   readonly homes: Homes;
   readonly roads: readonly Road[];
+  /** The way wheels take through each ford, bank to bank: along the roads that meet in it, and up the bare bank where none does. */
+  readonly passages: readonly (readonly Point[])[];
   readonly fields: readonly Field[];
   /**
    * RGBA per node: nearness to a road's middle (255 there, 153 at its edge), tiles to the edge of the field a point
@@ -167,11 +170,47 @@ export const ROAD_REACH = 2.5;
 export function planCountry(field: Heightfield, homes: Homes, living: Living, snow: (node: number) => number, abroad: Uint8Array, seed: number): Country {
   const use = new Uint8Array(field.nx * field.nz * 4);
   const roads = layRoads(field, homes, abroad, seed);
-  // Both banks of a ford are worn, whichever side the road comes from.
-  for (const c of field.crossings) roads.push({ line: [-1.7, 0, 1.7].map((d) => ({ x: c.x + c.dx * d, z: c.z + c.dz * d })), main: true });
   for (const r of roads) stampRoad(field, use, r);
+  const passages = field.crossings.map((c) => {
+    const [near, far] = [-1, 1].map((side) => roadFrom(c, side, roads) ?? bareBank(field, use, c, side));
+    return [...near.reverse(), { x: c.x, z: c.z }, ...far];
+  });
   const fields = layFields(field, homes, living, snow, abroad, use, seed);
-  return { homes, roads, fields, use };
+  return { homes, roads, passages, fields, use };
+}
+
+/** How far from the middle of a ford its passage follows a road, and how far up a bank without one the mud reaches, in tiles. */
+const FOLLOWED = 2;
+const BARE_BANK = 1.1;
+/** Nearness to a road's middle that shows as its dusty edge. */
+const MUD = 0.76;
+
+/** The road that leaves a ford on one side of the river (-1 or 1), from the water on; the straightest, where there are more. */
+function roadFrom(c: Crossing, side: number, roads: readonly Road[]): Point[] | null {
+  let best: Point[] | null = null;
+  let straightest = 0.35;
+  for (const { line } of roads) {
+    const points = [...along(line, 0.1), line[line.length - 1]].map(({ x, z }) => ({ x, z }));
+    const off = points.map((p) => Math.hypot(p.x - c.x, p.z - c.z));
+    const middle = off.indexOf(Math.min(...off));
+    if (off[middle] > 0.6) continue;
+    for (const step of [-1, 1]) {
+      const arm: Point[] = [];
+      for (let k = middle + step; k >= 0 && k < points.length && off[k] < FOLLOWED; k += step) if (off[k] > 0.3) arm.push(points[k]);
+      const end = arm[arm.length - 1];
+      if (!end || Math.hypot(end.x - c.x, end.z - c.z) < BARE_BANK) continue;
+      const straight = (side * ((end.x - c.x) * c.dx + (end.z - c.z) * c.dz)) / Math.hypot(end.x - c.x, end.z - c.z);
+      if (straight > straightest) [best, straightest] = [arm, straight];
+    }
+  }
+  return best;
+}
+
+/** Mud where wheels climb out of a ford into open country: as wide as a road at the water, gone within half a tile, and nowhere paved. */
+function bareBank(field: Heightfield, use: Uint8Array, c: Crossing, side: number): Point[] {
+  const bank = Array.from({ length: 11 }, (_, k) => (k / 10) * BARE_BANK).map((d) => ({ x: c.x + c.dx * side * d, z: c.z + c.dz * side * d }));
+  bank.forEach(({ x, z }, k) => stamp(field, use, x, z, HALF_ROAD.main * ROAD_REACH, MUD - 0.26 * smoothstep(0.45, 1, k / 10)));
+  return bank.slice(3);
 }
 
 /** The cheapest ways between all places, each new one branching off what is there already. */
@@ -216,7 +255,8 @@ function layRoads(field: Heightfield, homes: Homes, abroad: Uint8Array, seed: nu
   const roads: Road[] = [];
   /** Where the road through a tile really runs once its corners are eased. */
   const on = new Map<number, Point>();
-  const best = new Float32Array(n);
+  // As exact as the keys of the heap: rounded, half the tiles would look outdated there and never be left again.
+  const best = new Float64Array(n);
   const from = new Int32Array(n);
   const heap = new Heap();
   const centre = (i: number): Point => ({ x: (i % width) + 0.5, z: Math.floor(i / width) + 0.5 });
@@ -277,20 +317,22 @@ function layRoads(field: Heightfield, homes: Homes, abroad: Uint8Array, seed: nu
 }
 
 function stampRoad(field: Heightfield, use: Uint8Array, { line, main }: Road): void {
+  const reach = (main ? HALF_ROAD.main : HALF_ROAD.minor) * ROAD_REACH;
+  for (const { x, z } of along(line, 0.08)) stamp(field, use, x, z, reach, 1);
+}
+
+/** Wear the ground round a point as a road does, up to `most` (1 = a road's middle). */
+function stamp(field: Heightfield, use: Uint8Array, x: number, z: number, reach: number, most: number): void {
   const { nx, nz, shore, ford, quarry } = field;
-  const half = main ? HALF_ROAD.main : HALF_ROAD.minor;
-  const reach = half * ROAD_REACH;
-  for (const { x, z } of along(line, 0.08)) {
-    const [i0, i1] = [Math.max(0, Math.ceil((x - reach + PAD) * NODES_PER_TILE)), Math.min(nx - 1, Math.floor((x + reach + PAD) * NODES_PER_TILE))];
-    const [j0, j1] = [Math.max(0, Math.ceil((z - reach + PAD) * NODES_PER_TILE)), Math.min(nz - 1, Math.floor((z + reach + PAD) * NODES_PER_TILE))];
-    for (let j = j0; j <= j1; j++)
-      for (let i = i0; i <= i1; i++) {
-        const p = j * nx + i;
-        if ((shore[p] < 0.03 && ford[p] < 0.15) || quarry[p] > 0.6) continue;
-        const near = 255 * (1 - Math.hypot(field.nodeX(i) - x, field.nodeX(j) - z) / reach);
-        if (near > use[p * 4]) use[p * 4] = near;
-      }
-  }
+  const [i0, i1] = [Math.max(0, Math.ceil((x - reach + PAD) * NODES_PER_TILE)), Math.min(nx - 1, Math.floor((x + reach + PAD) * NODES_PER_TILE))];
+  const [j0, j1] = [Math.max(0, Math.ceil((z - reach + PAD) * NODES_PER_TILE)), Math.min(nz - 1, Math.floor((z + reach + PAD) * NODES_PER_TILE))];
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) {
+      const p = j * nx + i;
+      if ((shore[p] < 0.03 && ford[p] < 0.15) || quarry[p] > 0.6) continue;
+      const near = 255 * Math.min(most, 1 - Math.hypot(field.nodeX(i) - x, field.nodeX(j) - z) / reach);
+      if (near > use[p * 4]) use[p * 4] = near;
+    }
 }
 
 /** Points at even steps along a line, with corners rounded. */

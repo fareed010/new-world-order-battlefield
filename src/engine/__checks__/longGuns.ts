@@ -10,7 +10,7 @@
  * Fair duels with longer guns: duels.ts (part longGunDuels).
  */
 
-import { LONG_GUNS, PLAYABLE_COUNTRY_IDS, getCountryTechTree } from '@/config/countries';
+import { LONG_GUNS, OLD_MATCH_RULES, PLAYABLE_COUNTRY_IDS, getCountryTechTree } from '@/config/countries';
 import { DRIVEN_BONUS, drivenWeapon } from '@/config/driving';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import type { Entity } from '../types';
@@ -26,7 +26,7 @@ const field = (longGuns = true) => new Field(undefined, longGuns ? { longGuns } 
 
 function checkTrees(): void {
   for (const id of PLAYABLE_COUNTRY_IDS) {
-    const [old, long] = [getCountryTechTree(id), getCountryTechTree(id, null, false, true)];
+    const [old, long] = [false, true].map((longGuns) => getCountryTechTree(id, null, { ...OLD_MATCH_RULES, longGuns }));
     for (const kind of ['units', 'structures'] as const) {
       for (const [type, def] of Object.entries(old[kind])) {
         const now = long[kind][type];
@@ -69,7 +69,7 @@ function checkFalloff(): string {
   const edge = at(w.rangeTiles, S / 2);
   const say = `damage from 3 to ${w.rangeTiles} tiles: ${by.join(' ')}`;
   assert(by.every((v, i) => v > 0 && (i === 0 || v <= by[i - 1])), `it does not fall evenly: ${say}`);
-  assert(by[w.fullRangeTiles - 3] === by[0], `less than all of it within ${w.fullRangeTiles} tiles: ${say}`);
+  assert(by[w.full.rangeTiles - 3] === by[0], `less than all of it within ${w.full.rangeTiles} tiles: ${say}`);
   assert(Math.abs(edge - (by[0] * DRIVEN_BONUS.longShotPct) / 100) <= 2, `${edge} at the very end: ${say}`);
   assert(at(w.rangeTiles, S / 2 + 1) === 0, 'it hits beyond its aimed range');
   return say;

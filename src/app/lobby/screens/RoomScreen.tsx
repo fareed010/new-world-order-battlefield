@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import type { ChatMessage, LobbyState, PlayerId } from '@/shared/types';
 import {
   commandSubState,
@@ -15,6 +15,7 @@ import {
   type FocusTarget,
 } from '../model';
 import { defaultVsAiDifficulty, loadHistory } from '@/lib/history';
+import { getRelay } from '@/lib/relayClient';
 import { lobbyActions, useLobbySession } from '../useLobbyActions';
 import { announce } from '../ui/LiveRegion';
 import NationBoard from '../room/NationBoard';
@@ -26,6 +27,7 @@ import InviteSheet from '../room/InviteSheet';
 import QuickPlayWait from '../room/QuickPlayWait';
 import CommandChain from '../room/CommandChain';
 import NationList from '../room/NationList';
+import { useReadyPress } from '../room/useReadyPress';
 import { ROOM_COLUMNS } from '../shell/LobbyEarth';
 import Button from '../ui/Button';
 
@@ -39,6 +41,34 @@ function subscribePhone(cb: () => void) {
   return () => m.removeEventListener('change', cb);
 }
 const isPhoneNow = () => window.matchMedia(phoneQuery).matches;
+
+/** Is the end of the chat, where the newest line stands, between the top bar and the bottom bar? Then it counts as read. */
+function useInSight(): [(el: HTMLElement | null) => void, boolean] {
+  const [shown, setShown] = useState(false);
+  const watch = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    const o = new IntersectionObserver((seen) => setShown(seen[seen.length - 1].isIntersecting), { rootMargin: '-60px 0px' });
+    o.observe(el);
+    return () => {
+      o.disconnect();
+      setShown(false);
+    };
+  }, []);
+  return [watch, shown];
+}
+
+/** The friends who were asked into this room by "Again with", have not come yet and still can. */
+function useAsked(lobby: LobbyState): readonly string[] {
+  const squad = getRelay().squadAsked(lobby.matchId);
+  const [over, setOver] = useState<string | null>(null);
+  const untilMs = squad?.untilMs;
+  useEffect(() => {
+    if (untilMs === undefined) return;
+    const t = setTimeout(() => setOver(lobby.matchId), untilMs - Date.now());
+    return () => clearTimeout(t);
+  }, [untilMs, lobby.matchId]);
+  return !squad || over === lobby.matchId ? [] : squad.names.filter((n) => !lobby.players.some((p) => p.name === n));
+}
 
 /** The room: nation board, briefing and comms (tabs on phones), plus the CommandBar. */
 export default function RoomScreen({
@@ -71,24 +101,29 @@ export default function RoomScreen({
   // The dense Nation Board, bloc history and map are one press away and stay open once chosen.
   const quick = lobby.settings.quickPlay;
   const alone = !!self && lobby.players.length === 1;
+  const asked = useAsked(lobby);
   const [full, setFull] = useState(false);
   const [tab, setTab] = useState<Tab>('nations');
   const [sheet, setSheet] = useState(false);
   const [expandNation, setExpandNation] = useState<string | null>(null);
   const briefKey = JSON.stringify([lobby.settings, lobby.blocPreview]);
   const [briefSeen, setBriefSeen] = useState(briefKey);
-  const [commsSeen, setCommsSeen] = useState(() => chat.at(-1)?.id ?? 0);
+  const [commsRef, commsInSight] = useInSight();
+  const [chatOpen, setChatOpen] = useState(false);
+  // The numbers of the lines start again in every room, and this screen can outlive one.
+  const [commsSeen, setCommsSeen] = useState(() => ({ room: lobby.matchId, id: chat.at(-1)?.id ?? 0 }));
   const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ nations: null, briefing: null, comms: null });
 
   const maxChatId = chat.at(-1)?.id ?? 0;
+  if (commsSeen.room !== lobby.matchId) setCommsSeen({ room: lobby.matchId, id: 0 });
+  else if (commsInSight && commsSeen.id !== maxChatId) setCommsSeen({ room: lobby.matchId, id: maxChatId });
   const showTab = (t: Tab) => !isPhone || tab === t;
   const changeTab = (t: Tab) => {
     if (tab === 'briefing' || t === 'briefing') setBriefSeen(briefKey);
-    if (tab === 'comms' || t === 'comms') setCommsSeen(maxChatId);
     setTab(t);
   };
   const briefDot = isPhone && tab !== 'briefing' && briefKey !== briefSeen;
-  const commsUnread = isPhone && tab !== 'comms' ? chat.filter((m) => m.fromId !== null && m.id > commsSeen) : [];
+  const commsUnread = commsInSight ? [] : chat.filter((m) => m.fromId !== null && m.fromId !== playerId && m.id > commsSeen.id);
   const commsPrivate = commsUnread.some((m) => m.channel !== undefined && m.channel !== 'all');
 
   // Announce readiness changes and nation joins (polite).
@@ -98,7 +133,7 @@ export default function RoomScreen({
     if (p.ready !== ready.ready || p.sub !== sub) {
       if (sub === 'blocked') {
         const b = blockers.find((x) => !x.id.startsWith('me-'));
-        announce(`All ready, but ${b ? (b.clause ?? b.text) : 'the match cannot start yet'}`);
+        announce(`All ready, but ${b ? (b.clause ?? b.text) : 'the battle cannot start yet'}`);
       }
       else announce(`${ready.ready} of ${ready.total} commanders ready.`);
     }
@@ -112,6 +147,7 @@ export default function RoomScreen({
   // 'Join a nation' from a ready seat: stand down first (the relay refuses it otherwise), then offer the nations.
   const joinAfterStandDown = useRef(false);
   const selfReady = self?.ready ?? false;
+  const pressReady = useReadyPress(selfReady);
   useEffect(() => {
     if (selfReady || !joinAfterStandDown.current) return;
     joinAfterStandDown.current = false;
@@ -142,6 +178,13 @@ export default function RoomScreen({
     }
   };
 
+  const newest = commsUnread.at(-1);
+  const openChat = () => {
+    if (full && isPhone) changeTab('comms');
+    setChatOpen(true);
+    focusLater(() => document.querySelector('[data-room-chat]')?.scrollIntoView({ block: 'end' }));
+  };
+
   const onTabKey = (e: KeyboardEvent, i: number) => {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (!d) return;
@@ -170,10 +213,11 @@ export default function RoomScreen({
       onFix={onFix}
       searching={quick && alone}
       notice={session.unready?.reason}
+      news={newest ? { latest: newest, count: commsUnread.length, onOpen: openChat } : null}
+      asked={alone ? asked : []}
       onPrimary={() => {
         if (sub === 'no-nation') onFix('board');
-        else if (sub === 'not-ready') lobbyActions.setReady(true);
-        else if (sub === 'standing-by' || sub === 'blocked') lobbyActions.setReady(false);
+        else if (sub === 'not-ready' || sub === 'standing-by' || sub === 'blocked') pressReady();
       }}
       onSecondary={sub === 'not-ready' ? () => lobbyActions.selectCountry(null) : undefined}
     />
@@ -189,7 +233,7 @@ export default function RoomScreen({
       type="button"
       aria-expanded={full}
       onClick={() => setFull((f) => !f)}
-      className="menu-act menu-act-small menu-act-plain mb-2 self-start"
+      className="menu-act menu-act-small menu-act-plain mb-2 shrink-0 self-start"
     >
       {full ? 'Fewer details' : 'All details'}
     </button>
@@ -199,7 +243,9 @@ export default function RoomScreen({
     return (
       <>
         <div className={`pointer-events-none! grid flex-1 grid-cols-1 content-start gap-4 pb-4 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)] lg:content-stretch ${ROOM_COLUMNS}`}>
-          <div className="pointer-events-auto flex min-w-0 flex-col gap-4 lg:overflow-y-auto">
+          {/* On a low window the columns scroll above what must stay in reach: "All details" here, the chat's field there. */}
+          <div className="pointer-events-auto flex min-w-0 flex-col gap-4 lg:min-h-0">
+            <div className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto">
             {quick && alone && self && <QuickPlayWait lobby={lobby} self={self} frozen={frozen} />}
             {/* Polish loop 62: 'Add AI & deploy' started the match on a map, mode and AI level the host never saw. */}
             <div className="flex min-h-11 items-center gap-3 text-[14px] text-[var(--text)]">
@@ -211,26 +257,34 @@ export default function RoomScreen({
               )}
             </div>
             <CommandChain lobby={lobby} self={self} pending={pending} canInvite={connected && !frozen} />
-            {!quick && alone && (
+            {asked.length > 0 && (
+              <p role="status" className="text-[14px] text-[var(--text-strong)]">
+                {asked.join(', ')} {asked.length === 1 ? 'has' : 'have'} been asked to join.
+              </p>
+            )}
+            {!quick && alone && asked.length === 0 && (
               // Playtest 12: the one next step for a host on their own.
               <p className="text-[14px] text-[var(--text)]">
                 {blockers.some((b) => b.id === 'nations') ? 'Add AI & deploy starts at once. Or invite friends first.' : 'Deploy vs AI starts at once. Or invite friends first.'}
               </p>
             )}
+            </div>
             {toggle}
           </div>
-          <div className="pointer-events-auto flex min-w-0 flex-col gap-4 lg:col-start-3 lg:overflow-y-auto">
-            <NationList
-              nations={groups.flatMap((g) => g.nations)}
-              lobby={lobby}
-              self={self}
-              pending={pending}
-              target={session.pending === 'selectCountry' ? (session.last?.target ?? null) : null}
-            />
+          <div className="pointer-events-auto flex min-w-0 flex-col gap-4 lg:col-start-3 lg:min-h-0">
+            <div className="min-w-0 lg:min-h-0 lg:overflow-y-auto">
+              <NationList
+                nations={groups.flatMap((g) => g.nations)}
+                lobby={lobby}
+                self={self}
+                pending={pending}
+                target={session.pending === 'selectCountry' ? (session.last?.target ?? null) : null}
+              />
+            </div>
           {isPhone ? (
-            <details className="group min-w-0">
+            <details data-room-chat open={chatOpen} onToggle={(e) => setChatOpen(e.currentTarget.open)} className="group min-w-0 scroll-mb-[150px]">
               <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between menu-word-small bg-[rgba(7,9,11,0.88)] px-4 text-white [&::-webkit-details-marker]:hidden">
-                <span>Comms{chat.some((m) => m.fromId !== null) ? ` (${chat.filter((m) => m.fromId !== null).length})` : ''}</span>
+                <span>Comms{commsUnread.length > 0 && <span className="text-[var(--cta)]"> {commsUnread.length} new</span>}</span>
                 <span aria-hidden className="text-[var(--accent)]">
                   <span className="group-open:hidden">Open +</span>
                   <span className="hidden group-open:inline">Close −</span>
@@ -238,11 +292,13 @@ export default function RoomScreen({
               </summary>
               <div className="flex h-[360px] flex-col">
                 <CommsPanel chat={chat} lobby={lobby} self={self} visible connected={connected && !frozen} />
+                <div ref={commsRef} aria-hidden className="h-px shrink-0" />
               </div>
             </details>
           ) : (
-            <div className="flex min-h-[260px] min-w-0 flex-1 flex-col">
+            <div data-room-chat className="flex min-h-[260px] min-w-0 flex-1 scroll-mb-[90px] flex-col">
               <CommsPanel chat={chat} lobby={lobby} self={self} visible connected={connected && !frozen} />
+              <div ref={commsRef} aria-hidden className="h-px shrink-0" />
             </div>
           )}
           </div>
@@ -318,8 +374,9 @@ export default function RoomScreen({
             onFix={onFix}
           />
         </div>
-        <div className="bf-area-comms bf-col flex min-w-0 flex-col" {...panelProps('comms')} hidden={!showTab('comms')}>
+        <div data-room-chat className="bf-area-comms bf-col flex min-w-0 scroll-mb-[150px] flex-col" {...panelProps('comms')} hidden={!showTab('comms')}>
           <CommsPanel chat={chat} lobby={lobby} self={self} visible={showTab('comms')} connected={connected && !frozen} />
+          <div ref={commsRef} aria-hidden className="h-px shrink-0" />
         </div>
       </div>
 

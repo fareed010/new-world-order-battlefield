@@ -1,15 +1,15 @@
 'use client';
 
-import { describePassive, getCountry, getCountryTechTree, type SuperweaponDefinition } from '@/config/countries';
+import { describePassive, getCountry, playedTree, type CountryTechTree, type SuperweaponDefinition } from '@/config/countries';
 import { getCountryFacts, FACTS_SOURCES, formatGdp } from '@/config/countryFacts';
 import { BASE_UNITS, SUBTILES_PER_TILE, isBaseUnitId } from '@/config/units';
+import { rangeWords } from '@/config/weaponWords';
 import { TICK_RATE_HZ, type CountryId } from '@/shared/types';
 import Stencil from '../ui/Stencil';
 import UnitSprite from '../ui/UnitSprite';
 
-function unitName(id: string, tree: ReturnType<typeof getCountryTechTree>): string {
-  if (isBaseUnitId(id)) return BASE_UNITS[id].name;
-  return tree.units[id]?.name ?? id;
+function unitName(id: string, tree: CountryTechTree): string {
+  return tree.units[id]?.name ?? (isBaseUnitId(id) ? BASE_UNITS[id].name : id);
 }
 
 /** Display-only: subtiles per tick -> tiles per second. */
@@ -32,7 +32,7 @@ function superweaponDetail(sw: SuperweaponDefinition): string {
 /** Passives, exclusive units, superweapon, support powers and real-world facts of one nation. */
 export default function NationIntel({ countryId }: { countryId: CountryId }) {
   const country = getCountry(countryId);
-  const tree = getCountryTechTree(countryId, null, true, true, true, true);
+  const tree = playedTree(countryId);
   const facts = getCountryFacts(countryId);
   const exclusives = tree.unitIds.map((u) => tree.units[u]).filter((u) => u.exclusive);
   return (
@@ -45,7 +45,7 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
             </Stencil>
             <p className="mt-1 text-[13px] text-[var(--text-muted)]">{p.description}</p>
             <ul className="mt-1.5 space-y-0.5">
-              {describePassive(p).map((line) => (
+              {describePassive(p, tree).map((line) => (
                 <li key={line} className="before:mr-2 before:text-[var(--cta)] before:content-['▸']">
                   {line}
                 </li>
@@ -73,7 +73,7 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
                 <Stat label="Armor" value={u.armor} />
                 <Stat label="Speed" value={`${tilesPerSecond(u.speed)} t/s`} />
                 <Stat label="Damage" value={u.weapon ? u.weapon.damage : '—'} />
-                <Stat label="Range" value={u.weapon ? u.weapon.rangeTiles : '—'} />
+                <Stat label="Range" value={u.weapon ? rangeWords(u.weapon) : '—'} />
               </dl>
             </div>
           ))}

@@ -4,11 +4,10 @@ import { BufferGeometry, Mesh, MeshStandardMaterial, Vector2 } from 'three';
 import { Terrain as Tile } from '@/engine';
 import type { Heightfield } from './heightfield';
 import { smoothstep } from './noise';
+import type { Country } from './places';
 import { NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, floats, patchMaterial, patchShader, type SharedUniforms } from './shading';
 
-const HALF_LENGTH = 2.7;
 const HALF_WIDTH = 0.42;
-const ROWS = 22;
 const COLUMNS = 4;
 /** How far a haul road runs beyond its ore field, and the length of one stretch of it, in tiles. */
 const ROAD = 7;
@@ -73,7 +72,7 @@ export function haulRoads(field: Heightfield, blocked: (x: number, z: number) =>
 export class Tracks {
   readonly object: Mesh<BufferGeometry, MeshStandardMaterial>;
 
-  constructor(field: Heightfield, shared: SharedUniforms, built: Uint8Array) {
+  constructor(field: Heightfield, shared: SharedUniforms, { homes: { built }, passages }: Pick<Country, 'homes' | 'passages'>) {
     const { width, height, tiles } = field.grid;
     const position: number[] = [];
     const uv: number[] = [];
@@ -85,7 +84,7 @@ export class Tracks {
       return t === Tile.Water || t === Tile.River || t === Tile.Rock || built[tz * width + tx] === 1;
     };
     /** A road along a line of points; it fades out at both ends. */
-    const pave = (line: readonly { x: number; z: number }[], bend: (v: number) => number) => {
+    const pave = (line: readonly { x: number; z: number }[]) => {
       const start = position.length / 3;
       const length = [0];
       for (let j = 1; j < line.length; j++) length.push(length[j - 1] + Math.hypot(line[j].x - line[j - 1].x, line[j].z - line[j - 1].z));
@@ -96,8 +95,7 @@ export class Tracks {
         const l = Math.hypot(to.x - from.x, to.z - from.z) || 1;
         for (let i = 0; i <= COLUMNS; i++) {
           const u = ((i / COLUMNS) * 2 - 1) * HALF_WIDTH;
-          const off = u + bend(length[j]);
-          position.push(p.x - ((to.z - from.z) / l) * off, 0, p.z + ((to.x - from.x) / l) * off);
+          position.push(p.x - ((to.z - from.z) / l) * u, 0, p.z + ((to.x - from.x) / l) * u);
           uv.push(u, Math.min(length[j], all - length[j]));
         }
         if (!j) return;
@@ -108,18 +106,8 @@ export class Tracks {
         }
       });
     };
-    for (const c of field.crossings) {
-      // As far as the ground is open on each side.
-      const reach = [-1, 1].map((side) => {
-        // The river's own corner tiles do not count: the track leaves between them.
-        let d = 1.1;
-        while (d < HALF_LENGTH && !blocked(c.x + c.dx * side * d, c.z + c.dz * side * d)) d += 0.1;
-        return d;
-      });
-      const line = Array.from({ length: ROWS + 1 }, (_, j) => -reach[0] + ((reach[0] + reach[1]) * j) / ROWS).map((v) => ({ x: c.x + c.dx * v, z: c.z + c.dz * v }));
-      pave(line, (v) => 0.12 * Math.sin((v - reach[0]) * 1.3 + c.x));
-    }
-    for (const road of haulRoads(field, blocked)) pave(road, () => 0);
+    for (const way of passages) pave(way);
+    for (const road of haulRoads(field, blocked)) pave(road);
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', floats(position, 3));
     geometry.setAttribute('normal', floats(position.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));

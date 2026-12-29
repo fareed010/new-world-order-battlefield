@@ -1,6 +1,7 @@
 /** The people, machines and buildings of a picture as a match that is never played: entities the render modules draw. */
 
 import { SUBTILES_PER_TILE, Simulation, Visibility, type Entity } from '@/engine';
+import { NEW_BATTLE } from '@/config/countries';
 import { BASE_STRUCTURES } from '@/config/structures';
 import { Color } from 'three';
 import { nationAccent } from '@/app/theme/nations';
@@ -66,6 +67,7 @@ export class Cast {
 
   constructor(nation: MenuNation, poster: Poster, reducedMotion: boolean) {
     const sim = new Simulation({
+      ...NEW_BATTLE,
       matchId: 'menu',
       matchSeed: 1,
       tickRateHz: TICK_RATE_HZ,
@@ -145,6 +147,8 @@ export class Cast {
       hp: def.hp, maxHp: def.hp, lastFireTick: -1, lastFireTargetId: null, targetId: null,
       // An aircraft with nothing to do would look for a place to land.
       order: route || air ? 'move' : 'idle',
+      // Nobody shoots here: the lamps of active protection are off, as this near they outshine the picture.
+      guard: { left: 0, fullAt: Infinity },
     };
     if (route) this.drivers.push({ unit, route: route.map(place), step: speed / TICK_RATE_HZ, leg: 0 });
     return unit;

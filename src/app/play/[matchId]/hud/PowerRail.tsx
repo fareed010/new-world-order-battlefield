@@ -9,12 +9,13 @@ import { Figure, HudFact, HudLabel, KeyCap, clock } from './ui';
 /** A nation's own two powers, the superweapon, and the Airlift every nation has. */
 const powerKey = (p: Pick<HudPower, 'kind' | 'superweapon'>, i: number): string => (p.superweapon ? 'L' : p.kind === 'airlift' ? 'Y' : 'JK'[i]);
 
-/** A support power's short name; a superweapon's first word. */
+/** A support power's short name, by id; a superweapon's first word says enough, but for this one. */
 const POWER_SHORT: Readonly<Record<string, string>> = {
   airstrike: 'Airstrike',
   recon_drone: 'Recon',
   paratrooper_drop: 'Paradrop',
   emergency_repair: 'Repair',
+  tempest_salvo: 'Storm Shadow',
 };
 export function powerShortName(p: Pick<HudPower, 'id' | 'name'>): string {
   return POWER_SHORT[p.id] ?? p.name.split(' ')[0];
@@ -32,7 +33,7 @@ export default function PowerRail({
   targeting: string | null;
   onSelect: (id: string) => void;
   onExplain: (text: string) => void;
-  /** Phones: tiles share the row's width, and only the power being aimed stays, so the map is clear to aim in. */
+  /** Phones: tiles share the row's width, the longer name taking more of it, and only the power being aimed stays, so the map is clear to aim in. */
   compact?: boolean;
 }) {
   const powers = compact && targeting ? all.filter((p) => p.id === targeting) : all;
@@ -40,7 +41,7 @@ export default function PowerRail({
   // Four tiles share the build cards' width, and leave the commands beside them free.
   const tight = compact || powers.length > 3;
   return (
-    <div role="group" aria-label="Support powers" className="flex justify-end gap-0.5" style={compact ? undefined : { width: DECK_W }}>
+    <div role="group" aria-label="Support powers" data-keep className="flex justify-end gap-0.5" style={compact ? undefined : { width: DECK_W }}>
       {powers.map((p) => {
         const keyCap = powerKey(p, all.indexOf(p));
         const aiming = targeting === p.id;
@@ -68,7 +69,7 @@ export default function PowerRail({
             title={`${p.name}${p.superweapon ? ' (superweapon)' : ''}\n${p.description}\n${usable ? `Press ${keyCap} or click, then click a target. Right-click or Esc cancels.` : why}`}
             data-on={aiming || undefined}
             data-tone={ready && !aiming ? 'ready' : undefined}
-            className={`hud-btn h-11 ${folded ? 'w-auto px-3' : `${tight ? 'min-w-0 max-w-[182px] flex-1' : 'w-[182px]'} px-3 max-[480px]:gap-0.5 max-[480px]:px-1.5 short:gap-1 short:px-1.5 short:max-[760px]:pl-2.5`} justify-start text-left`}
+            className={`hud-btn h-11 ${folded ? 'w-auto px-3' : `${compact ? 'min-w-0 max-w-[182px] flex-auto' : tight ? 'min-w-0 max-w-[182px] flex-1' : p.superweapon ? 'w-auto min-w-[182px] shrink-0' : 'w-[182px] min-w-0'} px-3 max-[480px]:gap-0.5 max-[480px]:px-1.5 short:gap-1 short:px-1.5 short:max-[760px]:pl-2.5`} justify-start text-left`}
           >
             <Glyph id={p.superweapon ? 'superweapon' : p.id} className="h-[22px] w-[22px] max-[480px]:h-[18px] max-[480px]:w-[18px] short:h-[18px] short:w-[18px] short:max-[760px]:hidden" />
             <span className="min-w-0 flex-1">

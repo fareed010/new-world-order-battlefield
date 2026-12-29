@@ -35,7 +35,7 @@ import {
 import { structureDuty, unitDuty } from '@/config/roles';
 import { BASE_UNITS } from '@/config/units';
 import { BASE_STRUCTURES } from '@/config/structures';
-import { COUNTRY_IDS, getCountryTechTree } from '@/config/countries';
+import { COUNTRY_IDS, OLD_MATCH_RULES, getCountryTechTree } from '@/config/countries';
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 import type { Entity } from '../types';
@@ -143,7 +143,7 @@ function checkTables(): void {
   // Exclusive units inherit the duty of the unit they replace (data-driven: every country).
   let inherited = 0;
   for (const cid of COUNTRY_IDS) {
-    const tree = getCountryTechTree(cid);
+    const tree = getCountryTechTree(cid, null, OLD_MATCH_RULES);
     for (const uid of tree.unitIds) {
       const u = tree.units[uid];
       if (u.replaces) {

@@ -14,7 +14,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BIG_COUNTRIES, COUNTRIES, COUNTRY_IDS, EARLIER_COUNTRIES, PARTNER_GRANTS, getCountryTechTree } from '@/config/countries';
+import { BIG_COUNTRIES, COUNTRIES, COUNTRY_IDS, EARLIER_COUNTRIES, OLD_MATCH_RULES, PARTNER_GRANTS, getCountryTechTree } from '@/config/countries';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
 import * as theatre from '@/config/theatre';
 import { QUICK_TEXT } from '@/shared/talk';
@@ -118,7 +118,7 @@ function checkStatsUnchanged(): void {
     ['bigFights', true, false, { ...COUNTRIES, ...BIG_COUNTRIES }, BIG_STATS_FINGERPRINT],
     ['finalRules', true, true, COUNTRIES, FINAL_STATS_FINGERPRINT],
   ] as const) {
-    const trees = Object.fromEntries([...COUNTRY_IDS].sort().map((id) => [id, getCountryTechTree(id, null, false, false, bigFights, finalRules)]));
+    const trees = Object.fromEntries([...COUNTRY_IDS].sort().map((id) => [id, getCountryTechTree(id, null, { ...OLD_MATCH_RULES, bigFights, finalRules })]));
     const got = fnv1a32(canonicalJson(stripText({ countries, trees })));
     if (got !== want) fail(`country stats changed (${rules}: fingerprint ${got}, expected ${want}); M4.3 rewords text only`);
   }

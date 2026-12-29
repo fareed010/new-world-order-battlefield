@@ -49,8 +49,9 @@ import type { QuickId } from './talk';
  *     phrases, and marks on the map.
  * 45 (review round 1): World Crisis: ACCEPT_DEAL.
  * 46 (review of online play): LobbyPlayer.person, and `person` on chat lines and map pings.
+ * 47 (loop 276): MatchConfig.nativeArms. A relay of before would start battles with the common weapons, while every menu names each nation's own.
  */
-export const PROTOCOL_VERSION = 46;
+export const PROTOCOL_VERSION = 47;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -402,8 +403,19 @@ export const PARKED_HOLD_MS = 45_000;
  * 110: (review round 3) World Crisis: drones, cruise missiles and jets whose target is gone go on to the nearest other one their
  *     side knows there; destroyers hunt submarines and submarines large ships (UnitDefinition.hunts); the Navy listens for
  *     submarines (RUN_OP sonar); launchers come with the reserves of Iran. Other matches play as before.
+ * 111: (loops 165-172) eight faults found by attacking the rules: a Naval Yard never shuts its own ships in; a unit does not
+ *     choose a target by itself that is a long way round; a
+ *     MOVE queued during an attack, a capture or boarding comes after it; a harvester sent
+ *     to its refinery with part of a load delivers it; a repair
+ *     power with nothing to mend is not spent; a refinery sells without the price of its harvester while that lives;
+ *     a building may close off one or two empty tiles; ATTACK needs a target that
+ *     the nation sees, or a building that it has seen.
+ * 112: a unit goes for a target on the other element (a ship, for a tank) by the nearest tile it can fire from.
+ * 113: (loop 276) searches for a way share a budget in tiles (PATH_TILES_PER_TICK), not only in number, and whoever looked for a
+ *     tile to fire from gets his way there in the same tick: of a large group sent far the last set off up to a second later.
+ * 114: (loop 285) FPV drones (MatchConfig.drones, src/engine/drones.ts). Matches without the setting play as before.
  */
-export const SIM_VERSION = 110;
+export const SIM_VERSION = 114;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -502,7 +514,7 @@ export const DOMESTIC_PARTNER = 'domestic';
 /**
  * A nation's partner (design (e), backlog M2.9): a country with a partner grant (PARTNER_GRANTS in
  * src/config/countries.ts) or DOMESTIC_PARTNER. Its grant is merged into the nation's tech tree as a
- * third passive (getCountryTechTree(countryId, partnerId)).
+ * third passive (getCountryTechTree).
  */
 export type PartnerId = CountryId | typeof DOMESTIC_PARTNER;
 /**
@@ -1133,6 +1145,10 @@ export interface MatchConfig {
    * and AI levels follow FINAL_AI_DIFFICULTIES. Absent = no, as in every match before SIM_VERSION 96.
    */
   finalRules?: boolean;
+  /** Every nation builds its own weapons (ARSENALS in src/config/arsenal). Absent = the common ones, as in every match before loop 276. */
+  nativeArms?: boolean;
+  /** FPV drones, their teams and what stops them (src/config/arsenal/drones.ts, src/engine/drones.ts). Absent = none, as in every match before SIM_VERSION 114. */
+  drones?: boolean;
   /**
    * World Crisis in this theatre (docs/theatre-design.md); such a config comes from matchConfigFor (src/config/theatre/match.ts).
    * Absent = none of its rules apply, as in every match before SIM_VERSION 101.
@@ -1610,6 +1626,11 @@ export interface LobbyStateMsg {
    * (playtest 11: only a fading chat line said so, then the win came out of nowhere). Absent when none.
    */
   parked?: { id: PlayerId; rejoinMsLeft: number }[];
+  /**
+   * In a quick-play room where somebody is ready: the seats that are not, with the ms until the others go on
+   * without them, relative to this message. Absent when nobody is waited for, and from older relays.
+   */
+  heldUp?: { id: PlayerId; msLeft: number }[];
 }
 
 export interface StartMatchMsg {
@@ -1749,8 +1770,11 @@ export type ErrorCode =
 /** A seat's result of a finished match: its nation among the winners, beaten, or a draw (no winner). */
 export type MatchOutcome = 'win' | 'loss' | 'draw';
 
-/** The host alone, the host and a second person of the own side, most of the others, or somebody because the line held the match up. */
-export type RemovedBy = 'host' | 'side' | 'others' | 'line';
+/**
+ * The host alone, the host and a second person of the own side, most of the others, or somebody because the line held the match up.
+ * 'wait': not ready in a quick-play room when the wait of the others was over (LobbyStateMsg.heldUp).
+ */
+export type RemovedBy = 'host' | 'side' | 'others' | 'line' | 'wait';
 
 export interface ErrorMsg {
   type: 'ERROR';
@@ -1773,7 +1797,7 @@ export interface ErrorMsg {
    * redeployed, so the battle is gone for everyone. Same lookup-miss gate as an unknown room code.
    */
   gone?: true;
-  /** KICKED out of a running World Crisis: who wanted it (absent from older relays). */
+  /** KICKED out of a running World Crisis, or out of a quick-play room for the wait: who wanted it (absent from older relays). */
   removedBy?: RemovedBy;
   /**
    * The request this refuses, where a client waits on that answer (protocol 29, polish loop 46): REGROUP
@@ -1782,6 +1806,9 @@ export interface ErrorMsg {
    */
   re?: ClientMessage['type'];
 }
+
+/** How a RATE_LIMITED starts when a full room may not start, because as many battles run from one network as may. */
+export const TOO_MANY_BATTLES = 'Too many battles are running from your network';
 
 /**
  * Requests that move a socket into another room. The relay tags every ERROR it sends while handling

@@ -15,23 +15,24 @@ import {
   type PowerZone,
   type Simulation,
   type SimState,
+  type FlightEnd,
 } from '@/engine';
 import type { EntityId, PlayerId, TilePos } from '@/shared/types';
-import { setFont } from './hudInk';
+import { setFont, unitSpot } from './hudInk';
 import { drawTheatreGround, drawTheatreSky, drawTheatreSmall, mappedVision } from './theatre2d';
 import { siteGlyph } from '../game3d/siteGlyph';
 import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
 import { MinimapGround, hex } from './minimapGround';
 import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementHint';
-import { ALLY_RING_COLOR, LEAVING_RING_COLOR, RELATION_COLORS, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship, type Relation } from './relations';
-import { AIR_UP, type DrawnPlace } from './drawnAt';
+import { ALLY_RING_COLOR, LEAVING_RING_COLOR, RELATION_COLORS, RELATION_MARKS, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship, type Relation } from './relations';
+import { flatUp, flightUp, type DrawnPlace } from '../game3d/drawnAt';
 import { PX_PER_TILE, commandPitch, stretchY, facingScreenAngle, gridToScreen, gridTransform, type Camera, type GroundProjection, type Point } from './iso';
 import { strokeDashed } from './dashedRoute';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
 import { firstSprite, getSprite, manifestReady, prewarmSprites, spriteMeta, spritePending, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
 import type { AttackEffect } from './matchup';
-import type { WarheadId } from '@/config/units';
+import type { DamageClass, WarheadId } from '@/config/units';
 
 export interface PlacementGhost {
   x: number;
@@ -97,6 +98,8 @@ export interface OrderHover {
   tile: { x: number; y: number } | null;
   /** Attack only: how well the selected units' weapons do against the target (matchup.ts). */
   effect?: AttackEffect;
+  /** Said in place of that: how a drone would fare. */
+  says?: { text: string; color: string };
 }
 
 const ORDER_HOVER_COLOR: Readonly<Record<OrderHover['kind'], string>> = { attack: '#f87171', capture: '#38bdf8', move: '#86efac' };
@@ -106,6 +109,7 @@ const ATTACK_EFFECT_SUFFIX: Readonly<Record<AttackEffect, string>> = { strong: '
 
 /** The hover label and its colour: 'Attack · strong' (green), 'Attack' (red) or 'Attack · weak' (amber). */
 export function orderHoverLabel(order: OrderHover): { text: string; color: string } {
+  if (order.says) return order.says;
   if (order.kind === 'attack' && order.effect) return { text: ORDER_HOVER_LABEL.attack + ATTACK_EFFECT_SUFFIX[order.effect], color: ATTACK_EFFECT_COLOR[order.effect] };
   return { text: ORDER_HOVER_LABEL[order.kind], color: ORDER_HOVER_COLOR[order.kind] };
 }
@@ -117,6 +121,19 @@ export interface Marker {
   bornMs: number;
 }
 
+/** An FPV drone whose flight ended in sight (client-only presentation; subtiles). */
+export interface DroneFx {
+  x: number;
+  y: number;
+  /** Tiles over the ground at which it was drawn. */
+  up: number;
+  /** Its way, a unit vector. */
+  way: { x: number; y: number };
+  why: FlightEnd['why'];
+  bornMs: number;
+}
+export const DRONE_FX_MS = 900;
+
 export const MARKER_LIFETIME_MS = 650;
 
 /** A destroyed unit / structure (client-only presentation; subtile centre, like entityCenter). */
@@ -127,6 +144,8 @@ export interface DeathFx {
   tileW: number;
   tileH: number;
   air: boolean;
+  /** Tiles over the ground at which it was drawn. */
+  up: number;
   bornMs: number;
 }
 /** One blast's life; structures stagger three of them. */
@@ -185,7 +204,10 @@ export interface ShotFx {
   toX: number;
   toY: number;
   toUp: number;
+  /** As it is seen and heard: a second weapon has its own (Arms.at). */
   warhead: WarheadId;
+  /** The class of what it was fired at; null or absent: the ground. */
+  at?: DamageClass | null;
   splashTiles: number;
   damage: number;
   bornMs: number;
@@ -265,6 +287,7 @@ export interface RenderInput {
   /** Recent shots (weapon fx by warhead). */
   shotFx?: readonly ShotFx[];
   /** Recent harvester payouts ('+$N' floaters). */
+  droneFx?: readonly DroneFx[];
   incomeFx?: readonly IncomeFx[];
   /** Superweapon strikes that landed (flash, shockwave, blasts, crater). */
   strikeFx?: readonly StrikeFx[];
@@ -286,9 +309,12 @@ const ROLE_HEIGHT: Record<string, number> = {
 };
 
 /** Screen height (px at zoom 1) of a base defence's gun / launcher above its footprint centre (muzzle origin). */
-export const DEFENCE_MUZZLE_UP: Readonly<Record<number, number>> = { 1: 12, 2: 17 };
+const DEFENCE_MUZZLE_UP: Readonly<Record<number, number>> = { 1: 12, 2: 17 };
 
-const AIR_OFFSET = 22;
+/** Pixels at zoom 1 by which a unit is painted over the ground point under it, and those of a shot that leaves it or meets it. */
+const liftOf = (e: Readonly<Entity>): number => flatUp(flightUp(e));
+export const muzzleUp = (shooter: Readonly<Entity>, up: number): number => (shooter.kind === 'structure' ? (DEFENCE_MUZZLE_UP[shooter.tileW] ?? 12) : flatUp(up) + 4);
+export const hitUp = (target: Readonly<Entity>, up: number): number => (target.kind === 'structure' ? 12 : flatUp(up) + 2);
 
 interface DrawItem {
   /** null = decor (tree / bush / boulder) at grid point (gx, gy). */
@@ -307,7 +333,6 @@ let frameView: ViewArea | null = null;
 /** How far sprites may rise above their footprint (world px at zoom 1): roofs, aircraft, bars. */
 const STRUCTURE_UP_PX = 160;
 const UNIT_UP_PX = 50;
-const AIR_UP_PX = AIR_OFFSET + 50;
 const DECOR_UP_PX = 90;
 const liveStructureIds = new Set<EntityId>();
 const airList: DrawItem[] = [];
@@ -801,14 +826,14 @@ function flushUnitPrewarm(): void {
 const lastUnitSprite = new Map<string, { spr: Sprite; mirror: boolean }>();
 
 /** Screen box of a unit's sprite (sprite px * zoom around the ground anchor), tightened to the body. */
-function spriteUnitBox(art: UnitArt, gx: number, gy: number, air: boolean, z: number): ScreenBox {
+function spriteUnitBox(art: UnitArt, gx: number, gy: number, lift: number, z: number): ScreenBox {
   const m = art.meta;
   const left = art.mirror ? gx - (m.w - m.ax) * z : gx - m.ax * z;
   const w = m.w * z;
   const insetX = w * 0.14;
   const top = gy - m.ay * z + m.h * z * 0.06;
   // Air: the sprite's lower part is the ground shadow; the box wraps only the aircraft above it.
-  const bottom = air ? gy - (AIR_OFFSET - 8) * z : Math.min(gy + (m.h - m.ay) * z, gy + 5 * z);
+  const bottom = lift > 0 ? gy - (lift - 8) * z : Math.min(gy + (m.h - m.ay) * z, gy + 5 * z);
   return { x: left + insetX, y: top, w: w - 2 * insetX, h: Math.max(6 * z, bottom - top) };
 }
 
@@ -817,10 +842,10 @@ function spriteUnitBox(art: UnitArt, gx: number, gy: number, air: boolean, z: nu
  * Matches the sprite when there is one, else the primitive shape drawn by drawUnit.
  */
 export function unitScreenBox(e: Readonly<Entity>, gx: number, gy: number, z: number): ScreenBox {
-  const air = e.layer === 'air';
+  const lift = liftOf(e);
   const art = unitArt(e.typeId, e.facing);
-  if (art) return spriteUnitBox(art, gx, gy, air, z);
-  return primitiveUnitBox(e, gx, air ? gy - AIR_OFFSET * z : gy, air, z);
+  if (art) return spriteUnitBox(art, gx, gy, lift, z);
+  return primitiveUnitBox(e, gx, gy - lift * z, e.layer === 'air', z);
 }
 
 const UNKNOWN_SIZE = { radius: 0.4, height: 0.4 };
@@ -832,10 +857,10 @@ export function unitOnScreen(cam: Camera, e: Readonly<Entity>, tx: number, ty: n
   const view = cam.projection;
   const air = e.layer === 'air';
   if (view?.unitAt?.(e.id, drawn)) [tx, ty] = [drawn.x, drawn.y];
-  else drawn.up = air ? AIR_UP : 0;
+  else drawn.up = flightUp(e);
   const ground = gridToScreen(cam, tx, ty);
-  if (!view) return { ground, body: { x: ground.x, y: ground.y - (air ? AIR_OFFSET * cam.zoom : 0) }, box: unitScreenBox(e, ground.x, ground.y, cam.zoom) };
-  const { radius, height } = view.unitSize(e.typeId) ?? UNKNOWN_SIZE;
+  if (!view) return { ground, body: { x: ground.x, y: ground.y - liftOf(e) * cam.zoom }, box: unitScreenBox(e, ground.x, ground.y, cam.zoom) };
+  const { radius, height } = view.unitSize(e) ?? UNKNOWN_SIZE;
   const px = view.pxPerTile(tx, ty);
   const base = air ? view.toScreen(tx, ty, drawn.up) : ground;
   const pitch = commandPitch(cam.zoom);
@@ -1867,12 +1892,12 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
   const g = gridToScreen(cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
   const color = inp.colorOf(e.ownerId);
   const selected = inp.selection.has(e.id);
-  const lift = air ? AIR_OFFSET * z : 0;
+  const lift = liftOf(e);
   const sx = g.x;
-  const sy = g.y - lift;
+  const sy = g.y - lift * z;
 
   const art = unitArt(e.typeId, e.facing);
-  const box = art ? spriteUnitBox(art, g.x, g.y, air, z) : primitiveUnitBox(e, sx, sy, air, z);
+  const box = art ? spriteUnitBox(art, g.x, g.y, lift, z) : primitiveUnitBox(e, sx, sy, air, z);
   const spr = art ? getSprite(art.key, color) : null;
   const lastKey = `${e.typeId}|${e.ownerId}`;
   // Art still loading: draw this type's last sprite for this owner (another facing or the previous
@@ -2313,6 +2338,28 @@ function drawBlast(ctx: CanvasRenderingContext2D, blast: Sprite | null, x: numbe
  * shell then a large blast and a ground ring of the splash radius. Wall-clock lifetimes, so fast game
  * speeds no longer flicker. Reduced motion: no travel, the impact only. Visibility per shotParts.
  */
+/** A drone that hit or was shot bursts; one without a signal goes down in a wisp of smoke. */
+function drawDroneEnds(inp: RenderInput): void {
+  const { ctx, cam } = inp;
+  const blast = getSprite('fx/explosion');
+  for (const d of inp.droneFx ?? []) {
+    const t = (inp.nowMs - d.bornMs) / DRONE_FX_MS;
+    if (t < 0 || t >= 1) continue;
+    const burst = d.why === 'hit' || d.why === 'stopped' || d.why === 'shot' || d.why === 'slipped';
+    const p = shotPoint(cam, d.x, d.y, burst ? d.up : d.up * (1 - t));
+    ctx.save();
+    if (burst) drawBlast(ctx, blast, p.x, p.y, t, d.why === 'hit' ? 0.8 : 0.45, cam.zoom);
+    else {
+      ctx.globalAlpha = 0.7 * (1 - t);
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, (3 + 5 * t) * cam.zoom, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
 function drawShots(inp: RenderInput): void {
   const list = inp.shotFx;
   if (!list?.length) return;
@@ -2487,11 +2534,11 @@ function drawDeathFx(inp: RenderInput): void {
   const { ctx, cam } = inp;
   const blast = getSprite('fx/explosion');
   ctx.save();
-  const one = (gx: number, gy: number, air: boolean, age: number, scale: number) => {
+  const one = (gx: number, gy: number, up: number, age: number, scale: number) => {
     if (age < 0 || age >= DEATH_BLAST_MS) return;
     const t = age / DEATH_BLAST_MS;
     const p = gridToScreen(cam, gx, gy);
-    if (air) p.y -= AIR_OFFSET * cam.zoom;
+    p.y -= flatUp(up) * cam.zoom;
     const s = (0.5 + 0.9 * t) * scale * cam.zoom;
     if (frameView && !screenBoxInView(frameView, p.x, p.y, p.x, p.y, 40 * s)) return;
     ctx.globalAlpha = 1 - t * t;
@@ -2507,9 +2554,9 @@ function drawDeathFx(inp: RenderInput): void {
     const age = inp.nowMs - f.bornMs;
     const gx = f.x / SUBTILES_PER_TILE;
     const gy = f.y / SUBTILES_PER_TILE;
-    if (f.size === 'small') one(gx, gy, f.air, age, 0.8);
+    if (f.size === 'small') one(gx, gy, f.up, age, 0.8);
     else
-      LARGE_BLASTS.forEach(([ox, oy], k) => one(gx + ox * f.tileW, gy + oy * f.tileH, false, age - k * LARGE_BLAST_STAGGER_MS, 1.3));
+      LARGE_BLASTS.forEach(([ox, oy], k) => one(gx + ox * f.tileW, gy + oy * f.tileH, 0, age - k * LARGE_BLAST_STAGGER_MS, 1.3));
   }
   ctx.restore();
 }
@@ -2612,8 +2659,7 @@ function drawHitFlash(inp: RenderInput): void {
     } else {
       const lp = lerpPosition(e, inp.alpha);
       p = gridToScreen(cam, lp.x / SUBTILES_PER_TILE, lp.y / SUBTILES_PER_TILE);
-      if (e.layer === 'air') p.y -= AIR_OFFSET * cam.zoom;
-      p.y -= 6 * cam.zoom;
+      p.y -= (liftOf(e) + 6) * cam.zoom;
       r = 12 * cam.zoom;
     }
     if (frameView && !screenBoxInView(frameView, p.x, p.y, p.x, p.y, r)) continue;
@@ -3160,7 +3206,7 @@ export function renderFrame(given: RenderInput): void {
     const ty = e.y / SUBTILES_PER_TILE;
     // Structures are anchored at their top-left corner, units at their centre.
     if (e.kind === 'structure') return gridBoxInView(range, tx, ty, e.tileW, e.tileH, STRUCTURE_UP_PX);
-    return gridBoxInView(range, tx - 0.5, ty - 0.5, 1, 1, e.layer === 'air' ? AIR_UP_PX : UNIT_UP_PX);
+    return gridBoxInView(range, tx - 0.5, ty - 0.5, 1, 1, UNIT_UP_PX + liftOf(e));
   };
   liveStructureIds.clear();
   for (const e of st.entities) {
@@ -3199,6 +3245,7 @@ export function renderFrame(given: RenderInput): void {
   }
   for (const item of airList) drawUnit(inp, item.e as Entity, true);
   drawShots(inp);
+  drawDroneEnds(inp);
   drawHitFlash(inp);
   drawDeathFx(inp);
   drawCompleteFx(inp);
@@ -3292,7 +3339,7 @@ function drawGroundRing(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, 
   const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
   const rx = Math.max(8, box.w * 0.62);
   const ry = rx * (stretchY(cam) / 2);
-  const color = selected ? SELECT_COLOR : rel === 'enemy' ? ENEMY_RING_COLOR : rel === 'ally' ? ALLY_RING_COLOR : rel === 'leaving' ? LEAVING_RING_COLOR : inp.colorOf(e.ownerId);
+  const color = selected ? SELECT_COLOR : rel === 'enemy' ? ENEMY_RING_COLOR : rel === 'ally' ? ALLY_RING_COLOR : rel === 'leaving' ? LEAVING_RING_COLOR : inp.relationColors ? RELATION_MARKS.self : inp.colorOf(e.ownerId);
   const arc = (from: number, to: number) => {
     ctx.beginPath();
     ctx.ellipse(at.x, at.y, rx, ry, 0, from, to);
@@ -3434,15 +3481,58 @@ export interface MinimapLayout {
   /** CSS size of the minimap canvas. */
   width: number;
   height: number;
-  /** World px -> minimap px scale and offset: mx = (wx - minX) * k, my = wy * k. */
+  /** World px -> minimap px scale and offset: mx = (wx - minX) * k, my = (wy - minY) * k. Go through minimapPoint and minimapGrid. */
   k: number;
   minX: number;
+  minY: number;
 }
 
+/** Free room around the land, as a share of the panel on each side. */
+const MINIMAP_MARGIN = 0.04;
+/** World px of the box around the land and the starting places of a map, by its terrain (which keeps its coasts for the whole match). */
+const landBoxes = new WeakMap<Uint8Array, { x0: number; y0: number; x1: number; y1: number }>();
+
+function landBox(st: SimState): { x0: number; y0: number; x1: number; y1: number } {
+  const known = landBoxes.get(st.tiles);
+  if (known) return known;
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const take = (x: number, y: number) => {
+    box.x0 = Math.min(box.x0, (x - y - 1) * 32);
+    box.x1 = Math.max(box.x1, (x - y + 1) * 32);
+    box.y0 = Math.min(box.y0, (x + y) * 16);
+    box.y1 = Math.max(box.y1, (x + y + 2) * 16);
+  };
+  for (let i = 0; i < st.tiles.length; i++) if (st.tiles[i] !== Terrain.Water) take(i % st.width, Math.floor(i / st.width));
+  for (const p of st.players) take(p.spawn.x, p.spawn.y);
+  landBoxes.set(st.tiles, box);
+  return box;
+}
+
+/**
+ * The land and the starting places as large as the panel allows, the open sea around them left out. What is out there
+ * stands on the edge (minimapPoint with `keep`).
+ */
 export function minimapLayout(st: SimState, cssW: number): MinimapLayout {
-  const worldW = (st.width + st.height) * 32;
-  const k = cssW / worldW;
-  return { width: cssW, height: Math.round((st.width + st.height) * 16 * k), k, minX: -st.height * 32 };
+  const whole = (st.width + st.height) * 32;
+  const height = Math.round(cssW / 2);
+  const box = landBox(st);
+  const free = 1 - 2 * MINIMAP_MARGIN;
+  const k = Math.max(cssW / whole, Math.min((cssW * free) / (box.x1 - box.x0), (height * free) / (box.y1 - box.y0)));
+  return { width: cssW, height, k, minX: (box.x0 + box.x1 - cssW / k) / 2, minY: (box.y0 + box.y1 - height / k) / 2 };
+}
+
+/** Where a place (tile units) is on the minimap, in CSS px. `keep`: no nearer to the edge than this, for what must not be lost at sea. */
+export function minimapPoint(L: MinimapLayout, gx: number, gy: number, keep?: number): { x: number; y: number } {
+  const x = ((gx - gy) * 32 - L.minX) * L.k;
+  const y = ((gx + gy) * 16 - L.minY) * L.k;
+  return keep === undefined ? { x, y } : { x: Math.max(keep, Math.min(L.width - keep, x)), y: Math.max(keep, Math.min(L.height - keep, y)) };
+}
+
+/** The place (tile units) under a point of the minimap. */
+export function minimapGrid(L: MinimapLayout, mx: number, my: number): { x: number; y: number } {
+  const a = (mx / L.k + L.minX) / 32;
+  const b = (my / L.k + L.minY) / 16;
+  return { x: (a + b) / 2, y: (b - a) / 2 };
 }
 
 /** Minimap with radar offline: blank scanline panel (no terrain, units or camera box). */
@@ -3489,10 +3579,10 @@ export function renderMinimap(
   if (!ctx) return L;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, pw, ph);
-  // grid -> minimap device px: mx = ((tx - ty) * 32 - minX) * k * dpr ; my = (tx + ty) * 16 * k * dpr
+  // grid -> minimap device px, as minimapPoint
   const s = L.k * dpr;
-  ctx.setTransform(32 * s, 16 * s, -32 * s, 16 * s, -L.minX * s, 0);
-  const unitDots: { gx: number; gy: number; color: string; own: boolean; hit: boolean }[] = [];
+  ctx.setTransform(32 * s, 16 * s, -32 * s, 16 * s, -L.minX * s, -L.minY * s);
+  const unitDots: { gx: number; gy: number; color: string; own: boolean; enemy: boolean; hit: boolean }[] = [];
 
   // Hostile-only borders, as on the main view: no edge between two allies' territories.
   const { owners } = sim.getTerritory();
@@ -3507,39 +3597,41 @@ export function renderMinimap(
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(ground, 0, 0);
 
-  for (const e of st.entities) {
-    if (e.hp <= 0 || e.transportId !== null) continue;
+  /** A building on its ground; one out at sea, beyond the panel, as a dot on the edge. */
+  const building = (e: { x: number; y: number; tileW: number; tileH: number; ownerId: PlayerId }, own: boolean) => {
     const tx = Math.floor(e.x / SUBTILES_PER_TILE);
     const ty = Math.floor(e.y / SUBTILES_PER_TILE);
+    const at = minimapPoint(L, tx + e.tileW / 2, ty + e.tileH / 2);
+    if (at.x < 0 || at.y < 0 || at.x > L.width || at.y > L.height) {
+      unitDots.push({ gx: tx + e.tileW / 2, gy: ty + e.tileH / 2, color: colorOf(e.ownerId), own, enemy: !own, hit: false });
+      return;
+    }
+    ctx.fillStyle = colorOf(e.ownerId);
+    ctx.fillRect(tx, ty, e.tileW, e.tileH);
+  };
+  for (const e of st.entities) {
+    if (e.hp <= 0 || e.transportId !== null) continue;
     if (e.kind === 'structure') {
       // Own and allied structures live; enemy structures are drawn from memory below.
-      if (!seesAsOwn(sim, localNationId, e.ownerId)) continue;
-      ctx.fillStyle = colorOf(e.ownerId);
-      ctx.fillRect(tx, ty, e.tileW, e.tileH);
+      if (seesAsOwn(sim, localNationId, e.ownerId)) building(e, true);
     } else {
       if (!isEntityVisibleTo(sim, vis, localNationId, e)) continue;
-      // Collected and drawn as round screen-space dots on top of structures (below).
-      unitDots.push({ gx: e.x / SUBTILES_PER_TILE, gy: e.y / SUBTILES_PER_TILE, color: colorOf(e.ownerId), own: seesAsOwn(sim, localNationId, e.ownerId), hit: st.tick - e.lastHitTick < HIT_BLIP_TICKS });
+      // Collected and drawn in screen space on top of structures (below).
+      unitDots.push({ gx: e.x / SUBTILES_PER_TILE, gy: e.y / SUBTILES_PER_TILE, color: colorOf(e.ownerId), own: seesAsOwn(sim, localNationId, e.ownerId), enemy: relationOf(sim, localNationId, e.ownerId) === 'enemy', hit: st.tick - e.lastHitTick < HIT_BLIP_TICKS });
     }
   }
+  // Enemy structures as last seen (memory is refreshed with current vision before this call; it never
+  // holds allied structures).
+  for (const m of memory.values()) building(m, false);
   // The enemy's on top: they are what the map is looked at for.
   unitDots.sort((a, b) => Number(b.own) - Number(a.own));
 
-  // Enemy structures as last seen (memory is refreshed with current vision before this call; it never
-  // holds allied structures).
-  for (const m of memory.values()) {
-    ctx.fillStyle = colorOf(m.ownerId);
-    ctx.fillRect(Math.floor(m.x / SUBTILES_PER_TILE), Math.floor(m.y / SUBTILES_PER_TILE), m.tileW, m.tileH);
-  }
-
-  // Unit dots in the owning player's faction color, outlined so they stand out over same-colored bases.
+  // Units in the owning player's faction color, outlined so they stand out over same-colored bases; enemies are triangles.
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const dotR = Math.max(2.3, Math.min(4.5, L.width / 125));
   for (const d of unitDots) {
-    const mx = ((d.gx - d.gy) * 32 - L.minX) * L.k;
-    const my = (d.gx + d.gy) * 16 * L.k;
-    ctx.beginPath();
-    ctx.arc(mx, my, dotR, 0, Math.PI * 2);
+    const { x: mx, y: my } = minimapPoint(L, d.gx, d.gy, dotR + 1);
+    unitSpot(ctx, mx, my, dotR, d.enemy);
     ctx.fillStyle = d.color;
     ctx.fill();
     ctx.lineWidth = 1;
@@ -3553,12 +3645,13 @@ export function renderMinimap(
     ctx.stroke();
   }
 
-  drawTheatreSmall(ctx, sim, localNationId, (x, y) => ({ x: ((x - y) * 32 - L.minX) * L.k, y: (x + y) * 16 * L.k }), colorOf, (x, y) => vis[y * st.width + x] === Visibility.Visible);
+  drawTheatreSmall(ctx, sim, localNationId, (x, y) => minimapPoint(L, x, y, 6), colorOf, (x, y) => vis[y * st.width + x] === Visibility.Visible);
 
   if (rider) {
     const [dx, dy] = [Math.cos(rider.yaw), Math.sin(rider.yaw)];
     ctx.save();
-    ctx.translate(((rider.x - rider.y) * 32 - L.minX) * L.k, (rider.x + rider.y) * 16 * L.k);
+    const at = minimapPoint(L, rider.x, rider.y, 8);
+    ctx.translate(at.x, at.y);
     ctx.rotate(Math.atan2((dx + dy) * 16, (dx - dy) * 32));
     ctx.beginPath();
     ctx.moveTo(11, 0);
@@ -3580,7 +3673,10 @@ export function renderMinimap(
     ctx.strokeStyle = 'rgba(255,255,255,0.9)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (const q of quad) ctx.lineTo(((q.x - q.y) * 32 - L.minX) * L.k, (q.x + q.y) * 16 * L.k);
+    for (const q of quad) {
+      const at = minimapPoint(L, q.x, q.y);
+      ctx.lineTo(at.x, at.y);
+    }
     ctx.closePath();
     ctx.stroke();
     return L;
@@ -3590,6 +3686,6 @@ export function renderMinimap(
   const halfH = cam.viewH / 2 / cam.zoom;
   ctx.strokeStyle = 'rgba(255,255,255,0.9)';
   ctx.lineWidth = 1;
-  ctx.strokeRect((cam.x - halfW - L.minX) * L.k + 0.5, (cam.y - halfH) * L.k + 0.5, halfW * 2 * L.k, halfH * 2 * L.k);
+  ctx.strokeRect((cam.x - halfW - L.minX) * L.k + 0.5, (cam.y - halfH - L.minY) * L.k + 0.5, halfW * 2 * L.k, halfH * 2 * L.k);
   return L;
 }

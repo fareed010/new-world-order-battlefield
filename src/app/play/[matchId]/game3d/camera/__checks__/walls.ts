@@ -6,7 +6,7 @@ import { PerspectiveCamera, Texture, Triangle, Vector3, type BufferAttribute, ty
 import { Terrain as Tile } from '@/engine';
 import { getMapDefinition } from '@/config/maps';
 import { loadMapDefinition } from '@/engine/map';
-import type { Frame, ModuleContext } from '../../contract';
+import type { Frame, ModuleContext, OwnedUnit } from '../../contract';
 import { climateOf } from '../../terrain/climate';
 import { buildCover } from '../../terrain/cover';
 import { Furniture } from '../../terrain/furniture';
@@ -130,20 +130,21 @@ for (const id of ['gbr', 'irn', 'jpn'] as const) {
   const roof = 0.3;
   const size = { radius: 0.45, height: roof };
   const anchors = { muzzles: [], eye: new Vector3(0.12, 0.34, 0), boomLength: 1.8, boomHeight: 0.65, hasTurret: true, motion: 'tracked', eyeOn: 'turret', turretPivot: new Vector3() };
-  const crowd = Array.from({ length: 24 }, (_, i) => ({ id: i + 2, typeId: 'tank', x: 40 + (i % 5) * 0.85 - 1.7, z: 40 + Math.floor(i / 5) * 0.5 - 1 })).filter((o) => Math.hypot(o.x - 40, o.z - 40) > 0.4);
+  const crowd = Array.from({ length: 24 }, (_, i) => ({ id: i + 2, typeId: i % 3 ? 'tank' : 'truck', x: 40 + (i % 5) * 0.85 - 1.7, z: 40 + Math.floor(i / 5) * 0.5 - 1 })).filter((o) => Math.hypot(o.x - 40, o.z - 40) > 0.4);
   const at = new Vector3();
-  for (const [name, slope, others, up] of [['alone', 0, [], 0.5], ['in a crowd', 0, crowd, 0.5], ['before a hill', 0.3, [], 0.5], ['in a crowd before a hill', 0.3, crowd, 0.2]] as const) {
+  for (const [name, slope, others, up, side] of [['alone', 0, [], 0.5, 'own'], ['in a crowd', 0, crowd, 0.5, 'own'], ['among enemies', 0, crowd, 0.5, 'enemy'], ['before a hill', 0.3, [], 0.5, 'own'], ['in a crowd before a hill', 0.3, crowd, 0.5, 'own'], ['among enemies before a hill', 0.3, crowd, 0.2, 'enemy']] as const) {
     const heightAt = (x: number) => (40 - x) * slope;
     const poseOf = (id: number) => others.find((o) => o.id === id) ?? { x: 40, z: 40 };
+    // Among the own ones are trucks, twice as tall.
     const units = {
       pose: (id: number, out: { x: number }) => !!Object.assign(out, { yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 }, { x: poseOf(id).x, z: poseOf(id).z, y: heightAt(poseOf(id).x) }),
       anchors: () => anchors,
-      sizeOf: () => size,
+      sizeOf: ({ typeId }: OwnedUnit) => (side === 'own' && typeId === 'truck' ? { radius: 0.8, height: 2 * roof } : size),
     };
     const rig = create({ terrain: { waterLevel: -100, heightAt }, modules: { units } } as unknown as ModuleContext);
     const camera = new PerspectiveCamera(50, 16 / 9);
     const view = { mode: 'third', followId: 1, lookYaw: 0, lookPitch: 0, sight: 0, focusX: 0, focusZ: 0, altitude: 0, globeBlend: 0 };
-    const frame = { view, camera, cam: { x: 0, y: 0, zoom: 1, viewW: 1600, viewH: 900 }, dt: 0.016, nowMs: 0, reducedMotion: true, units: others.map((o) => ({ ...o, x: o.x * 256, y: o.z * 256 })), structures: [], remembered: [], sim: { getEntity: () => ({ id: 1, typeId: 'tank', lastFireTick: 0 }), getUnitDef: () => undefined }, fx: { hits: new Map(), shots: [], deaths: [], strikes: [] } } as unknown as Frame;
+    const frame = { view, camera, cam: { x: 0, y: 0, zoom: 1, viewW: 1600, viewH: 900 }, dt: 0.016, nowMs: 0, reducedMotion: true, relationOf: () => side, units: others.map((o) => ({ ...o, x: o.x * 256, y: o.z * 256 })), structures: [], remembered: [], sim: { getEntity: () => ({ id: 1, typeId: 'tank', lastFireTick: 0 }), getUnitDef: () => undefined }, fx: { hits: new Map(), shots: [], deaths: [], strikes: [] } } as unknown as Frame;
     let lowest = 1;
     let widest = 0;
     for (view.lookPitch = -1.05; view.lookPitch <= up; view.lookPitch += 0.05) {
@@ -152,6 +153,11 @@ for (const id of ['gbr', 'irn', 'jpn'] as const) {
       lowest = Math.min(lowest, at.y);
       widest = Math.max(widest, camera.fov);
     }
+    // As a ride begins, all of the unit is over the line of keys, whatever of its own army is parked round it.
+    view.lookPitch = -0.16;
+    rig.update(frame);
+    const under = at.set(40, heightAt(40), 40).project(camera).y;
+    if (side === 'own') assert(under > -0.6, `${name}: a ride begins with the ground under the unit at ${under.toFixed(2)} (-1 = bottom of the picture): half of it is out of the picture`);
     // On a phone held upright the unit stands over the buttons, which begin 0.41 of half the height below the middle.
     camera.aspect = 390 / 844;
     camera.updateProjectionMatrix();

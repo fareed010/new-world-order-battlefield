@@ -34,5 +34,8 @@ export function graphicsQuality(choice: GraphicsChoice, touchScreen: boolean): Q
 /** The player has ridden a unit before: the prompt that shows how has done its work. */
 export const hasRidden = localStore<boolean>('rts.hasRidden', () => false, (raw) => (typeof raw === 'boolean' ? raw : null));
 
+/** The player has flown down from orbit to a battle before: the next flights are short. */
+export const hasLanded = localStore<boolean>('rts.hasLanded', () => false, (raw) => (typeof raw === 'boolean' ? raw : null));
+
 /** Numbers that rise from what the ridden unit hits. */
 export const damageNumbers = localStore<boolean>('rts.damageNumbers', () => true, (raw) => (typeof raw === 'boolean' ? raw : null));

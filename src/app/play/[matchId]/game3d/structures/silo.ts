@@ -8,7 +8,7 @@ import type { COUNTRIES } from '@/config/countries';
 import type { PaintName } from './props';
 
 export type SuperweaponId = (typeof COUNTRIES)[keyof typeof COUNTRIES]['superweapon']['id'];
-export type Drill = 'rocket' | 'battery' | 'cells' | 'rack' | 'uplink' | 'coil' | 'fan' | 'flares' | 'canisters';
+export type Drill = 'rocket' | 'battery' | 'cells' | 'rack' | 'uplink' | 'coil' | 'fan' | 'flares' | 'canisters' | 'signal' | 'pairs' | 'drones';
 
 /** One rocket, barrel, flare or canister: where it stands from the middle of the silo, and when it goes. */
 export interface Shot {
@@ -56,11 +56,15 @@ export const SEAT = {
   fan: { y: 1.2 },
   flares: { y: 0.68, r: 0.27 },
   canisters: { y: 0.7, r: 0.27 },
+  pairs: { y: 0.08, r: 0.27 },
+  drones: { x: -0.23, y: 0.1, apart: 0.115 },
 } as const;
 
 /** Elevation of rockets in a rack and of the barrels of a battery, in radians. */
 export const RACK_UP = 0.95;
 export const BARREL_UP = 1.12;
+/** The same of drones on their rack. */
+export const DRONES_UP = 0.6;
 export const KICK = 0.17;
 
 /** A missile thrown out of its cell: how high, how fast, when its motor lights, and its thrust along and up. */
@@ -90,7 +94,7 @@ export function fly(drill: Drill, s: number, out: Way): Way {
     return out;
   }
   const way = 0.5 * THRUST * s * s;
-  out.lean = drill === 'rack' ? Math.PI / 2 - RACK_UP : 0;
+  out.lean = drill === 'rack' ? Math.PI / 2 - RACK_UP : drill === 'drones' ? Math.PI / 2 - DRONES_UP : 0;
   out.along = way * Math.sin(out.lean);
   out.up = way * Math.cos(out.lean);
   return out;
@@ -127,15 +131,37 @@ export const MECHANISMS: Readonly<Record<SuperweaponId, Mechanism>> = {
   plateau_dust_front: { drill: 'fan', leaves: 4, turn: Math.PI / 4, paint: 'sand', light: [1, 0.62, 0.25], fires: 11, vent: 11.5, lasts: 14.5, shots: [] },
 };
 
+/** Three pairs side by side, and a stack of eight that goes from the top. */
+const PAIRS = [0, 1, 2].flatMap((i) => [0, 1].map((j) => ({ x: Math.cos(((i + j * 3) / 6) * Math.PI * 2) * SEAT.pairs.r, y: SEAT.pairs.y, z: Math.sin(((i + j * 3) / 6) * Math.PI * 2) * SEAT.pairs.r, at: 0.1 + i * 0.62 })));
+const STACK = Array.from({ length: 8 }, (_, i): Shot => ({ x: 0, y: SEAT.drones.apart * (7 - i), z: 0, at: 0.3 + i }));
+
+/**
+ * The sites of nations whose own weapons are switched on, where what comes down is not what the site above would send
+ * (src/app/arsenal/calls.ts). The rest keep theirs: flares call transports, and eight missiles leave their cells.
+ */
+export const OWN_MECHANISMS = {
+  // The bomber is far away: the dish only calls it.
+  orbital_lance: { ...MECHANISMS.orbital_lance, drill: 'signal' },
+  // Six slim missiles, two by two, as they fall.
+  tsar_bombardment: { drill: 'pairs', leaves: 2, turn: 0, paint: 'plate', light: [1, 0.4, 0.1], fires: 5.8, vent: 5.9, lasts: 8.6, shots: PAIRS },
+  // One drone a second until the wave is over.
+  plateau_dust_front: { drill: 'drones', leaves: 2, turn: Math.PI / 2, paint: 'sand', light: [1, 0.62, 0.25], fires: 11.7, vent: 11.8, lasts: 13.6, shots: STACK },
+} as const satisfies Readonly<Partial<Record<SuperweaponId, Mechanism>>>;
+
 /** For a site without an owner. */
 export const PLAIN: Mechanism = MECHANISMS.tsar_bombardment;
 
-export const mechanismOf = (id: string): Mechanism => (Object.hasOwn(MECHANISMS, id) ? MECHANISMS[id as SuperweaponId] : PLAIN);
+export function mechanismOf(id: string, own = false): Mechanism {
+  const table: Readonly<Partial<Record<string, Mechanism>>> = own ? { ...MECHANISMS, ...OWN_MECHANISMS } : MECHANISMS;
+  return table[id] ?? PLAIN;
+}
 
 const way: Way = { along: 0, up: 0, lean: 0 };
+/** Ways in which something flies off. */
+const FLIES: readonly Drill[] = ['rocket', 'cells', 'rack', 'pairs', 'drones'];
 /** How far from its silo the furthest thing in the air is `t` seconds after the order, in tiles. */
 export function flownFar({ drill, shots, lasts }: Mechanism, t: number): number {
-  if (t > lasts || !(drill === 'rocket' || drill === 'cells' || drill === 'rack')) return 0;
+  if (t > lasts || !FLIES.includes(drill)) return 0;
   let far = 0;
   for (const s of shots) {
     if (t - s.at > FLIGHT_S) continue;

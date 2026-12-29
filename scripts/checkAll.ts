@@ -39,8 +39,8 @@ interface Part {
   run: string;
   args: string[];
 }
-/** A fresh copy of one module per case needs `require`'s own cache, which a compiled program lacks. */
-const UNCOMPILED: readonly string[] = ['src/app/audio/__checks__/settings.ts'];
+/** A fresh copy of one module per case needs `require`'s own cache, and a page's styles and pictures its extensions: a compiled program has neither. */
+const uncompiled = (file: string): boolean => /require\.cache|createRequire|\.extensions/.test(readFileSync(path.join(ROOT, file), 'utf8'));
 const DET = 'src/engine/__checks__/determinism.ts';
 const relayFiles = checkFiles(ROOT);
 const detParts = execFileSync(path.join(BIN, 'tsx'), [DET, '--parts'], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n');
@@ -60,7 +60,7 @@ const parts: Part[] = [
   ...detParts.map((p) => ({ name: `det:${p}`, run: DET, args: [`--part=${p}`] })),
   { name: 'typecheck:app', run: 'tsc', args: ['--noEmit'] },
   { name: 'typecheck:server', run: 'tsc', args: ['--noEmit', '-p', 'server/tsconfig.json'] },
-  { name: 'lint', run: 'eslint', args: ['--cache', '--cache-strategy', 'content', '--cache-location', 'node_modules/.cache/eslint/'] },
+  { name: 'lint', run: 'eslint', args: ['--max-warnings', '0', '--cache', '--cache-strategy', 'content', '--cache-location', 'node_modules/.cache/eslint/'] },
   { name: 'crisis', run: 'tsx', args: ['scripts/crisis.ts', '--matches=1', '--ticks=9600', '--check'] },
   ...relayFiles.map((f) => ({ name: `relay:${f}`, run: f, args: [] })),
 ]
@@ -71,7 +71,7 @@ const parts: Part[] = [
 const done: { name: string; ok: boolean; s: number }[] = [];
 const command = (p: Part, bundle: CheckBundle): [string, string[]] => {
   if (!/\.tsx?$/.test(p.run)) return [path.join(BIN, p.run), p.args];
-  if (UNCOMPILED.includes(p.run)) return [path.join(BIN, 'tsx'), [p.run, ...p.args]];
+  if (uncompiled(p.run)) return [path.join(BIN, 'tsx'), [p.run, ...p.args]];
   return [process.execPath, ['--enable-source-maps', bundle.program(p.run), ...p.args]];
 };
 const run = (p: Part, bundle: CheckBundle) =>
@@ -98,7 +98,7 @@ async function main(): Promise<void> {
   await acquireLock('check', ([pid]) => console.log(`waiting for another check:all (pid ${pid}) to finish`));
   ensureRouteTypes(ROOT);
   const t0 = performance.now();
-  const bundle = await bundleChecks(ROOT, [DET, ...relayFiles.filter((f) => !UNCOMPILED.includes(f))]);
+  const bundle = await bundleChecks(ROOT, [DET, ...relayFiles.filter((f) => !uncompiled(f))]);
   process.on('exit', () => bundle.dispose());
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => process.exit(1));
   const queue = [...parts];

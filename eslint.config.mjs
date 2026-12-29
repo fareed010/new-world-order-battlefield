@@ -19,16 +19,21 @@ const eslintConfig = defineConfig([
           message: "aria-label is ignored on a generic element: use sr-only text or add a role",
         },
         {
+          // Loop 189: 'Invite only' was announced as 'List in Matches', and voice control could not press what is written.
+          selector: "JSXOpeningElement:has(> JSXAttribute[name.name='role'][value.value='switch']) > JSXAttribute[name.name='aria-label']",
+          message: "a switch is called by the words on it: write its name there, and the state beside it in <span aria-hidden>",
+        },
+        {
           // Polish loop 66: a switch named by state text that flips with it ('Public' / 'Invite only',
           // 'On' / 'Off') reads wrong ("Invite only, switch, off" for a private room).
           selector:
             "JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='role'][value.value='switch'])) > JSXExpressionContainer > ConditionalExpression",
-          message: "a switch's name must not change with its state: give it a fixed aria-label and wrap the state word in <span aria-hidden>",
+          message: "a switch's name must not change with its state: write fixed words on it and wrap the state word in <span aria-hidden>",
         },
         {
           selector:
             "JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='role'][value.value='switch'])) > JSXText[value=/^\\s*(On|Off|Public|Invite only)\\s*$/i]",
-          message: "a switch's name must not contain its state word: give it a fixed aria-label and wrap the state word in <span aria-hidden>",
+          message: "a switch's name must not contain its state word: write fixed words on it and wrap the state word in <span aria-hidden>",
         },
       ],
     },
@@ -55,6 +60,39 @@ const eslintConfig = defineConfig([
     ignores: ["**/__checks__/**", "src/app/play/[[]matchId]/game/known.ts"],
     plugins: { frontline },
     rules: { "frontline/known-entities": "error" },
+  },
+  {
+    // What a weapon does to this target, not to targets in general.
+    files: ["src/app/**/*.ts", "src/app/**/*.tsx", "src/lib/**/*.ts", "src/engine/**/*.ts", "server/**/*.ts"],
+    ignores: ["**/__checks__/**"],
+    plugins: { frontline },
+    rules: { "frontline/weapon-tables": "error" },
+  },
+  {
+    // Picture, aim, bar and sound of one aircraft are at one height, also while it lands (loop 284).
+    files: ["src/app/**/*.ts", "src/app/**/*.tsx"],
+    ignores: ["**/__checks__/**", "src/app/play/[[]matchId]/game3d/drawnAt.ts"],
+    plugins: { frontline },
+    rules: { "frontline/flight-height": "error" },
+  },
+  {
+    // One thing has one name in everything a player reads.
+    files: ["src/app/**/*.ts", "src/app/**/*.tsx", "src/lib/**/*.ts", "src/config/**/*.ts", "server/**/*.ts"],
+    ignores: ["**/__checks__/**", "src/app/dev3d/**"],
+    plugins: { frontline },
+    rules: { "frontline/player-words": "error" },
+  },
+  {
+    // One set of rules for every new battle. The menu's picture is a match that nobody plays; World Crisis has rules of its own.
+    files: ["src/**/*.ts", "src/**/*.tsx", "server/**/*.ts", "scripts/**/*.ts"],
+    ignores: ["**/__checks__/**", "src/config/theatre/match.ts"],
+    plugins: { frontline },
+    rules: { "frontline/new-battle": "error" },
+  },
+  {
+    files: ["src/engine/__checks__/balance.ts", "src/app/play/[[]matchId]/game/__checks__/standIn.ts"],
+    plugins: { frontline },
+    rules: { "frontline/new-battle": "error" },
   },
   {
     // The simulation: the same on every machine, and nothing of the page in it (CLAUDE.md, rules 1, 3 and 4).

@@ -1,10 +1,9 @@
 /** The main battle tank, as each army builds it. All five share footprint, gun position and hatch (`heavyTank`). */
 
-import type { Army } from '../armies';
 import type { Kit, P3 } from '../kit';
 import { TANK_LOOK, VEHICLE_SCALE, bricks, cannon, collar, dome, kitbags, plan, plates, roofGun, slats, tub, turretMarks, type HullPlan } from './armour';
 import { openHatch, roofWear } from './cabins';
-import type { UnitModel } from './model';
+import { builtBy } from './model';
 import { aerial, ammoBox, backpack, basket, beacon, cable, grille, hatch, jerryCan, machineGun, roll, runningGear, sight, smokeTubes, tools } from './parts';
 
 const EYE: P3 = [0.55, 2.8, 0.3];
@@ -85,6 +84,15 @@ function usa(k: Kit): void {
       smokeTubes(k, [0.95, deck + 0.74, 1.66], 1);
       smokeTubes(k, [0.95, deck + 0.74, -1.66], -1);
     });
+    // The boxes that shoot down rockets: a flat radar face and a launcher on each flank.
+    k.outside(() => k.both((s) => {
+      k.paint('camo').box(1.25, 0.5, 0.36, 0.05, [-0.55, deck + 0.98, s * 1.66]);
+      k.mid(() => {
+        k.paint('base').box(0.5, 0.36, 0.04, 0.01, [-0.2, deck + 1.0, s * 1.85]);
+        k.paint('dark').box(0.42, 0.3, 0.02, 0, [-0.85, deck + 1.0, s * 1.85]).box(0.04, 0.3, 0.26, 0.01, [0.085, deck + 0.98, s * 1.66]);
+        k.paint('base').box(0.9, 0.2, 0.2, 0.02, [-0.55, deck + 0.7, s * 1.6]);
+      });
+    }));
     crew(k);
     roofWear(k, -0.2, 0.8, deck + 0.98, 1.2);
     basket(k, [[-1.9, deck + 0.3, 1.66], [-2.95, deck + 0.3, 1.62], [-3.62, deck + 0.3, 1.5], [-3.62, deck + 0.3, -1.5], [-2.95, deck + 0.3, -1.62], [-1.9, deck + 0.3, -1.66]], 0.5);
@@ -229,7 +237,7 @@ const RUSSIA: HullPlan = {
   gear: { idler: [2.95, 0.74, 0.29], sprocket: [-2.95, 0.72, 0.32], road: [2.15, -2.15, 6, 0.41], z: 1.38, width: 0.58 },
 };
 
-/** Low, round and bristling: a dome behind a ring of wedges, six big wheels, fuel drums and a log across the stern. */
+/** Low, round and bristling: a dome behind a ring of wedges under a lattice roof on posts, six big wheels, fuel drums and a log across the stern. */
 function russia(k: Kit): void {
   const { deck } = RUSSIA;
   runningGear(k, RUSSIA.gear);
@@ -299,6 +307,7 @@ function russia(k: Kit): void {
       sight(k, [-0.15, roof, 0.0], 0.3, 0.42, 0.34);
       smokeTubes(k, [0.45, deck + 0.8, 1.36], 1, 6);
       smokeTubes(k, [0.45, deck + 0.8, -1.36], -1, 6);
+      canopy(k, roof);
     });
     collar(k, EYE, deck + 0.5, VEHICLE_SCALE);
     crew(k);
@@ -431,99 +440,122 @@ function china(k: Kit): void {
 
 const IRAN: HullPlan = {
   length: 7.0,
-  width: 3.4,
+  width: 3.5,
   belly: 0.42,
   fender: 0.98,
-  deck: 1.34,
-  glacis: 1.4,
-  gear: { idler: [2.95, 0.74, 0.29], sprocket: [-3.0, 0.72, 0.32], road: [2.05, -2.2, 5, 0.42], z: 1.33, width: 0.58 },
+  deck: 1.36,
+  glacis: 1.5,
+  nose: 0.08,
+  gear: { idler: [2.95, 0.74, 0.29], sprocket: [-3.0, 0.72, 0.32], road: [2.1, -2.2, 6, 0.4], z: 1.34, width: 0.58 },
 };
 
-/** An old cast hull kept fighting: an egg of a turret, a searchlight, bars all round and a lattice roof on posts against drones. */
+/** All flat faces: a turret of two great wedges with a square box behind, tiled skirts deep over the tracks, bars at the stern. */
 function iran(k: Kit): void {
   const { deck } = IRAN;
   runningGear(k, IRAN.gear);
   tub(k, IRAN);
   k.both((s) => {
-    // Three flaps swung out ahead, bars aft, the wheels in plain sight between.
-    for (let i = 0; i < (k.lod === 2 ? 1 : 3); i++) {
-      const long = k.lod === 2 ? 1.9 : 0.62;
-      k.paint('camo').at([k.lod === 2 ? 1.9 : 2.55 - i * 0.66, 0.86, s * 1.74], () => k.box(long, 0.44, 0.035, 0.01), 0, k.lod === 2 ? 0 : s * 0.1, 0);
-    }
-    k.paint('camo').box(2.9, 0.22, 0.5, 0.04, [-0.4, deck + 0.0, s * 1.42]);
+    // Deep skirts: slanted blocks along the fighting compartment, plain plate behind, bars round the engine.
+    k.paint('camo');
+    k.at([1.05, 0.88, s * 1.76], () => {
+      const n = k.lod === 0 ? 6 : k.lod === 1 ? 3 : 1;
+      for (let i = 0; i < n; i++) {
+        const long = 4.1 / n;
+        const block = () => k.at([2.05 - (i + 0.5) * long, 0, 0], () => k.side([[-long / 2 + 0.02, -0.42], [long / 2 - 0.1, -0.42], [long / 2 - 0.02, 0.4], [-long / 2 + 0.1, 0.4]], 0.07, 0.02));
+        if (i === 4) k.loss(s > 0 ? 1 : 2, block);
+        else block();
+      }
+    });
+    k.box(1.1, 0.62, 0.04, 0.01, [-1.6, 0.86, s * 1.75]);
+    k.box(3.4, 0.22, 0.46, 0.03, [-0.9, deck, s * 1.44]);
     k.fine(() => {
       k.paint('gun');
-      for (let i = 0; i < 4; i++) k.box(0.03, 0.05, 0.1, 0.005, [0.6 - i * 0.7, deck + 0.02, s * 1.68]);
+      for (let i = 0; i < 5; i++) k.box(0.03, 0.05, 0.1, 0.005, [0.6 - i * 0.7, deck + 0.02, s * 1.68]);
     });
   });
-  slats(k, [[-1.1, 0.7, 1.82], [-3.4, 0.7, 1.82]], 0.78, 6, 0.2);
-  slats(k, [[-3.4, 0.7, -1.82], [-1.1, 0.7, -1.82]], 0.78, 6, 0.2);
-  slats(k, [[-3.76, 0.76, 1.6], [-3.76, 0.76, -1.6]], 0.6, 6, 0.3);
-  // Spare wheels on the bow and links of track across it.
-  k.mid(() => k.both((s) => k.at([2.72, deck - 0.02, s * 0.75], () => {
-    k.paint('rubber').cyl(0.38, 0.14, 'y', 22);
-    k.paint('base').cyl(0.29, 0.15, 'y', 20);
-    k.paint('gun').cyl(0.1, 0.18, 'y', 12);
-  }, 0, 0, -0.17)));
-  k.fine(() => k.at([3.18, deck - 0.24, 0], () => {
-    for (let i = 0; i < 6; i++) k.paint('gun').box(0.2, 0.08, 0.3, 0.015, [0, 0, -0.85 + i * 0.34]).paint('rubber').box(0.1, 0.05, 0.24, 0.01, [0, 0.055, -0.85 + i * 0.34]);
-  }, 0, 0, -0.17));
-  grille(k, [-2.5, deck + 0.005, 0], 1.2, 2.1, 8);
-  k.loss(1, () => k.both((s) => k.paint('rust').cyl(0.2, 0.85, 'z', 18, [-3.42, deck + 0.16, s * 0.62], 0.2, 0.03)));
-  k.mid(() => hatch(k.paint('camo'), 1.75, deck, 0, 0.28, 3));
+  slats(k, [[-2.1, 0.66, 1.78], [-3.45, 0.66, 1.78]], 0.7, 6, 0.16);
+  slats(k, [[-3.45, 0.66, -1.78], [-2.1, 0.66, -1.78]], 0.7, 6, 0.16);
+  slats(k, [[-3.74, 0.72, 1.6], [-3.74, 0.72, -1.6]], 0.62, 6, 0.28);
+  // A chevron of blocks on the bow.
+  k.both((s) => k.paint('camo').at([2.62, deck - 0.09, s * 0.56], () => k.at([0, 0, 0], () => bricks(k, [0, 0, 0], [1.1, 1.05, 0.1], 3, 2), Math.PI / 2, 0, Math.PI / 2 + s * 0.22), 0, 0, -0.17));
+  grille(k, [-2.5, deck + 0.005, 0.62], 1.2, 1.05, 9);
+  grille(k, [-2.5, deck + 0.005, -0.62], 1.2, 1.05, 9);
+  k.mid(() => {
+    hatch(k.paint('camo'), 1.72, deck, 0, 0.28, 3);
+    k.paint('rust').box(0.75, 0.2, 0.1, 0.03, [-1.9, deck - 0.12, 1.7]);
+  });
+  cable(k, [[-1.9, deck + 0.03, 1.2], [-3.1, deck + 0.05, 1.15], [-3.15, deck + 0.05, -1.15], [-1.9, deck + 0.03, -1.2]]);
 
-  const roof = deck + 0.86;
+  const roof = deck + 0.88;
   k.on('turret', [RING, deck, 0], () => {
     k.paint('dark').cyl(1.12, 0.1, 'y', 28, [RING, deck + 0.02, 0]);
     k.paint('camo');
-    dome(k, RING, deck + 0.05, 0.81, 1.6, 1.5, 1.32);
-    // Slabs of added armour on the cheeks and bins at the flanks.
+    k.stack([
+      { y: deck + 0.07, ring: plan([[1.35, 0.42], [0.95, 1.2], [-1.0, 1.42], [-1.35, 1.3]]) },
+      { y: deck + 0.42, ring: plan([[1.4, 0.42], [1.0, 1.26], [-1.05, 1.46], [-1.4, 1.34]]) },
+      { y: roof, ring: plan([[0.92, 0.42], [0.62, 0.96], [-1.0, 1.18], [-1.35, 1.1]]) },
+    ], 0.03);
     k.both((s) => {
-      for (let i = 0; i < 3; i++) {
-        const a = 0.5 + i * 0.42;
-        k.at([RING + Math.cos(a) * 1.52, deck + 0.4, s * Math.sin(a) * 1.36], () => k.box(0.14, 0.46, 0.5, 0.025), 0, -s * a, 0.24);
-      }
-      k.box(1.3, 0.36, 0.3, 0.05, [-0.75, deck + 0.5, s * 1.36]);
+      const at = (x: number, z: number, y: number): P3 => [x, deck + y, s * z];
+      // The wedge: its nose square and far apart from the other, so the gun stands in a notch.
+      k.loft([
+        [at(1.3, 0.44, 0.16), at(2.1, 0.62, 0.3), at(1.75, 1.32, 0.3), at(0.6, 1.62, 0.2), at(0.3, 1.3, 0.12)],
+        [at(1.3, 0.44, 0.4), at(2.16, 0.62, 0.4), at(1.8, 1.36, 0.4), at(0.6, 1.68, 0.42), at(0.3, 1.32, 0.42)],
+        [at(0.9, 0.44, 0.88), at(1.3, 0.62, 0.8), at(1.12, 1.08, 0.8), at(0.45, 1.28, 0.8), at(0.2, 1.0, 0.88)],
+      ]);
+      k.fine(() => {
+        // Seams between its blocks.
+        k.paint('dark').bar([[2.02, deck + 0.52, s * 0.98], [1.24, deck + 0.8, s * 0.85]], 0.012, 5).bar([[1.24, deck + 0.44, s * 1.54], [0.82, deck + 0.8, s * 1.2]], 0.012, 5);
+      });
+      k.paint('camo');
+      // Flank boxes, one step wider than the turret.
+      bricks(k, [-0.5, deck + 0.44, s * 1.54], [1.35, 0.46, 0.2], 3, 1, [s * -0.14, 0, 0]);
     });
+    // The square magazine behind, apart from the crew, with bars round it.
+    k.paint('camo').box(1.15, 0.62, 2.0, 0.04, [-1.95, deck + 0.5, 0]);
+    k.mid(() => {
+      k.both((s) => k.paint('camo').box(1.0, 0.03, 0.88, 0.01, [-1.95, deck + 0.82, s * 0.48]));
+      k.fine(() => k.paint('gun').both((s) => {
+        for (let i = 0; i < 4; i++) k.cyl(0.018, 0.02, 'y', 6, [-2.35 + i * 0.27, deck + 0.84, s * 0.9]);
+      }));
+    });
+    slats(k, [[-1.35, deck + 0.2, 1.6], [-2.72, deck + 0.2, 1.34], [-2.72, deck + 0.2, -1.34], [-1.35, deck + 0.2, -1.6]], 0.56, 5, 0.1);
+    k.mid(() => k.both((s) => k.paint('base').bar([[-2.45, deck + 0.5, s * 0.98], [-2.72, deck + 0.5, s * 1.3]], 0.03, 5)));
     k.outside(() => {
-      // Tall cupola with a gun on its rail; searchlight beside the cannon.
-      k.paint('camo').cyl(0.44, 0.34, 'y', 20, [-0.35, roof + 0.05, 0.5]);
-      hatch(k, -0.35, roof + 0.2, 0.5, 0.32, 5);
-      hatch(k.paint('camo'), -0.3, roof - 0.03, -0.55, 0.3, 0);
-      machineGun(k, [0.05, roof + 0.55, 0.5], 1.7);
-      sight(k, [0.65, roof - 0.14, 0.5], 0.34, 0.28, 0.32);
-      smokeTubes(k, [0.55, deck + 0.75, 1.28], 1, 4);
-      smokeTubes(k, [0.55, deck + 0.75, -1.28], -1, 4);
-      canopy(k, roof);
+      // A remote gun in its own little turret, the commander's sight on a post.
+      k.paint('camo').cyl(0.4, 0.14, 'y', 20, [-0.35, roof + 0.04, 0.5]);
+      hatch(k, -0.35, roof + 0.08, 0.5, 0.32, 5);
+      hatch(k.paint('camo'), -0.3, roof, -0.55, 0.3, 3);
+      k.paint('camo').cyl(0.22, 0.2, 'y', 16, [0.2, roof + 0.08, 0.02]).box(0.4, 0.36, 0.3, 0.04, [0.2, roof + 0.34, 0.02]);
+      k.mid(() => k.box(0.42, 0.24, 0.16, 0.02, [0.22, roof + 0.36, -0.2]).paint('glass').box(0.02, 0.14, 0.1, 0, [0.435, roof + 0.38, -0.2]));
+      machineGun(k, [0.4, roof + 0.42, 0.05], 1.6);
+      sight(k, [0.62, roof - 0.04, 0.62], 0.42, 0.3, 0.36);
+      smokeTubes(k, [-0.1, roof - 0.02, 1.12], 1, 5);
+      smokeTubes(k, [-0.1, roof - 0.02, -1.12], -1, 5);
     });
     collar(k, EYE, deck + 0.5, VEHICLE_SCALE);
     crew(k);
-    k.mid(() => {
-      k.paint('camo').box(0.4, 0.44, 0.46, 0.05, [1.42, deck + 0.86, -0.62]);
-      k.paint('glass').cyl(0.17, 0.03, 'x', 20, [1.635, deck + 0.86, -0.62]);
-      k.paint('base').box(0.22, 0.24, 0.16, 0.02, [1.3, deck + 0.6, -0.62]);
-    });
-    // Bars round the stern, bedding and a can behind them.
-    slats(k, [[-0.9, deck + 0.2, 1.72], [-1.8, deck + 0.2, 1.4], [-2.35, deck + 0.2, 0.7], [-2.35, deck + 0.2, -0.7], [-1.8, deck + 0.2, -1.4], [-0.9, deck + 0.2, -1.72]], 0.6, 5);
     k.loss(1, () => {
-      roll(k, [-1.85, deck + 0.42, 0.0], 1.6, 0.17);
-      k.mid(() => k.paint('scarf').box(0.4, 0.2, 0.9, 0.08, [-1.85, deck + 0.66, 0.2]));
+      roll(k, [-1.7, deck + 0.98, 0.0], 1.6, 0.15);
+      k.mid(() => k.paint('scarf').box(0.4, 0.16, 0.7, 0.07, [-2.15, deck + 0.9, 0.3]));
     });
-    k.loss(2, () => aerial(k, [-1.2, deck + 0.7, 0.75], 2.5));
-    beacon(k, [-1.05, roof - 0.1, 0], 1.6);
-    turretMarks(k, { x: -0.75, y: deck + 0.5, z: 1.52, len: 1.0, tilt: 0 }, [-0.75, roof - 0.015, 0], [0.45, 1.2]);
+    k.loss(2, () => aerial(k, [-1.2, roof, 0.95], 2.5));
+    aerial(k, [-1.2, roof, -0.95], 2.2);
+    beacon(k, [-1.05, roof, 0], 1.6);
+    turretMarks(k, { x: -0.5, y: deck + 0.44, z: 1.66, len: 1.0, tilt: 0.14 }, [-0.82, roof + 0.007, 0], [0.42, 2.0]);
+    k.paint('team').box(0.3, 0.012, 1.7, 0, [-2.32, deck + 0.842, 0]);
   });
   k.on('mount', [0, 0, 0], () => {
-    k.paint('camo').box(0.6, 0.44, 0.56, 0.12, [1.7, GUN, 0]);
+    k.paint('camo').box(0.7, 0.5, 0.62, 0.08, [1.6, GUN, 0]);
     k.mid(() => {
       k.cyl(0.2, 0.45, 'x', 18, [2.1, GUN, 0], 0.14);
       k.paint('gun').pipe(0.028, 0.018, 0.3, 'x', 8, [2.0, GUN + 0.05, 0.25]);
     });
   });
-  cannon(k, 2.2, GUN, 0, 4.15, 0.09, { sleeve: 'bare', evacuator: 0.76, bulge: 2.15 });
+  cannon(k, 2.2, GUN, 0, 4.15, 0.092, { evacuator: 0.62, bulge: 2.0 });
 }
 
-/** A lattice roof on four posts over the turret, in the player's colour along its middle. */
+/** A lattice roof on four posts over the turret, against drones, in the player's colour along its middle. */
 function canopy(k: Kit, roof: number): void {
   const [y, x0, x1, half] = [roof + 1.02, -1.85, 1.35, 1.35];
   k.paint('base');
@@ -548,25 +580,24 @@ function canopy(k: Kit, roof: number): void {
 
 // ---------------------------------------------------------------------------
 
-const armies: Readonly<Record<Army, (k: Kit) => void>> = { usa, united_kingdom: unitedKingdom, russia, china, iran };
-
-export const heavyTank: UnitModel = {
-  scale: VEHICLE_SCALE,
-  motion: 'tracked',
-  turret: [RING, 1.44, 0],
-  trunnion: [1.35, GUN, 0],
-  elevation: [-9, 20],
-  lob: 0,
-  recoil: 0.36,
-  kick: 1.6,
-  muzzles: [[6.35, GUN, 0]],
-  eye: EYE,
-  boom: [2.1, 0.75],
-  stance: [2.5, 1.4],
-  swayY: 0.8,
-  radius: 5.4,
-  look: TANK_LOOK,
-  hull: [-3.85, 3.85, 1.855],
-  build: usa,
-  armies,
-};
+export const heavyTank = builtBy(
+  {
+    scale: VEHICLE_SCALE,
+    motion: 'tracked',
+    turret: [RING, 1.44, 0],
+    trunnion: [1.35, GUN, 0],
+    elevation: [-9, 20],
+    lob: 0,
+    recoil: 0.36,
+    kick: 1.6,
+    muzzles: [[6.35, GUN, 0]],
+    eye: EYE,
+    boom: [2.1, 0.75],
+    stance: [2.5, 1.4],
+    swayY: 0.8,
+    radius: 5.4,
+    look: TANK_LOOK,
+    hull: [-3.85, 3.85, 1.855],
+  },
+  { usa, united_kingdom: unitedKingdom, russia, china, iran },
+);

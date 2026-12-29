@@ -40,12 +40,14 @@
  * - the wipe counter names only a damaging power (Germany with only a yard: not Emergency Repair);
  * - a new one-tap ATTACK clears the last wipe's lesson;
  * - while the base field runs dry, a refinery BUILD starts the ghost by fresh ore, not the dry field.
+ * Loop 169:
+ * - Emergency Repair aimed where nothing is damaged is refused with the reason, and stays armed.
  */
 import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import type { Entity, PlayerState } from '@/engine/types';
 import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT } from '@/shared/roles';
-import { RALLY_FLAG_COLOR } from '../renderer';
+import { RALLY_FLAG_COLOR, unitOnScreen } from '../renderer';
 import { gridToScreen } from '../iso';
 import { Assault } from '../assault';
 import { attackCounterText, type AttackKiller } from '../hudText';
@@ -556,7 +558,7 @@ async function main() {
   );
   check(c.minimapJump(100, 50, 200) === false, 'a plain minimap click still just moves the camera');
 
-  // --- Playtest 6: Simple controls: a minimap right-click attack-moves an armed selection ---
+  // --- With Simple controls the right button is a plain move on the minimap as on the ground; G first fights on the way ---
   c.setSimpleControls(true);
   c.selection.clear();
   c.selection.add(mine.id);
@@ -567,8 +569,13 @@ async function main() {
     return realIssue(cmd);
   };
   c.minimapCommand(100, 50, 200, false);
+  check(rmSent.length === 1 && rmSent[0].type === 'MOVE' && !rmSent[0].attackMove, `simple controls: a right-click on the minimap is a plain move, as on the ground (sent ${JSON.stringify(rmSent)})`);
+  check(/without a fight/.test(hintText()), `simple controls: the first one says what it does (hint: ${hintText()})`);
+  (p as unknown as { retreatExplained: boolean }).retreatExplained = false;
+  p.attackMoveArmed = true;
+  c.minimapCommand(100, 50, 200, false);
   queued.issue = realIssue;
-  check(rmSent.some((m) => m.type === 'MOVE' && m.attackMove === true), `simple controls: minimap right-click attack-moves (sent ${JSON.stringify(rmSent)})`);
+  check(rmSent.length === 2 && rmSent[1].attackMove === true && !p.attackMoveArmed, `simple controls: G, then a right-click on the minimap attack-moves (sent ${JSON.stringify(rmSent)})`);
 
   // --- Polish loop 59: an armed MOVE (retreat) makes the minimap order a plain move, and is used up ---
   {
@@ -813,6 +820,42 @@ async function main() {
   c.setSimpleControls(false);
   check(c.selection.has(mine.id), 'Simple controls: Shift + right-click on the ground keeps the selection');
   check(shSent.some((m) => m.type === 'MOVE' && m.queue === true), `Simple controls: Shift + right-click queues a MOVE (sent ${JSON.stringify(shSent)})`);
+
+  // --- Loop 341: a right-click on the ground sends the units, whatever the setting ---
+  for (const simple of [false, true]) {
+    const name = simple ? 'Simple controls' : 'classic controls';
+    const sent: { type: string; attackMove?: boolean; queue?: boolean; unitIds?: number[] }[] = [];
+    queued.issue = (cmd) => {
+      sent.push(cmd as (typeof sent)[number]);
+      return realIssue(cmd);
+    };
+    c.setSimpleControls(simple);
+    c.selection.clear();
+    c.selection.add(mine.id);
+    const right = () => p.onMouseDown({ button: 2, clientX: scGround.x, clientY: scGround.y, shiftKey: false, altKey: false, preventDefault() {} });
+    right();
+    check(sent.length === 1 && sent[0].type === 'MOVE' && sent[0].unitIds?.join() === String(mine.id) && !sent[0].attackMove && !sent[0].queue, `${name}: a right-click on the ground is a plain move (sent ${JSON.stringify(sent)})`);
+    check(c.selection.has(mine.id), `${name}: and the unit stays selected`);
+    press('Escape');
+    check(c.selection.size === 0, `${name}: Esc lets go of it`);
+    // Armed orders are still put away by the right button, not carried out.
+    c.selection.add(mine.id);
+    sent.length = 0;
+    p.attackMoveArmed = true;
+    right();
+    check(!p.attackMoveArmed && sent.length === 0 && c.selection.has(mine.id), `${name}: with attack-move armed a right-click only puts it away`);
+    // A building that is only looked at has nobody to send.
+    const plant = place('power_plant');
+    c.selection.clear();
+    c.selection.add(plant.id);
+    right();
+    check(sent.length === 0 && c.selection.has(plant.id) === !simple, `${name}: a right-click with only a Power Plant selected (${c.selection.size} selected)`);
+    queued.issue = realIssue;
+  }
+  c.setSimpleControls(false);
+  (p as unknown as { retreatExplained: boolean }).retreatExplained = false;
+  c.selection.clear();
+  c.selection.add(mine.id);
 
   // --- Polish 43: Simple controls and touch have a plain move (a retreat that does not stop to fight) ---
   {
@@ -1847,6 +1890,28 @@ async function main() {
     both.gc.dispose();
   }
 
+  // --- Loop 169: a repair with nothing to mend cost its 150 s; now it says so and keeps the aim ---
+  {
+    const gc = new GameController({ ...cfg, matchId: 'SKIRMISH-REPAIR', players: [{ ...cfg.players[0], countryId: 'iran' }, cfg.players[1]] }, 'me', []);
+    const gp = gc as unknown as Priv;
+    gc.sim.step([]);
+    const nation = gc.sim.getPlayer('me');
+    const home = gc.sim.state.entities.find((e) => e.ownerId === 'me' && e.kind === 'structure')!;
+    const sent: { type: string }[] = [];
+    (gc as unknown as { issue: (x: { type: string }) => boolean }).issue = (x) => (sent.push(x), true);
+    const at = gridToScreen(gc.cam, home.x / S + 1.5, home.y / S + 1.5);
+    const power = nation.techTree.supportPowers.find((s) => s.kind === 'repair')!;
+    gp.powerTarget = power.id;
+    gp.hint = null;
+    gp.firePowerAt(at.x, at.y);
+    const said = gp.hint as { text: string } | null;
+    check(sent.length === 0 && gp.powerTarget === power.id && /^Nothing to repair here/.test(said?.text ?? ''), `repair power: with nothing damaged it is sent, or nothing is said (${said?.text})`);
+    home.hp -= 100;
+    gp.firePowerAt(at.x, at.y);
+    check(sent.length === 1 && sent[0].type === 'USE_POWER' && gp.powerTarget === null, 'repair power: over a damaged building it is not sent');
+    gc.dispose();
+  }
+
   // The Orders panel's Build with the 3D view far from the base: the outline waits at the base and the camera
   // stops there. Its place on the screen, still far outside the picture, scrolled the view away as if a
   // pointer were held at the edge.
@@ -1871,6 +1936,81 @@ async function main() {
     check(fp.ghostTile !== null && far.cam.x === x && far.cam.y === y, `build from afar: the view drifts away from the outline (${far.cam.x - x}, ${far.cam.y - y})`);
     g.document = doc;
     far.dispose();
+  }
+
+  // Loop 332: a finger that lands within 22 px of a unit takes it when nothing is nearer; an exact hit always wins, and a mouse stays exact.
+  {
+    const gc = new GameController({ ...cfg, matchId: 'SKIRMISH-FINGER' }, 'me', []);
+    const gp = gc as unknown as Priv & { selection: Set<number> };
+    gc.sim.step([]);
+    const nation = gc.sim.getPlayer('me');
+    const home = gc.sim.state.entities.find((e) => e.ownerId === 'me' && e.kind === 'structure')!;
+    const sent: { type: string; unitIds?: number[]; targetId?: number }[] = [];
+    (gc as unknown as { issue: (x: { type: string }) => boolean }).issue = (x) => (sent.push(x), true);
+    const soldier = (owner: PlayerState) => (gc.sim as unknown as SimPriv).spawnUnitNear(owner, owner.techTree.units.rifleman, home);
+    const one = soldier(nation);
+    const middle = (e: Entity) => {
+      const { box } = unitOnScreen(gc.cam, e, e.x / S, e.y / S);
+      return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+    };
+    const put = (e: Entity, x: number, y: number) => {
+      e.x = e.prevX = Math.round(x * S);
+      e.y = e.prevY = Math.round(y * S);
+    };
+    const [hx, hy] = [home.x / S, home.y / S];
+    // Open, seen ground with nothing on it for 60 px round.
+    const free = (x: number, y: number) => {
+      const s = gridToScreen(gc.cam, x, y);
+      return [-60, -30, 0, 30, 60].every((dx) => [-60, -30, 0, 30].every((dy) => !gp.pick(s.x + dx, s.y + dy)));
+    };
+    put(one, hx, hy);
+    const spots = Array.from({ length: 169 }, (_, i) => [hx - 6 + (i % 13), hy - 6 + Math.floor(i / 13)] as const);
+    const [x, y] = spots.find(([sx, sy]) => sx > 3 && sy > 3 && free(sx, sy))!;
+    put(one, x, y);
+    const at = middle(one);
+    const touchAt = (px: number, py: number) => {
+      gp.onTouchStart({ preventDefault() {}, touches: [{ clientX: px, clientY: py }] });
+      gp.onTouchEnd({ preventDefault() {}, touches: [] });
+    };
+    const taken = (px: number, py: number) => {
+      gp.selection.clear();
+      (gc as unknown as { lastUnitClick: unknown }).lastUnitClick = null;
+      touchAt(px, py);
+      return [...gp.selection];
+    };
+    for (const off of [0, 12, 20, -20]) check(taken(at.x + off, at.y).includes(one.id), `finger: a tap ${off} px beside a soldier does not select him`);
+    check(!taken(at.x + 30, at.y).length, 'finger: a tap 30 px beside a soldier selects him');
+    // A mouse is exact.
+    gp.selection.clear();
+    const click = { clientX: at.x + 20, clientY: at.y, button: 0, target: null, preventDefault() {} };
+    gp.onMouseDown(click);
+    check(gp.pick(at.x + 20, at.y) === null, 'finger: the mouse reaches as far as a finger');
+    gp.onMouseUp(click);
+    // Of two, the nearer.
+    const two = soldier(nation);
+    put(two, x + 0.65, y - 0.65);
+    const other = middle(two);
+    const gap = other.x - at.x;
+    check(gap > 30, `setup: the two soldiers stand ${gap.toFixed(0)} px apart`);
+    check(taken(at.x + gap * 0.4, at.y).includes(one.id) && taken(at.x + gap * 0.6, at.y).includes(two.id), 'finger: between two soldiers the farther one is selected');
+    put(two, hx, hy);
+    // With somebody selected a tap on open ground sends him, and one beside an enemy attacks.
+    taken(at.x, at.y);
+    sent.length = 0;
+    touchAt(at.x + 30, at.y);
+    check(sent.length === 1 && /MOVE/.test(sent[0].type), `finger: a tap on open ground 30 px beside a soldier sends nobody (${JSON.stringify(sent)})`);
+    const foe = soldier(gc.sim.getPlayer('ai'));
+    put(foe, x + 1, y - 1);
+    const his = middle(foe);
+    sent.length = 0;
+    touchAt(his.x + 20, his.y);
+    check(sent[0]?.type === 'ATTACK' && sent[0].targetId === foe.id, `finger: a tap 20 px beside an enemy does not attack him (${JSON.stringify(sent)})`);
+    // Nobody whom the fog hides is found this way.
+    const visible = gc as unknown as { viewVisibility(): Uint8Array };
+    const dark = new Uint8Array(gc.sim.state.width * gc.sim.state.height);
+    visible.viewVisibility = () => dark;
+    check(gp.pick(his.x + 20, his.y) === null, 'finger: a tap finds an enemy in the fog');
+    gc.dispose();
   }
 
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);

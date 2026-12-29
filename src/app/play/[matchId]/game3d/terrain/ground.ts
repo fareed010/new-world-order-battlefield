@@ -28,7 +28,7 @@ const BLOCK = 3;
 /** Ground flatter than this throws no shadow under any sun worth the name. */
 const FLAT = 0.1;
 
-interface Chunk {
+export interface Chunk {
   i0: number;
   j0: number;
   mesh: Mesh<BufferGeometry, MeshStandardMaterial>;
@@ -64,6 +64,8 @@ export class Ground {
   readonly object = new Group();
   private readonly chunks: Chunk[] = [];
   private readonly blocks: Block[] = [];
+  /** Blocks whose slopes have moved since they were shaped. */
+  private readonly due = new Set<Block>();
   private readonly slopes = new MeshBasicMaterial();
   private readonly ranges: { start: number; count: number }[] = [];
   private readonly material: MeshStandardMaterial;
@@ -164,18 +166,24 @@ export class Ground {
     const { field } = this;
     const { nx, nz } = field;
     const position: number[] = [];
-    const corner = (p: number) => [field.nodeX(p % nx), field.groundUnder(p), field.nodeX(Math.floor(p / nx))] as const;
     block.steep = 0;
     const s = LONG_SLOPE;
     for (let j = block.j0; j < Math.min(nz - 1, block.j0 + BLOCK * CHUNK); j += s)
       for (let i = block.i0; i < Math.min(nx - 1, block.i0 + BLOCK * CHUNK); i += s) {
         const p = j * nx + i;
-        const [a, b, c, d] = [corner(p), corner(p + s), corner(p + s * nx), corner(p + s * nx + s)];
-        for (const [[u, v, w], dx, dz] of [[[a, c, b], b[1] - a[1], c[1] - a[1]], [[b, c, d], d[1] - c[1], d[1] - b[1]]] as const) {
-          const slope = (Math.hypot(dx, dz) * NODES_PER_TILE) / s;
-          if (slope < FLAT || Math.max(u[1], v[1], w[1]) <= WATER_LEVEL) continue;
-          block.steep = Math.max(block.steep, slope);
-          position.push(...u, ...v, ...w);
+        const [a, b, c, d] = [field.groundUnder(p), field.groundUnder(p + s), field.groundUnder(p + s * nx), field.groundUnder(p + s * nx + s)];
+        const near = (Math.hypot(b - a, c - a) * NODES_PER_TILE) / s;
+        const far = (Math.hypot(d - c, d - b) * NODES_PER_TILE) / s;
+        const [nearShows, farShows] = [near >= FLAT && Math.max(a, b, c) > WATER_LEVEL, far >= FLAT && Math.max(b, c, d) > WATER_LEVEL];
+        if (!nearShows && !farShows) continue;
+        const [x0, x1, z0, z1] = [field.nodeX(i), field.nodeX(i + s), field.nodeX(j), field.nodeX(j + s)];
+        if (nearShows) {
+          block.steep = Math.max(block.steep, near);
+          position.push(x0, a, z0, x0, c, z1, x1, b, z0);
+        }
+        if (farShows) {
+          block.steep = Math.max(block.steep, far);
+          position.push(x1, b, z0, x0, c, z1, x1, d, z1);
         }
       }
     const { geometry } = block.mesh;
@@ -186,20 +194,49 @@ export class Ground {
     else geometry.boundingSphere = new Sphere();
   }
 
-  /** Follow a change of the heightfield. */
-  reshape({ i0, j0, i1, j1 }: NodeArea): void {
-    for (const c of this.chunks) {
-      if (c.i0 > i1 || c.j0 > j1 || c.i0 + CHUNK < i0 || c.j0 + CHUNK < j0) continue;
-      const position = c.mesh.geometry.attributes.position as BufferAttribute;
-      c.top = this.fill(position.array as Float32Array, c.i0, c.j0)[1];
-      position.needsUpdate = true;
-      c.error = STRIDES.map((s) => this.levelError(c.i0, c.j0, s));
-      c.steep = this.steepest(c.i0, c.j0);
+  /** The chunks an area touches, if only with an edge. */
+  chunksIn({ i0, j0, i1, j1 }: NodeArea): Chunk[] {
+    return this.chunks.filter((c) => c.i0 <= i1 && c.j0 <= j1 && c.i0 + CHUNK >= i0 && c.j0 + CHUNK >= j0);
+  }
+
+  /** The box round these areas, as far as it lies in a chunk. */
+  within({ i0, j0 }: Chunk, areas: readonly NodeArea[]): NodeArea {
+    return {
+      i0: Math.max(i0, Math.min(...areas.map((a) => a.i0))),
+      j0: Math.max(j0, Math.min(...areas.map((a) => a.j0))),
+      i1: Math.min(i0 + CHUNK, Math.max(...areas.map((a) => a.i1))),
+      j1: Math.min(j0 + CHUNK, Math.max(...areas.map((a) => a.j1))),
+    };
+  }
+
+  nearest(chunks: Iterable<Chunk>, eye: Readonly<{ x: number; z: number }>): Chunk {
+    let best: Chunk | null = null;
+    let least = Infinity;
+    for (const c of chunks) {
+      const d = Math.hypot(Math.max(0, Math.abs(eye.x - c.center.x) - CHUNK_TILES / 2), Math.max(0, Math.abs(eye.z - c.center.z) - CHUNK_TILES / 2));
+      if (d < least) [best, least] = [c, d];
     }
-    for (const b of this.blocks) {
-      const size = BLOCK * CHUNK;
-      if (b.i0 <= i1 && b.j0 <= j1 && b.i0 + size >= i0 && b.j0 + size >= j0) this.shapeBlock(b);
+    return best!;
+  }
+
+  /** Follow a change of the heightfield in one chunk. What throws its shadows from afar follows in shapeSlopes(). */
+  reshape(c: Chunk): void {
+    const position = c.mesh.geometry.attributes.position as BufferAttribute;
+    c.top = this.fill(position.array as Float32Array, c.i0, c.j0)[1];
+    position.needsUpdate = true;
+    c.error = STRIDES.map((s) => this.levelError(c.i0, c.j0, s));
+    c.steep = this.steepest(c.i0, c.j0);
+    for (const b of this.blocks) if (b.i0 <= c.i0 + CHUNK && b.j0 <= c.j0 + CHUNK && b.i0 + BLOCK * CHUNK >= c.i0 && b.j0 + BLOCK * CHUNK >= c.j0) this.due.add(b);
+  }
+
+  /** The slopes of one block that is due; false when there is none. */
+  shapeSlopes(): boolean {
+    for (const b of this.due) {
+      this.due.delete(b);
+      this.shapeBlock(b);
+      return true;
     }
+    return false;
   }
 
   /** Steepest slope above the water. */
@@ -534,13 +571,16 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           // Fields: rows of a crop, and the wheel marks of whoever tends them.
           float tilled = smoothstep(0.05, 0.13, use.g + (patches - 0.5) * 0.08) * (1.0 - bare) * (1.0 - dug);
           float paddy = 0.0;
+          float faded = 0.0;
           if (tilled > 0.0) {
             int crop = int(use.b * 7.97);
             float turn = use.a * PI;
             vec2 over = vec2(-sin(turn), cos(turn));
             float across = dot(P, over) + (vnoise(P * 1.3) - 0.5) * 0.03;
             float spacing = crop == 2 ? 0.11 : 0.15;
-            float fine = smoothstep(0.55, 0.16, fwidth(across) / spacing);
+            // Out of sight and from above only its colour is left: pale rows without it are a sheet of corrugated iron.
+            faded = tilled * (1.0 - uAtEyeLevel) * (1.0 - uMapped) * (1.0 - smoothstep(0.55, 0.95, tileInfo.r));
+            float fine = smoothstep(0.55, 0.16, fwidth(across) / spacing) * (1.0 - 0.85 * faded);
             float phase = across / spacing * 6.2832;
             float ridge = mix(0.5, 0.5 + 0.5 * cos(phase), fine);
             float lane = abs(abs(fract(across / 1.05) - 0.5) * 1.05 - 0.075);
@@ -688,6 +728,8 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           // Where sight ends the shade is ragged, as over the sea.
           float veil = uMapped * (vnoise(P * 0.55) - 0.5) * 0.3 + uMapped * (vnoise(P * 1.9) - 0.5) * 0.16;
           float seenHere = tileInfo.r + veil * smoothstep(0.5, 0.62, tileInfo.r) * smoothstep(1.0, 0.88, tileInfo.r);
+          // The fog takes most of a colour: a field brings more of it, and less light, so that it stays a field.
+          if (faded > 0.0) outgoingLight = mix(outgoingLight, max(mix(vec3(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722))), outgoingLight, 2.2) * 0.6, 0.0), faded);
           outgoingLight = fogOfWar(foreign(outgoingLight, P), seenHere, P);
           @
         `,

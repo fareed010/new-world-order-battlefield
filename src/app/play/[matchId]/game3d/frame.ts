@@ -41,6 +41,7 @@ export const RENDER_INPUT_HOMES: Readonly<Record<keyof WorldInput, string>> = {
   completeFx: 'fx.completes',
   promoteFx: 'fx.promotes',
   shotFx: 'fx.shots',
+  droneFx: 'fx.drones',
   incomeFx: 'fx.incomes',
   strikeFx: 'fx.strikes',
   reducedMotion: 'reducedMotion',
@@ -84,6 +85,7 @@ export class FrameBuilder implements Frame {
     deaths: NONE,
     strikes: NONE,
     completes: NONE,
+    drones: NONE,
     incomes: NONE,
     hits: NO_TIMES,
     promotes: NO_TIMES,
@@ -131,6 +133,7 @@ export class FrameBuilder implements Frame {
     fx.deaths = input.deathFx ?? NONE;
     fx.strikes = input.strikeFx ?? NONE;
     fx.completes = input.completeFx ?? NONE;
+    fx.drones = input.droneFx ?? NONE;
     fx.incomes = input.incomeFx ?? NONE;
     fx.hits = input.hitFlash ?? NO_TIMES;
     fx.promotes = input.promoteFx ?? NO_TIMES;

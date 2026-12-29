@@ -5,10 +5,10 @@
 
 import { Vector3 } from 'three';
 import type { EntityId } from '@/shared/types';
-import type { DrawnPlace } from '../game/drawnAt';
+import type { DrawnPlace, OwnedUnit } from './drawnAt';
 import type { GroundProjection, Point } from '../game/iso';
 import { commandDistance } from './commandCamera';
-import type { DriveState, EarthSeat, MapState, Quality, RayHit, UnitMotion, UnitPose, ViewState } from './contract';
+import type { DriveState, EarthSeat, GlobeMark, MapState, Quality, RayHit, UnitMotion, UnitPose, ViewState } from './contract';
 import type { WorldInput } from './frame';
 import { Pacer } from './pacing';
 import { World3D } from './World3D';
@@ -51,13 +51,16 @@ export class BattleView implements GroundProjection {
   private readonly pacer: Pacer;
   /** The most frames a second the match asks for now (game/frameLimit.ts); null = all the screen shows. */
   frameCap: number | null = null;
+  /** How long the scripts of the last frame took, ms: the match with everything it draws. */
+  workMs = 0;
   private loaded = false;
 
   constructor(opts: BattleViewOptions) {
     this.world = new World3D(opts);
-    this.pacer = new Pacer(SLOW_FPS);
+    this.pacer = new Pacer(SLOW_FPS, opts.quality === 'low' ? 2 : 0);
     this.ready = this.world.ready.then(() => {
       this.loaded = true;
+      this.world.setEffort(this.pacer.effort);
       if (this.world.failures.has('terrain') || this.world.failures.has('camera')) opts.onFailed();
     });
   }
@@ -83,8 +86,18 @@ export class BattleView implements GroundProjection {
   }
 
   /** Over the globe: the place on the battlefield under a point of the canvas, or null. */
-  placeOnGlobe(sx: number, sy: number): Point | null {
-    return this.world.modules.globe?.placeAt(sx, sy, this.grid) ? { x: this.grid.x, y: this.grid.y } : null;
+  placeOnGlobe(sx: number, sy: number, reach?: number): Point | null {
+    return this.world.modules.globe?.placeAt(sx, sy, this.grid, reach) ? { x: this.grid.x, y: this.grid.y } : null;
+  }
+
+  /** What a mark of the war map stands for, or null beside every mark. */
+  markOnGlobe(sx: number, sy: number, reach?: number): GlobeMark | null {
+    return this.world.modules.globe?.markAt(sx, sy, reach) ?? null;
+  }
+
+  /** Over the globe: what is taken by names, marks and panels, four numbers (px) for each. */
+  get writtenOnGlobe(): readonly number[] {
+    return this.world.modules.globe?.written ?? [];
   }
 
   /** Where the camera stands over the Earth, for the globe of the home page to hand over to this one. */
@@ -129,7 +142,7 @@ export class BattleView implements GroundProjection {
   }
 
   render(input: WorldInput, drive: DriveState | null): void {
-    if (this.pacer.frame(input.nowMs, this.loaded && !this.flying, this.frameCap)) this.world.setEffort(this.pacer.effort);
+    if (this.pacer.frame(input.nowMs, this.loaded && !this.flying, this.frameCap, this.workMs)) this.world.setEffort(this.pacer.effort);
     this.world.render(input, drive);
     this.eye.copy(this.world.camera.position);
     const { mode, lookYaw, lookPitch } = this.world.view;
@@ -181,11 +194,11 @@ export class BattleView implements GroundProjection {
     return true;
   }
 
-  unitSize(typeId: string): { radius: number; height: number } | null {
+  unitSize(unit: OwnedUnit): { radius: number; height: number } | null {
     const { units } = this.world.modules;
-    const life = units?.sizeOf(typeId);
+    const life = units?.sizeOf(unit);
     if (!life) return null;
-    const grown = units?.growOf?.(typeId) ?? 1;
+    const grown = units?.growOf?.(unit) ?? 1;
     this.size.radius = life.radius * grown;
     this.size.height = life.height * grown;
     return this.size;
@@ -199,17 +212,17 @@ export class BattleView implements GroundProjection {
     return this.world.terrain.houseAt?.(x, z) ?? false;
   }
 
-  hasTurret(typeId: string): boolean {
-    return this.world.modules.units?.anchors(typeId)?.hasTurret ?? false;
+  hasTurret(unit: OwnedUnit): boolean {
+    return this.world.modules.units?.anchors(unit)?.hasTurret ?? false;
   }
 
   /** Its rider sits in a cabin that does not turn with him: behind him there is a wall. */
-  cabinOf(typeId: string): boolean {
-    return this.world.modules.units?.anchors(typeId)?.eyeOn === 'hull';
+  cabinOf(unit: OwnedUnit): boolean {
+    return this.world.modules.units?.anchors(unit)?.eyeOn === 'hull';
   }
 
-  motionOf(typeId: string): UnitMotion {
-    return this.world.modules.units?.anchors(typeId)?.motion ?? 'tracked';
+  motionOf(unit: OwnedUnit): UnitMotion {
+    return this.world.modules.units?.anchors(unit)?.motion ?? 'tracked';
   }
 
   // Aiming -------------------------------------------------------------------

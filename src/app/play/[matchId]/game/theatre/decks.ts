@@ -19,19 +19,24 @@ import {
   OP_IDS,
   OPS_AT_ONCE,
   PEACE,
+  SIDE_NUMBERS,
   type AimId,
+  type AskId,
   type FlightKind,
   type OpId,
   type StateAct,
   type StockId,
+  type TheatreStructureId,
 } from '@/config/theatre';
+import { iconOf } from '@/app/arsenal';
+import { THEATRE_ARMS, type SideArms } from '@/config/theatre/arms';
 import type { Entity, LocalCommand } from '@/engine';
 import type { StructureTypeId, TilePos, UnitTypeId } from '@/shared/types';
-import { countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe } from './view';
-import { harmTo, harmWords, planAttack, planLines, type AttackPlan } from './preview';
+import { cabinetOf, countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, missing, type Crisis, type Foe, type OwnFace } from './view';
+import { harmTo, harmWords, planAttack, planLines, raidOdds, raidWay, type AttackPlan } from './preview';
 import { aimNow, clock } from './aimNow';
 
-export type PanelKind = 'states' | 'money' | 'bases' | 'units' | 'lanes' | 'targets' | 'stores' | 'raids' | 'aims' | 'peace' | 'cabinet' | 'will';
+export type PanelKind = 'states' | 'money' | 'bases' | 'units' | 'lanes' | 'targets' | 'stores' | 'raids' | 'aims' | 'peace' | 'cabinet' | 'ask' | 'will';
 
 /** What a press leads to. Commands go through the one way every order takes (GameController.issue). */
 export type Act =
@@ -39,7 +44,15 @@ export type Act =
   | { do: 'arm'; card: string; at?: TilePos }
   | { do: 'place'; typeId: StructureTypeId }
   | { do: 'panel'; panel: PanelKind }
+  /** The places another chair can be asked about. */
+  | { do: 'ask'; chair: number; ask: AskId }
   | { do: 'look'; at: TilePos; ids?: number[] }
+  /** The Navy's money goes to new ships before damaged ones, or the other way round. */
+  | { do: 'ships_first'; on: boolean }
+  /** Into the seat of this unit. */
+  | { do: 'ride'; id: number }
+  /** The next click on an enemy sends an FPV drone. */
+  | { do: 'drones' }
   | { do: 'mute'; name: string; seatId: string }
   | { do: 'remove'; name: string; seatId: string }
   | { do: 'why'; text: string };
@@ -47,6 +60,8 @@ export type Act =
 export interface CrisisCard {
   id: string;
   label: string;
+  /** The side's own weapon behind it, where there is one: the label says what it is for, this what it is. */
+  own?(c: Crisis): OwnFace | null;
   /** CrisisIcon. */
   picture: string;
   /** What one press costs, or null when it costs nothing or the panel says. */
@@ -55,6 +70,8 @@ export interface CrisisCard {
   line(c: Crisis): string;
   /** Why it cannot be used now, or null. */
   off(c: Crisis): string | null;
+  /** Seconds until it can be used again, for a card that is off for a time of its own. */
+  back?(c: Crisis): number;
   press(c: Crisis): Act;
   /** For a card that wants a place. */
   aim?: Aim;
@@ -66,17 +83,15 @@ export interface Aim {
   flight?: FlightKind;
   /** Radius drawn around the pointer, tiles. */
   radius: number;
-  /** What it says about a place before the press. */
-  about(c: Crisis, at: TilePos): { text: string; bad?: boolean }[];
+  /** What it says about a place before the press: of the very order `fire` would give. */
+  about(c: Crisis, at: TilePos, count: number, withId: number | null): { text: string; bad?: boolean }[];
   fire(c: Crisis, at: TilePos, count: number, withId: number | null): Act;
 }
 
+/** What the strip says of a place the order cannot go to: what is still to be chosen is no mistake, anything else is one. */
+const unmet = (text: string): { text: string; bad?: boolean }[] => [/^Choose /.test(text) ? { text } : { text, bad: true }];
 const why = (text: string): Act => ({ do: 'why', text });
 const command = (cmd: LocalCommand, said?: string): Act => ({ do: 'command', cmds: [cmd], said });
-const short = (c: Crisis, chair: number, cost: number): string | null => {
-  const missing = cost - purseOf(c, chair);
-  return missing > 0 ? `Need ${money(missing)} more` : null;
-};
 
 // --- buying units ------------------------------------------------------------------------------
 
@@ -102,20 +117,33 @@ function counts(c: Crisis, types: readonly UnitTypeId[]): { have: number; coming
 /** Why no more units can be ordered, or null: the match drops what goes beyond the limit. */
 export const armyFull = (c: Crisis, unit: UnitTypeId): string | null => (c.sim.unitRoom(c.nationId, unit) > 0 ? null : `Army full: ${Math.min(MAX_UNITS_PER_SIDE, c.sim.unitsOf(c.nationId))} of ${MAX_UNITS_PER_SIDE}`);
 
+/** What a card counts beside what it orders: what the side began with is in service too. */
+const OF_THE_KIND: Readonly<Record<string, readonly UnitTypeId[]>> = { tanks: ['light_tank'] };
+
+const armsHere = (c: Crisis) => THEATRE_ARMS[c.view.def.sides[c.side].countryId];
+/** A squad of two types is called after the first, which is most of it: both names are too long for a card. */
+function ownUnits(c: Crisis, types: readonly UnitTypeId[]): OwnFace | null {
+  const arms = armsHere(c)?.units;
+  const first = arms?.[types[0] as keyof SideArms['units']];
+  const def = c.sim.findPlayer(c.nationId)?.techTree.units[types[0]];
+  return first && def ? { icon: iconOf(def), short: first.short, ...(types.length === 1 && { name: first.name, trait: def.native?.trait }) } : null;
+}
+
 function train(id: string, label: string, chair: number, batch: readonly { unit: UnitTypeId; count: number }[]): CrisisCard {
   const types = batch.map((b) => b.unit);
   const costIn = (c: Crisis) => batch.reduce((n, b) => n + (c.sim.findPlayer(c.nationId)?.techTree.units[b.unit]?.cost ?? 0) * b.count, 0);
   const card: CrisisCard = {
     id,
     label,
+    own: (c) => ownUnits(c, types),
     picture: types[0],
     cost: null,
     line(c) {
-      const { have, coming } = counts(c, types);
-      return card.off(c) ?? `${have} in service${coming ? `, ${coming} on the way` : ''}`;
+      const { have, coming } = counts(c, [...types, ...(OF_THE_KIND[id] ?? [])]);
+      return card.off(c) ?? (coming ? `${have} now, ${coming} coming` : `${have} in service`);
     },
     off(c) {
-      return buildersOf(c, types[0]).length === 0 ? 'No base of yours builds it' : (armyFull(c, types[0]) ?? short(c, chair, costIn(c)));
+      return buildersOf(c, types[0]).length === 0 ? 'No base builds it' : (armyFull(c, types[0]) ?? missing(c, chair, costIn(c)));
     },
     press(c) {
       const no = card.off(c);
@@ -124,7 +152,7 @@ function train(id: string, label: string, chair: number, batch: readonly { unit:
       return {
         do: 'command',
         cmds: batch.map((b) => ({ type: 'BUILD_UNIT', producerId: base.id, unitTypeId: b.unit, count: b.count })),
-        said: `${label}: ordered at ${nameOf(c, base)}`,
+        said: `${card.own?.(c)?.name ?? label}: ordered at ${nameOf(c, base)}`,
       };
     },
   };
@@ -160,13 +188,17 @@ function build(id: StructureTypeId, label: string): CrisisCard {
   const card: CrisisCard = {
     id,
     label,
+    own(c) {
+      const arms = armsHere(c)?.structures[id as keyof SideArms['structures']];
+      return arms ? { icon: `${id}@${armsHere(c)!.nation}`, short: arms.short, name: arms.name, trait: SIDE_NUMBERS[c.view.def.sides[c.side].countryId]?.structures[id as TheatreStructureId]?.trait } : null;
+    },
     picture: id,
     cost: null,
     line(c) {
       const have = c.own.filter((e) => e.typeId === id).length;
       return card.off(c) ?? (have ? `${have} standing` : 'None yet');
     },
-    off: (c) => short(c, CHAIR_DEFENCE, c.sim.findPlayer(c.nationId)?.techTree.structures[id]?.cost ?? 0),
+    off: (c) => missing(c, CHAIR_DEFENCE, c.sim.findPlayer(c.nationId)?.techTree.structures[id]?.cost ?? 0),
     press: (c) => (card.off(c) ? why(card.off(c)!) : { do: 'place', typeId: id }),
   };
   return card;
@@ -213,9 +245,10 @@ export function foeAt(c: Crisis, at: TilePos, onlyBases = false): Foe | null {
 const LAUNCHER: UnitTypeId = 'ballistic_launcher';
 function flight(id: string, label: string, kind: FlightKind, ask: string, anywhere = false): CrisisCard {
   const stock = STORE[kind];
-  const plan = (c: Crisis, at: TilePos, count: number): AttackPlan | string => {
+  const plan = (c: Crisis, at: TilePos, count: number, withId: number | null): AttackPlan | string => {
     if (!anywhere && !foeAt(c, at)) return 'Choose an enemy base';
-    return planAttack(c, kind, at, count) ?? 'Nothing ready can reach that';
+    const foe = anywhere ? null : foeAt(c, at);
+    return planAttack(c, kind, foe ? middleOf(foe) : at, count, withId) ?? 'Nothing ready can reach that';
   };
   /** Missiles in store and nothing to launch them from: the card orders a launcher. */
   const orders = (c: Crisis) => kind === 'ballistic' && c.view.stock.ballistic > 0 && launchers(c, kind).length === 0 && buildersOf(c, LAUNCHER).length > 0;
@@ -223,40 +256,44 @@ function flight(id: string, label: string, kind: FlightKind, ask: string, anywhe
   const card: CrisisCard = {
     id,
     label,
+    own(c) {
+      const arms = armsHere(c)?.flights[kind];
+      return arms ? { icon: kind, short: arms.short } : null;
+    },
     picture: kind,
     cost: null,
     line(c) {
       if (orders(c)) return card.off(c) ?? `No launcher left: order one, ${money(launcherCost(c))}`;
-      return `${ready(c, kind)} ready, ${stock ? c.view.stock[stock] : 0} in store`;
+      return `${ready(c, kind)} of ${ready(c, kind) + (stock ? c.view.stock[stock] : 0)} ready`;
     },
     off(c) {
-      if (orders(c)) return short(c, CHAIR_AIR, launcherCost(c));
+      if (orders(c)) return missing(c, CHAIR_AIR, launcherCost(c));
       if (launchers(c, kind).length === 0) return 'Nothing of yours can launch it';
       return null;
     },
     press(c) {
       const no = card.off(c);
       if (no) return why(no);
-      if (orders(c)) return command({ type: 'BUILD_UNIT', producerId: buildersOf(c, LAUNCHER)[0].id, unitTypeId: LAUNCHER, count: 1 }, `Launcher ordered at ${nameOf(c, buildersOf(c, LAUNCHER)[0])}`);
+      if (orders(c)) return command({ type: 'BUILD_UNIT', producerId: buildersOf(c, LAUNCHER)[0].id, unitTypeId: LAUNCHER, count: 1 }, `${c.sim.findPlayer(c.nationId)?.techTree.units[LAUNCHER]?.name ?? 'Launcher'} ordered at ${nameOf(c, buildersOf(c, LAUNCHER)[0])}`);
       return ready(c, kind) > 0 ? { do: 'arm', card: id } : { do: 'panel', panel: 'stores' };
     },
     aim: {
       ask,
       flight: kind,
       radius: kind === 'fighter' ? 10 : kind === 'recon_drone' ? 8 : 1,
-      about(c, at) {
-        const p = plan(c, at, 1);
-        if (typeof p === 'string') return [{ text: p, bad: true }];
+      about(c, at, count, withId) {
+        const p = plan(c, at, count, withId);
+        if (typeof p === 'string') return unmet(p);
         const harm = anywhere ? '' : harmWords(harmTo(c, at));
         return [...planLines(p), ...(harm ? [{ text: `Hitting it ${harm}`, bad: true }] : [])];
       },
       fire(c, at, count, withId) {
-        const p = plan(c, at, count);
+        const p = plan(c, at, count, withId);
         if (typeof p === 'string') return why(p);
         const foe = anywhere ? null : foeAt(c, at);
         return command(
           { type: 'LAUNCH', sourceIds: p.sourceIds, weapon: kind, count: p.count, target: foe ? middleOf(foe) : at, ...(foe ? { targetId: foe.id } : {}), ...(withId === null ? {} : { withId }) },
-          `${countOf(p.count, kind)} to ${p.place}, ${p.seconds} s`,
+          `${countOf(c, p.count, kind)} to ${p.place}, ${p.seconds} s`,
         );
       },
     },
@@ -280,6 +317,8 @@ const stateCard = (id: string, label: string, picture: string, cost: number | nu
   press: () => ({ do: 'panel', panel: 'states' }),
 });
 
+/** "2 of 3 teams are out". */
+export const teamsOut = (n: number): string => `${n} of ${OPS_AT_ONCE} teams ${n === 1 ? 'is' : 'are'} out`;
 /** Own operations of this chair under way. */
 export const opsOf = (c: Crisis, chair: number) => c.view.ops.filter((o) => OPS[o.op].chair === chair && !OPS[o.op].everyTicks);
 
@@ -295,8 +334,8 @@ function op(id: OpId, label: string, text: string, target: { ask: string; radius
       order.targetId = foe.id;
       order.target = middleOf(foe);
     } else if (target?.wants === 'crew') {
-      const crew = c.view.crews.find((q) => distance(q, at) <= 4);
-      if (!crew) return 'No crew is waiting there';
+      const crew = c.view.crews.filter((q) => distance(q, at) <= 4).sort((a, b) => distance(a, at) - distance(b, at))[0];
+      if (!crew) return target.ask;
       order.targetId = crew.id;
       order.target = { x: crew.x, y: crew.y };
     } else if (target?.wants === 'state') {
@@ -312,14 +351,15 @@ function op(id: OpId, label: string, text: string, target: { ask: string; radius
     picture: id === 'spot' ? 'watch' : id,
     cost: everyTicks ? null : cost,
     line: (c) => card.off(c) ?? text,
+    back: (c) => secondsOf(Math.max(c.view.opAt[OP_IDS.indexOf(id)], id === 'satellite' ? c.view.satelliteAt : 0) - c.view.tick),
     off(c) {
       const again = c.view.opAt[OP_IDS.indexOf(id)] - c.view.tick;
       if (again > 0) return `Again in ${secondsOf(again)} s`;
+      if (!everyTicks && opsOf(c, chair).length >= OPS_AT_ONCE) return `All ${OPS_AT_ONCE} teams are out`;
       if (!target) return refusal(c, { type: 'RUN_OP', op: id });
       if (id === 'rescue' && !c.view.crews.length) return 'No crew is down';
       if (id === 'satellite' && c.view.satelliteAt > c.view.tick) return `Back in ${secondsOf(c.view.satelliteAt - c.view.tick)} s`;
-      if (!everyTicks && opsOf(c, chair).length >= OPS_AT_ONCE) return `${OPS_AT_ONCE} are under way`;
-      return short(c, chair, cost);
+      return missing(c, chair, cost);
     },
     press(c) {
       const no = card.off(c);
@@ -332,7 +372,14 @@ function op(id: OpId, label: string, text: string, target: { ask: string; radius
         radius: target.radius,
         about(c: Crisis, at: TilePos) {
           const order = orderAt(c, at);
-          return typeof order === 'string' ? [{ text: order, bad: true }] : [{ text: placeName(c, at) }, { text: everyTicks ? `Free, once in ${secondsOf(everyTicks)} s` : `${money(cost)}, works ${OPS[id].chancePct} times in 100` }];
+          if (typeof order === 'string') return unmet(order);
+          const way = OPS[id].flies && order.target ? raidWay(c, id, order.target) : null;
+          const odds = way && order.target ? raidOdds(c, id, order.target) : OPS[id].chancePct;
+          return [
+            { text: placeName(c, at) },
+            { text: everyTicks ? `Free, once in ${secondsOf(everyTicks)} s` : `${money(cost)}, works about ${odds} times in 100`, bad: odds < 50 },
+            ...(way?.batteries.length ? [{ text: `${way.batteries.length} known ${way.batteries.length === 1 ? 'battery' : 'batteries'} on the way`, bad: true }] : []),
+          ];
         },
         fire(c: Crisis, at: TilePos): Act {
           const order = orderAt(c, at);
@@ -369,11 +416,12 @@ const HYPERSONIC: CrisisCard = {
     return left > 0 ? `Ready in ${clock(secondsOf(left))}` : `Ready, over ${HYPERSONIC_HITS_PCT}% hits`;
   },
   off: (c) => (c.view.hyperReadyAt > c.view.tick ? `Ready in ${clock(secondsOf(c.view.hyperReadyAt - c.view.tick))}` : null),
+  back: (c) => secondsOf(c.view.hyperReadyAt - c.view.tick),
   press: (c) => (HYPERSONIC.off(c) ? why(HYPERSONIC.off(c)!) : { do: 'arm', card: 'hypersonic' }),
   aim: {
     ask: 'Choose an enemy base',
     radius: 2,
-    about: (c, at) => (foeAt(c, at, true) ? [{ text: placeName(c, at) }, { text: `Hits in more than ${HYPERSONIC_HITS_PCT} of 100` }] : [{ text: 'Choose an enemy base', bad: true }]),
+    about: (c, at) => (foeAt(c, at, true) ? [{ text: placeName(c, at) }, { text: `Hits in more than ${HYPERSONIC_HITS_PCT} of 100` }] : unmet('Choose an enemy base')),
     fire(c, at) {
       const foe = foeAt(c, at, true);
       return foe ? command({ type: 'USE_POWER', powerId: 'hypersonic', target: middleOf(foe) }, `Hypersonic missile away, target ${withThe(nameOf(c, foe))}`) : why('Choose an enemy base');
@@ -387,13 +435,13 @@ const MINE_CARD: CrisisCard = {
   label: 'Mines',
   picture: 'mines',
   cost: MINES.cost,
-  line: (c) => MINE_CARD.off(c) ?? `${boats(c).length} boats can lay them`,
-  off: (c) => (boats(c).length === 0 ? 'Needs a missile boat' : short(c, CHAIR_NAVY, MINES.cost)),
+  line: (c) => MINE_CARD.off(c) ?? `${boats(c).length} ${boats(c).length === 1 ? 'boat' : 'boats'} ready`,
+  off: (c) => (boats(c).length === 0 ? 'No missile boat' : missing(c, CHAIR_NAVY, MINES.cost)),
   press: (c) => (MINE_CARD.off(c) ? why(MINE_CARD.off(c)!) : { do: 'arm', card: 'mines' }),
   aim: {
     ask: 'Choose a place at sea',
     radius: 2,
-    about: (c, at) => (groundAt(c, at).kind === 'sea' ? [{ text: placeName(c, at) }, { text: 'Open to your ships, closed to theirs' }] : [{ text: 'Only at sea', bad: true }]),
+    about: (c, at) => (groundAt(c, at).kind === 'sea' ? [{ text: placeName(c, at) }, { text: 'Open to your ships, closed to theirs' }] : unmet('Choose a place at sea')),
     fire(c, at) {
       if (groundAt(c, at).kind !== 'sea') return why('Only at sea');
       return command({ type: 'LAY_MINES', unitIds: boats(c).slice(0, 12).map((e) => e.id), target: at }, `Mines for ${placeName(c, at)}`);
@@ -401,8 +449,8 @@ const MINE_CARD: CrisisCard = {
   },
 };
 
-/** "40% done, 2 of 3"; breaking their forces is counted in one number. */
-const aimLine = (aim: { id: AimId; progress: number }, now: { short: string }) => (aim.id === 'disarm' ? `${now.short} destroyed` : `${Math.round(aim.progress)}% done, ${now.short}`);
+/** "40%, 2 of 3"; breaking their forces is counted in one number. A card of a phone has room for so much and no more (__checks__/aimLine.ts). */
+export const aimLine = (aim: { id: AimId; progress: number }, now: { short: string }) => (aim.id === 'disarm' ? `${now.short} done` : `${Math.round(aim.progress)}%, ${now.short}`);
 
 /** The mines in the strait a destroyer can go to, or the strait itself while none is in sight. */
 function sweepOrder(c: Crisis): { ship: Entity; at: TilePos } | null {
@@ -439,29 +487,31 @@ const SWEEP_CARD: CrisisCard = {
   label: 'Sweep',
   picture: 'mines',
   cost: null,
-  line: (c) => SWEEP_CARD.off(c) ?? `${c.view.lanes[0].forces[1 - c.side].fields} of theirs in the strait`,
+  line: (c) => SWEEP_CARD.off(c) ?? `${c.view.lanes[0].forces[1 - c.side].fields} to sweep`,
   off: (c) => (c.view.lanes[0].forces[1 - c.side].fields === 0 ? 'None in the strait' : sweepOrder(c) ? null : 'Needs a destroyer'),
   press: (c) => (SWEEP_CARD.off(c) ? why(SWEEP_CARD.off(c)!) : sweepAct(c)!),
 };
 
+const cabinetLine = ({ people, bots }: ReturnType<typeof cabinetOf>): string => `${people === 1 ? '1 person' : `${people} people`}${bots ? `, ${bots} ${bots === 1 ? 'bot' : 'bots'}` : ''}`;
+
 export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
   [CHAIR_PRESIDENT]: [
     opened('aim', 'War aim', 'aim', 'aims', (c) => (c.view.aim ? aimLine(c.view.aim, aimNow(c, c.view.aim.id)) : 'Not chosen')),
-    stateCard('envoy', 'Envoy', 'neighbour', null, 'Wins a neighbour over'),
+    stateCard('envoy', 'Envoy', 'neighbour', null, 'Wins goodwill'),
     stateCard('ask_base', 'Base rights', 'forward_base', null, 'Fly from next door'),
     HYPERSONIC,
-    opened('peace', 'Peace', 'peace', 'peace', (c) => (c.view.offer ? 'They made an offer' : c.view.tick < PEACE_FROM_TICK ? `Talks open in ${Math.ceil(secondsOf(PEACE_FROM_TICK - c.view.tick) / 60)} min` : 'Talks are open')),
-    opened('cabinet', 'Cabinet', 'cabinet', 'cabinet', (c) => `${c.view.chairs.filter((q) => !q.bot).length} of 8 are people`),
+    opened('peace', 'Peace', 'peace', 'peace', (c) => (c.view.offer ? 'They made an offer' : c.view.tick < PEACE_FROM_TICK ? `Talks in ${Math.ceil(secondsOf(PEACE_FROM_TICK - c.view.tick) / 60)} min` : 'Talks are open')),
+    opened('cabinet', 'Cabinet', 'cabinet', 'cabinet', (c) => cabinetLine(cabinetOf(c.view))),
   ],
   [CHAIR_DEFENCE]: [build('sam_point', 'Point'), build('sam_medium', 'Medium'), build('sam_long', 'Long range'), build('early_radar', 'Radar'), build('forward_base', 'Outpost'), REPAIR_ALL],
   [CHAIR_FINANCE]: [
-    opened('budget', 'Budget', 'budget', 'money', (c) => `${100 - c.view.shares.reduce((a, b) => a + b, 0)}% to the treasury`),
+    opened('budget', 'Budget', 'budget', 'money', (c) => `${100 - c.view.shares.reduce((a, b) => a + b, 0)}% to treasury`),
     opened('grant', 'Grant', 'coins', 'money', (c) => `${money(c.view.treasury)} to give`),
-    stateCard('trade', 'Trade', 'neighbour', null, 'Pays every 5 seconds'),
-    stateCard('aid', 'Aid', 'paratrooper_drop', 500, 'Buys goodwill at once'),
-    op('convoy', 'Convoy', 'Pays when it is through', { ask: 'Choose a sea lane that is open to you', radius: 1, wants: 'any' }),
+    stateCard('trade', 'Trade', 'neighbour', null, 'Pays every 5 s'),
+    stateCard('aid', 'Aid', 'paratrooper_drop', 500, 'Instant goodwill'),
+    op('convoy', 'Convoy', 'Pays on arrival', { ask: 'Choose a sea lane that is open to you', radius: 1, wants: 'any' }),
   ],
-  [CHAIR_GROUND]: [trained('infantry', 'Infantry', CHAIR_GROUND), trained('tanks', 'Tanks', CHAIR_GROUND), trained('artillery', 'Artillery', CHAIR_GROUND), trained('landing_group', 'Landing', CHAIR_GROUND), op('dig_in', 'Dig in', 'Troops heal and repair', { ask: `Choose a place with ${DIG_IN.units} of your troops`, radius: DIG_IN.withinTiles, wants: 'any' }), op('muster', 'Volunteers', 'Two riflemen for a base', { ask: 'Choose a base of yours', radius: MUSTER.withinTiles, wants: 'any' })],
+  [CHAIR_GROUND]: [trained('infantry', 'Infantry', CHAIR_GROUND), trained('tanks', 'Tanks', CHAIR_GROUND), trained('artillery', 'Artillery', CHAIR_GROUND), trained('landing_group', 'Landing', CHAIR_GROUND), op('dig_in', 'Dig in', 'Troops heal', { ask: `Choose a place with ${DIG_IN.units} of your troops`, radius: DIG_IN.withinTiles, wants: 'any' }), op('muster', 'Volunteers', 'Two base guards', { ask: 'Choose a base of yours', radius: MUSTER.withinTiles, wants: 'any' })],
   [CHAIR_NAVY]: [
     trained('missile_boat', 'Boat', CHAIR_NAVY),
     trained('destroyer', 'Destroyer', CHAIR_NAVY),
@@ -479,18 +529,18 @@ export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
     opened('buy', 'Buy', 'coins', 'stores', (c) => `${money(purseOf(c, CHAIR_AIR))} to spend`),
   ],
   [CHAIR_SPECIAL]: [
-    op('sabotage', 'Sabotage', 'Shuts a base for a minute', { ask: 'Choose an enemy base', radius: 1, wants: 'foe' }),
-    op('spot', 'Watch', 'A team that sees far', { ask: 'Choose where to watch', radius: 7, wants: 'any' }),
+    op('sabotage', 'Sabotage', 'Shuts a base 60 s', { ask: 'Choose an enemy base', radius: 1, wants: 'foe' }),
+    op('spot', 'Watch', 'A team sees far', { ask: 'Choose where to watch', radius: 7, wants: 'any' }),
     op('rescue', 'Rescue', 'Bring a crew home', { ask: 'Choose the crew', radius: 2, wants: 'crew' }),
-    op('guide', 'Guide', 'Strikes on it do more', { ask: 'Choose a base your team watches', radius: 1, wants: 'foe' }),
+    op('guide', 'Guide', 'Strikes hit harder', { ask: 'Choose a base your team watches', radius: 1, wants: 'foe' }),
   ],
   [CHAIR_INTEL]: [
     op('satellite', 'Satellite', 'Lights a wide area', { ask: 'Choose where to look', radius: 12, wants: 'any' }),
-    op('trace', 'Trace', 'Finds two launchers', { ask: 'Choose where to listen', radius: 40, wants: 'any' }),
+    op('trace', 'Trace', 'Finds 2 launchers', { ask: 'Choose where to listen', radius: 40, wants: 'any' }),
     flight('recon', 'Drone', 'recon_drone', 'Choose where to look', true),
     op('influence', 'Influence', 'Turns a neighbour', { ask: 'Choose a neighbour', radius: 1, wants: 'state' }),
     op('decoy', 'Decoy', 'A false launcher', { ask: 'Choose friendly ground', radius: 1, wants: 'any' }),
-    op('counter_spy', 'Guard', 'Guards for two minutes', null),
+    op('counter_spy', 'Guard', 'Guards for 2 min', null),
   ],
 };
 

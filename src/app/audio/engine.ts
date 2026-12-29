@@ -21,7 +21,7 @@
  *   opens up with the fighting (setBattleHeat).
  */
 
-import { isGenerated, AUDIO_ASSETS, takesOf, type AudioAsset, type AudioId, type FieldId, type MusicId, type Range, type SfxId, type VoiceId } from './catalog';
+import { isGenerated, AUDIO_ASSETS, takesOf, oneRoundOf, type AudioAsset, type AudioId, type FieldId, type MusicId, type Range, type SfxId, type VoiceId } from './catalog';
 import { EchoField } from './echoField';
 import { LoudnessGuard } from './guard';
 import { getAudioSettings, getPlayInBackground, subscribeAudioSettings, busGain, type BusId } from './settings';
@@ -45,12 +45,27 @@ interface SfxRule {
   gain: number;
 }
 
+/** A sound that is played once, at once. */
+const ONCE: readonly number[] = [0];
+/** How far (share) one round of a burst strays from the pitch of the first. */
+const ROUND_PITCH = 0.025;
+/** The land goes on answering a dry report for so many times its length. */
+const FAR_CUT = 3;
+/** Share of a take cut short (PlayOpts.cutS) over which it dies away. */
+const CUT_FADE = 0.6;
+
+/** What counts as the same sound for caps and pauses: a chain gun made of a tank gun's takes silences no tank. */
+const keyOf = (id: CueId, { range, rounds }: PlayOpts): string => `${id}${range === 'far' ? '~far' : ''}${rounds ? '~burst' : ''}`;
+
 const DEFAULT_SFX_RULE: SfxRule = { cap: 4, throttleMs: 60, pitch: 0.04, gain: 1 };
 
-type CueId = SfxId | MadeCueId;
+export type CueId = SfxId | MadeCueId;
 const isMade = (id: string): id is MadeId => Object.hasOwn(RECIPES, id);
 /** Sounds made in code only add detail: the first to go when much is playing. */
 const MADE_PRIORITY = 5;
+/** But the report of a gun matters as much as a recorded one. */
+const MADE_REPORTS: ReadonlySet<CueId> = new Set<MadeCueId>(['muffled', 'cough', 'thunk', 'dart']);
+const REPORT_PRIORITY = AUDIO_ASSETS.weapon_rifle.priority;
 
 const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
   weapon_rifle: { cap: 6, throttleMs: 45, pitch: 0.05, gain: 0.6 },
@@ -98,10 +113,18 @@ const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
   alarm: { cap: 1, throttleMs: 12000, pitch: 0, gain: 0.7 },
   superweapon_launch: { cap: 1, throttleMs: 3000, pitch: 0 },
   unit_ack: { cap: 2, throttleMs: 140, pitch: 0.05, gain: 0.7 },
+  muffled: { cap: 5, throttleMs: 45, pitch: 0.04, gain: 0.5 },
+  cough: { cap: 4, throttleMs: 80, pitch: 0.05, gain: 0.7 },
+  thunk: { cap: 4, throttleMs: 60, pitch: 0.06, gain: 0.7 },
+  dart: { cap: 4, throttleMs: 80, pitch: 0.04, gain: 0.85 },
+  hiss: { cap: 3, throttleMs: 120, pitch: 0.05, gain: 0.45 },
+  whirr: { cap: 3, throttleMs: 120, pitch: 0.05, gain: 0.35 },
+  loader: { cap: 2, throttleMs: 200, pitch: 0.04, gain: 0.45 },
   step: { cap: 6, throttleMs: 35, pitch: 0.14 },
   stomp: { cap: 3, throttleMs: 60, pitch: 0.06 },
   ricochet: { cap: 2, throttleMs: 160, pitch: 0.22, gain: 0.5 },
   crack: { cap: 3, throttleMs: 60, pitch: 0.15, gain: 0.7 },
+  stopped: { cap: 3, throttleMs: 90, pitch: 0.05, gain: 1.1 },
   whistle: { cap: 2, throttleMs: 200, pitch: 0.05, gain: 0.6 },
   hull: { cap: 2, throttleMs: 120, pitch: 0.16, gain: 0.8 },
   reload: { cap: 1, throttleMs: 300, pitch: 0.03, gain: 0.6 },
@@ -112,6 +135,9 @@ const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
   hullwarn: { cap: 1, throttleMs: 2500, pitch: 0, gain: 0.4 },
   ring: { cap: 1, throttleMs: 1500, pitch: 0.06, gain: 1 },
 };
+
+/** How far (share) the pitch of a sound strays from one play to the next. */
+export const pitchSpread = (id: CueId): number => SFX_RULES[id]?.pitch ?? DEFAULT_SFX_RULE.pitch;
 
 /** Tiles beyond the near field at which a battlefield sound is half as loud. */
 const REACH: Partial<Record<CueId, number>> = {
@@ -124,6 +150,13 @@ const REACH: Partial<Record<CueId, number>> = {
   weapon_artillery: 22,
   explosion_small: 13,
   explosion_large: 32,
+  muffled: 4,
+  cough: 8,
+  thunk: 8,
+  dart: 14,
+  hiss: 7,
+  whirr: 4,
+  loader: 3,
   debris: 4,
   building_collapse: 18,
   launch_ballistic: 34,
@@ -145,6 +178,7 @@ const REACH: Partial<Record<CueId, number>> = {
   stomp: 3.5,
   ricochet: 4,
   crack: 2,
+  stopped: 20,
   whistle: 5,
   hull: 3,
 };
@@ -160,6 +194,10 @@ const DISTANT_REST_MS: Partial<Record<CueId, number>> = {
   weapon_tank_cannon: 800,
   weapon_artillery: 1000,
   weapon_naval_gun: 1100,
+  muffled: 500,
+  cough: 800,
+  thunk: 800,
+  dart: 800,
   explosion_small: 900,
   debris: 900,
   whistle: 1500,
@@ -169,7 +207,7 @@ const DISTANT_REST_MS: Partial<Record<CueId, number>> = {
   intercept_burst: 1500,
 };
 const DEFAULT_REACH = 6;
-const LOOP_REACH: Partial<Record<FieldId, number>> = { siren: 26, drone_engine: 11 };
+const LOOP_REACH: Partial<Record<FieldId, number>> = { siren: 26, drone_engine: 11, wind_open: 16 };
 
 /** Loud enough to come back from a slope or a wall, and how much of it is sent there. */
 const ECHOED: Partial<Record<CueId, number>> = {
@@ -180,6 +218,10 @@ const ECHOED: Partial<Record<CueId, number>> = {
   weapon_tank_cannon: 0.9,
   weapon_naval_gun: 0.9,
   weapon_artillery: 1,
+  muffled: 0.2,
+  cough: 0.45,
+  thunk: 0.4,
+  dart: 0.7,
   explosion_small: 0.8,
   explosion_large: 1,
   launch_ballistic: 0.7,
@@ -258,14 +300,24 @@ const WORLD_WARN_LEVEL = 0.45;
 const WORLD_GAP = { hz: 2400, q: 0.45, db: -10 } as const;
 /** The world steps back before the first word (s). */
 const VOICE_LEAD_S = 0.09;
+/** A line waits at most this long for a tone that has just begun: spoken over, a short one is not heard at all. */
+const TONE_FIRST_S = 0.3;
+/** When a line begins that is asked for now, in the audio clock's seconds. */
+export const lineStartS = (nowS: number, toneEndsS: number): number => Math.max(nowS + VOICE_LEAD_S, Math.min(toneEndsS, nowS + TONE_FIRST_S));
 /** Consonants, which gunfire covers first, are lifted. */
 const VOICE_PRESENCE = { hz: 3000, q: 0.6, db: 4 } as const;
 /** Lines recorded quieter than the rest (which are at -17.5 LUFS), or with weak consonants, brought up to them. */
 const VOICE_GAIN: Partial<Record<VoiceId, number>> = { base_under_attack: 1.3, structure_captured: 1.4, structure_lost: 1.5, insufficient_funds: 1.13, unit_lost: 1.4 };
 /** Hard ceiling on simultaneous one-shot effects across all sounds (large battles). */
 const SFX_TOTAL_CAP = 34;
+/** Rounds of bursts and ripples (PlayOpts.rounds) at once, over all voices: what comes on top is left out. */
+const ROUNDS_CAP = 72;
 /** The field before a blow somebody watches: how much of it is left, how fast it goes and how slowly it comes back (s). */
 const STEP_BACK = { level: 0.2, inS: 0.14, outS: 0.6 } as const;
+/** Sounds that did not arrive because the connection or the server failed are asked for again after this long (ms), then twice as long. */
+const RETRY = { firstMs: 4_000, mostMs: 60_000 } as const;
+/** The server's answers that mean 'not now' (as does every one from 500 on): anything else is final. */
+const NOT_NOW: ReadonlySet<number> = new Set([408, 425, 429]);
 /** A voice that has to make room fades this fast (s). */
 const CUT_S = 0.05;
 
@@ -284,8 +336,8 @@ function ceilingCurve(): Float32Array<ArrayBuffer> {
 /** Made with ElevenLabs and not in a public copy of the repository, while next.config.ts did not find the files. */
 const isMissing = (id: AudioId) => process.env.NEXT_PUBLIC_GENERATED_AUDIO === '0' && isGenerated(id);
 
-/** Synth fallbacks when the file for a cue cannot be loaded. */
-const SYNTH_FALLBACK: Partial<Record<AudioId, SynthKind>> = {
+/** Synth fallbacks when the file for a cue cannot be loaded. None for the announcer: a cue is played beside each of his lines that needs one. */
+const SYNTH_FALLBACK: Partial<Record<SfxId, SynthKind>> = {
   unit_ack: 'ack',
   ui_click: 'click',
   ui_confirm: 'confirm',
@@ -295,11 +347,8 @@ const SYNTH_FALLBACK: Partial<Record<AudioId, SynthKind>> = {
   ui_unready: 'error',
   ui_alliance_broken: 'error',
   construction_complete: 'construction_complete',
-  structure_online: 'construction_complete',
   power_down: 'low_power',
-  low_power: 'low_power',
   alarm: 'under_attack',
-  base_under_attack: 'under_attack',
 };
 
 /** Seconds of crossfade at loop seams / track changes. */
@@ -328,6 +377,10 @@ export interface PlayOpts {
   front?: boolean;
   /** Which takes of a bank: as it sounds close by (default), or from far off. */
   range?: Range;
+  /** A take for each round of a burst or ripple, so many seconds after its start (rising, from 0). All of them are one voice. */
+  rounds?: readonly number[];
+  /** Only so much of each take (s): a dry report. */
+  cutS?: number;
 }
 
 /** One sounding effect. */
@@ -339,7 +392,7 @@ interface Sounding {
   stop(): void;
 }
 
-type OutBus = 'sfx' | 'ui' | 'world';
+type OutBus = 'sfx' | 'ui' | 'voice' | 'world';
 
 /** Screen-space position of a sound relative to the visible view. */
 export interface ScreenPos {
@@ -366,23 +419,30 @@ class Looper {
   constructor(
     private readonly engine: AudioEngine,
     private readonly dest: AudioNode,
-    private readonly nextId: () => AudioId,
+    /** Null: that was the last one. */
+    private readonly nextId: () => AudioId | null,
     private readonly level: number,
     /** If false, the first track starts at full level (no fade-in). */
     private readonly fadeIn: boolean,
   ) {}
 
-  start(): void {
-    void this.scheduleNext(null, true);
+  start(delayS = 0): void {
+    void this.scheduleNext((this.engine.context?.currentTime ?? 0) + delayS, true);
   }
 
-  private async scheduleNext(when: number | null, first: boolean): Promise<void> {
+  private async scheduleNext(when: number, first: boolean): Promise<void> {
     const id = this.nextId();
+    if (!id) return;
     const buf = await this.engine.load(id);
     const ctx = this.engine.context;
-    if (this.stopped || !ctx || !buf) return;
+    if (this.stopped || !ctx) return;
+    if (!buf) {
+      // Music goes on once the connection is back.
+      if (!this.engine.isLost(id)) this.wake(0, RETRY.firstMs, first);
+      return;
+    }
     const xf = Math.min(LOOP_XFADE_S[id] ?? 0.5, buf.duration / 3);
-    const t = Math.max(ctx.currentTime + 0.03, when ?? 0);
+    const t = Math.max(ctx.currentTime + 0.03, when);
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const g = ctx.createGain();
@@ -406,17 +466,17 @@ class Looper {
     const nextAt = end - xf;
     // Wake up a little early to load/decode the next buffer and schedule it sample-accurately.
     const wakeMs = Math.max(0, (nextAt - ctx.currentTime - 1.5) * 1000);
-    this.wake(nextAt, wakeMs);
+    this.wake(nextAt, wakeMs, false);
   }
 
   /** Schedule the next track; while the context is suspended (tab hidden) keep waiting. */
-  private wake(nextAt: number, ms: number): void {
+  private wake(nextAt: number, ms: number, first: boolean): void {
     this.timer = setTimeout(() => {
       this.timer = null;
       if (this.stopped) return;
       const ctx = this.engine.context;
-      if (ctx && ctx.state !== 'running') return this.wake(nextAt, 500);
-      void this.scheduleNext(nextAt, false);
+      if (ctx && ctx.state !== 'running') return this.wake(nextAt, 500, first);
+      void this.scheduleNext(nextAt, first);
     }, ms);
   }
 
@@ -482,15 +542,22 @@ export class AudioEngine {
   private readonly heard: Heard = { gain: 0, pan: 0, cutoffHz: 0, delayS: 0, far: 0 };
   private made = new Map<MadeId, AudioBuffer>();
   private readonly sounding = new Set<Sounding>();
+  /** Rounds under way of all bursts and ripples (ROUNDS_CAP). */
+  private roundsLive = 0;
   /** Shuffled takes still to come, by bank and range. */
   private readonly packs = new Map<string, { left: number[]; last: number }>();
   /** True while the engine suspended the context because the page is in the background. */
   private hiddenSuspend = false;
 
-  private bytes = new Map<AudioId, Promise<ArrayBuffer | null>>();
+  private bytes = new Map<AudioId, Promise<ArrayBuffer | 'not now' | null>>();
   private decoding = new Map<AudioId, Promise<AudioBuffer | null>>();
   private decoded = new Map<AudioId, AudioBuffer>();
+  /** There is no such file, or it cannot be decoded. */
   private failed = new Set<AudioId>();
+  /** Could not be fetched this time: asked for again when `retryTimer` runs out or the browser is online again. */
+  private readonly away = new Set<AudioId>();
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryMs: number = RETRY.firstMs;
 
   private lastSfx = new Map<string, number>();
   private namedCueAtMs = -Infinity;
@@ -498,10 +565,16 @@ export class AudioEngine {
 
   private voiceQueue: QueuedLine[] = [];
   private speaking = false;
+  /** When the last tone that tells of something is over (audio clock). */
+  private toneEndsS = 0;
+  /** The line that is heard now. */
+  private spoken: AudioBufferSourceNode | null = null;
   private lastVoice = new Map<SpokenId, number>();
 
   private scene: MusicScene = 'off';
   private sceneLooper: Looper | null = null;
+  /** The music of the end of a battle, until something else begins. */
+  private sting: Looper | null = null;
   private battleHigh = false;
   private battleHeat = 0;
   private switchedAtS = -Infinity;
@@ -605,6 +678,7 @@ export class AudioEngine {
       subscribeAudioSettings(() => {
         this.applySettings(false);
         this.onMusicAudibility();
+        if (!audible('voice')) this.hushVoice();
       });
       ctx.addEventListener('statechange', () => {
         if (ctx.state === 'running') this.onRunning();
@@ -616,6 +690,7 @@ export class AudioEngine {
       window.addEventListener('blur', () => this.onVisibility());
       window.addEventListener('focus', () => this.onVisibility());
       subscribeAudioSettings(() => this.onVisibility());
+      window.addEventListener('online', () => this.fetchAway());
     }
     if (this.inBackground()) return;
     // 'suspended' (autoplay policy) or Safari's 'interrupted' (calls, other audio): resume in the gesture.
@@ -691,44 +766,54 @@ export class AudioEngine {
   // Loading
   // -------------------------------------------------------------------------
 
-  private fetchBytes(id: AudioId): Promise<ArrayBuffer | null> {
+  private fetchBytes(id: AudioId): Promise<ArrayBuffer | 'not now' | null> {
     let p = this.bytes.get(id);
-    if (!p) {
-      p = isMissing(id)
-        ? Promise.resolve(null)
-        : fetch(AUDIO_ASSETS[id].file)
-            .then((r) => (r.ok ? r.arrayBuffer() : null))
-            .catch(() => null);
-      this.bytes.set(id, p);
-    }
+    if (!p) this.bytes.set(id, (p = isMissing(id) ? Promise.resolve(null) : fetchFile(AUDIO_ASSETS[id].file)));
     return p;
   }
 
-  /** Decoded buffer (fetches on first need). Null if it failed or there is no context yet. */
+  /** Asks again for what the connection swallowed. Music is asked for by whoever plays it. */
+  private fetchAway(): void {
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    const ids = [...this.away].filter((id) => AUDIO_ASSETS[id].kind !== 'music');
+    this.away.clear();
+    if (ids.length) this.preload(ids);
+  }
+
+  private waitFor(id: AudioId): void {
+    this.away.add(id);
+    if (this.retryTimer !== null) return;
+    this.retryTimer = setTimeout(() => this.fetchAway(), this.retryMs);
+    this.retryMs = Math.min(RETRY.mostMs, this.retryMs * 2);
+  }
+
+  /** Decoded buffer (fetches on first need). Null if it failed, is not to be had now, or there is no context yet. */
   load(id: AudioId): Promise<AudioBuffer | null> {
     const have = this.decoded.get(id);
     if (have) return Promise.resolve(have);
-    if (this.failed.has(id)) return Promise.resolve(null);
+    if (this.failed.has(id) || this.away.has(id)) return Promise.resolve(null);
     const ctx = this.ctx;
     if (!ctx) {
       void this.fetchBytes(id);
       return Promise.resolve(null);
     }
     let p = this.decoding.get(id);
-    if (!p) {
-      p = this.fetchBytes(id)
-        .then((ab) => (ab ? decode(ctx, ab) : null))
-        .catch(() => null)
-        .then((buf) => {
-          this.bytes.delete(id); // decodeAudioData detaches the bytes
-          if (buf) this.decoded.set(id, buf);
-          else this.failed.add(id);
-          this.decoding.delete(id);
-          return buf;
-        });
-      this.decoding.set(id, p);
-    }
+    if (!p) this.decoding.set(id, (p = this.fetchAndDecode(ctx, id)));
     return p;
+  }
+
+  private async fetchAndDecode(ctx: AudioContext, id: AudioId): Promise<AudioBuffer | null> {
+    const got = await this.fetchBytes(id);
+    const buf = got && got !== 'not now' ? await decode(ctx, got).catch(() => null) : null;
+    this.bytes.delete(id); // decodeAudioData detaches the bytes
+    this.decoding.delete(id);
+    if (buf) {
+      this.decoded.set(id, buf);
+      this.retryMs = RETRY.firstMs;
+    } else if (got === 'not now') this.waitFor(id);
+    else this.failed.add(id);
+    return buf;
   }
 
   /**
@@ -775,7 +860,7 @@ export class AudioEngine {
   // SFX
   // -------------------------------------------------------------------------
 
-  private fallback(id: AudioId, bus: Exclude<BusId, 'master'>): void {
+  private fallback(id: SfxId, bus: Exclude<BusId, 'master'>): void {
     const kind = SYNTH_FALLBACK[id];
     const ctx = this.ctx;
     const dest = this.buses[bus];
@@ -792,7 +877,7 @@ export class AudioEngine {
     // Silent bus: skip it (no fetch / decode for a sound nobody can hear).
     if (!audible(bus)) return false;
     const rule = { ...DEFAULT_SFX_RULE, ...SFX_RULES[id] };
-    const key = opts.range === 'far' ? `${id}~far` : id;
+    const key = keyOf(id, opts);
     const nowMs = performance.now();
     const last = this.lastSfx.get(key);
     if (last !== undefined && nowMs - last < rule.throttleMs) return false;
@@ -866,14 +951,9 @@ export class AudioEngine {
     const ctx = this.ctx;
     if (!ctx) return;
     const range = opts.range ?? 'near';
-    const take = this.take(id, range);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.playbackRate.value = (opts.rate ?? 1) * (rule.pitch > 0 ? 1 + (Math.random() * 2 - 1) * rule.pitch : 1);
     const g = ctx.createGain();
     const level = rule.gain * (opts.gain ?? 1);
     g.gain.value = level;
-    src.connect(g);
     let tail: AudioNode = g;
     const chain: AudioNode[] = [g];
     if (opts.cutoffHz !== undefined && opts.cutoffHz < OPEN_HZ * 0.9) {
@@ -899,27 +979,58 @@ export class AudioEngine {
       tail = p;
     }
     tail.connect(dest === this.worldIn && !opts.front ? (this.field ?? dest) : dest);
+    const from = Math.max(ctx.currentTime, opts.delayS ? ctx.currentTime + opts.delayS : 0);
+    const rate = (opts.rate ?? 1) * (rule.pitch > 0 ? 1 + (Math.random() * 2 - 1) * rule.pitch : 1);
+    const rounds = opts.rounds ? opts.rounds.slice(0, Math.max(1, ROUNDS_CAP - this.roundsLive)) : ONCE;
+    const single = opts.rounds && !isMade(id) ? oneRoundOf(id, range) : null;
+    const sources = rounds.map((after, i) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      // No two rounds of a burst are quite alike.
+      src.playbackRate.value = rate * (i > 0 ? 1 + (Math.random() * 2 - 1) * ROUND_PITCH : 1);
+      const [at, length] = single ?? this.take(id, range) ?? [0, buf.duration];
+      if (opts.cutS === undefined || opts.cutS * rate >= length) {
+        src.connect(g);
+        src.start(from + after, at, length);
+        return src;
+      }
+      // Cut short, it dies away instead of ending in a click.
+      const fade = ctx.createGain();
+      const end = from + after + opts.cutS;
+      fade.gain.setValueAtTime(1, end - opts.cutS * CUT_FADE);
+      fade.gain.linearRampToValueAtTime(0, end);
+      src.connect(fade).connect(g);
+      chain.push(fade);
+      src.start(from + after, at, opts.cutS * rate);
+      return src;
+    });
+    const live = opts.rounds ? sources.length : 0;
+    this.roundsLive += live;
     const voice: Sounding = {
-      key: range === 'far' ? `${id}~far` : id,
+      key: keyOf(id, opts),
       priority: priorityOf(id),
       level,
       startedMs: performance.now(),
       stop: () => {
         this.sounding.delete(voice);
         g.gain.setTargetAtTime(0, ctx.currentTime, CUT_S / 3);
-        src.stop(ctx.currentTime + CUT_S);
+        for (const s of sources) s.stop(ctx.currentTime + CUT_S);
       },
     };
     this.sounding.add(voice);
-    src.onended = () => {
-      this.sounding.delete(voice);
-      src.disconnect();
-      for (const n of chain) n.disconnect();
-    };
-    if (dest !== this.worldIn && WARNS.has(id)) this.makeWay(Math.min(1.6, buf.duration));
-    const when = opts.delayS ? ctx.currentTime + opts.delayS : 0;
-    if (take) src.start(when, take[0], take[1]);
-    else src.start(when);
+    let left = sources.length;
+    for (const src of sources)
+      src.onended = () => {
+        src.disconnect();
+        if (--left > 0) return;
+        this.roundsLive -= live;
+        this.sounding.delete(voice);
+        for (const n of chain) n.disconnect();
+      };
+    if (dest !== this.worldIn && WARNS.has(id)) {
+      this.toneEndsS = (this.ctx?.currentTime ?? 0) + buf.duration;
+      this.makeWay(Math.min(1.6, buf.duration));
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -990,7 +1101,7 @@ export class AudioEngine {
     this.placedLoops.hold(key, id, heard, audible ? (opts.level ?? 1) : 0, opts.rate ?? 1, performance.now());
   }
 
-  /** It could not be fetched or decoded. */
+  /** It is not to be had: no such file, or it cannot be decoded. */
   isLost(id: AudioId): boolean {
     return this.failed.has(id);
   }
@@ -1030,16 +1141,17 @@ export class AudioEngine {
   playInWorld(id: CueId, x: number, z: number, up: number, opts: PlayOpts = {}): boolean {
     const { ear, heard } = this;
     if (!ear || !hear(ear, x, this.groundAt(x, z) + up, z, REACH[id] ?? DEFAULT_REACH, heard)) return false;
-    const { gain, pan, cutoffHz, far } = heard;
+    const { gain, pan, far } = heard;
+    const cutoffHz = Math.min(heard.cutoffHz, opts.cutoffHz ?? Infinity);
     if (!opts.front && !this.takesTurn(id, gain, ear.orbit)) return false;
     const delayS = heard.delayS + (opts.delayS ?? 0);
     const level = gain * (opts.gain ?? 1);
     const both = !isMade(id) && takesOf(id, 'far') !== null;
     const [close, distant] = both ? [Math.cos((far * Math.PI) / 2), Math.sin((far * Math.PI) / 2)] : [1, 0];
     let played = false;
-    if (close > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', gain: level * close, pan, cutoffHz, rate: opts.rate, delayS, front: opts.front });
+    if (close > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', gain: level * close, pan, cutoffHz, rate: opts.rate, delayS, front: opts.front, rounds: opts.rounds, cutS: opts.cutS });
     // The far takes have lost their treble already: distance dulls them less, and spreads them out.
-    if (distant > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', range: 'far', gain: level * distant, pan: pan * 0.7, cutoffHz: Math.max(900, cutoffHz * 2.5), rate: opts.rate, delayS, front: opts.front }) || played;
+    if (distant > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', range: 'far', gain: level * distant, pan: pan * 0.7, cutoffHz: Math.max(900, cutoffHz * 2.5), rate: opts.rate, delayS, front: opts.front, rounds: opts.rounds, cutS: opts.cutS && opts.cutS * FAR_CUT }) || played;
     return played;
   }
 
@@ -1085,7 +1197,7 @@ export class AudioEngine {
    * Positional one-shot: pan by horizontal screen position, attenuate with distance outside the
    * view. Far off-screen sounds are skipped.
    */
-  playSfxAt(id: SfxId, pos: ScreenPos, extraGain = 1): boolean {
+  playSfxAt(id: CueId, pos: ScreenPos, opts: PlayOpts = {}): boolean {
     const hw = Math.max(1, pos.viewW / 2);
     const hh = Math.max(1, pos.viewH / 2);
     const nx = (pos.x - hw) / hw;
@@ -1094,7 +1206,7 @@ export class AudioEngine {
     // Full level on screen (d <= ~1.2), fading out over roughly one more screen.
     const att = d <= 1.2 ? 1 - d * 0.15 : Math.max(0, 0.82 - (d - 1.2) * 0.7);
     if (att < 0.06) return false;
-    return this.playSfx(id, { bus: 'world', pan: Math.max(-1, Math.min(1, nx)) * 0.75, gain: att * extraGain });
+    return this.playSfx(id, { bus: 'world', pan: Math.max(-1, Math.min(1, nx)) * 0.75, gain: att * (opts.gain ?? 1), rate: opts.rate, delayS: opts.delayS, cutoffHz: opts.cutoffHz, rounds: opts.rounds, cutS: opts.cutS });
   }
 
   /** UI-bus sound (clicks, hovers, confirms). */
@@ -1102,6 +1214,21 @@ export class AudioEngine {
     const nowMs = performance.now();
     if (id === 'ui_notify' && nowMs - this.namedCueAtMs < NOTIFY_HOLD_MS) return;
     if (this.playSfx(id, { bus: 'ui' }) && NAMED_CUES.has(id)) this.namedCueAtMs = nowMs;
+  }
+
+  /** How loud a bus is now, for whoever has just set it. Music is heard anyway; what is silent answers with the click of a switch. */
+  playSample(bus: BusId): void {
+    if (bus === 'music') return;
+    if (bus === 'sfx' && this.playSfx('weapon_tank_cannon', { bus: 'world', gain: 0.7 })) return;
+    if (bus === 'voice' && audible('voice')) {
+      // Without its recording, as in a copy made from the public code, a short tone on the same bus.
+      return void this.load('unit_ready').then((line) => {
+        if (!line) return this.playSfx('ui_talk', { bus: 'voice' });
+        this.lastVoice.delete('unit_ready');
+        this.say('unit_ready');
+      });
+    }
+    this.playUi('ui_confirm');
   }
 
   /** Start (or keep) a looping SFX under a key; idempotent. */
@@ -1127,7 +1254,8 @@ export class AudioEngine {
 
   /** Queue an announcer line. Throttled per line; stale low-priority lines are dropped. */
   say(id: SpokenId): void {
-    if (!this.running) return;
+    // Everything steps back for a line: not for one that nobody hears.
+    if (!this.running || !audible('voice')) return;
     const nowMs = performance.now();
     const last = this.lastVoice.get(id);
     if (last !== undefined && nowMs - last < (VOICE_REPEAT_MS[id] ?? DEFAULT_VOICE_REPEAT_MS)) return;
@@ -1142,6 +1270,15 @@ export class AudioEngine {
   /** Drop queued lines (e.g. at match end, before the victory/defeat line). */
   clearVoiceQueue(): void {
     this.voiceQueue = [];
+  }
+
+  /** The announcer was muted: the line is over, and what stepped back for it comes back. */
+  private hushVoice(): void {
+    this.clearVoiceQueue();
+    if (!this.spoken) return;
+    this.spoken.stop((this.ctx?.currentTime ?? 0) + CUT_S * 2);
+    this.spoken = null;
+    this.setDuck(false);
   }
 
   private pumpVoice(): void {
@@ -1159,17 +1296,9 @@ export class AudioEngine {
       const ctx = this.ctx;
       const dest = this.voiceIn;
       const stale = performance.now() - next.atMs > (VOICE_STALE_MS[next.priority] ?? 3000) + 1500;
-      if (!ctx || !dest || stale) {
+      if (!ctx || !dest || !buf || stale || !audible('voice')) {
         this.speaking = false;
         this.pumpVoice();
-        return;
-      }
-      if (!buf) {
-        this.fallback(recording, 'voice');
-        setTimeout(() => {
-          this.speaking = false;
-          this.pumpVoice();
-        }, 600);
         return;
       }
       const src = ctx.createBufferSource();
@@ -1178,7 +1307,9 @@ export class AudioEngine {
       g.gain.value = VOICE_GAIN[recording] ?? 1;
       src.connect(g).connect(dest);
       this.setDuck(true);
+      this.spoken = src;
       src.onended = () => {
+        if (this.spoken === src) this.spoken = null;
         src.disconnect();
         g.disconnect();
         setTimeout(() => {
@@ -1186,7 +1317,7 @@ export class AudioEngine {
           this.pumpVoice();
         }, 180);
       };
-      src.start(ctx.currentTime + VOICE_LEAD_S, 0, next.id === 'warning' ? WARNING_WORD.endS : undefined);
+      src.start(lineStartS(ctx.currentTime, this.toneEndsS), 0, next.id === 'warning' ? WARNING_WORD.endS : undefined);
     });
   }
 
@@ -1222,6 +1353,7 @@ export class AudioEngine {
   setMusicScene(scene: MusicScene): void {
     if (scene === this.scene && (scene === 'off' || this.sceneLooper || !this.running)) return;
     this.scene = scene;
+    this.endSting();
     if (scene === 'battle') {
       this.battleHeat = 0;
       this.battleHigh = false;
@@ -1303,39 +1435,45 @@ export class AudioEngine {
     this.scene = 'off';
     this.sceneLooper?.stop(1.2);
     this.sceneLooper = null;
+    this.endSting();
     this.evictMusic('off');
-    if (!this.running || !audible('music')) return;
-    void this.load(id).then((buf) => {
-      const ctx = this.ctx;
-      const dest = this.buses.music;
-      if (!ctx || !dest || !buf) return;
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const g = ctx.createGain();
-      g.gain.value = 1;
-      src.connect(g);
-      g.connect(dest);
-      src.onended = () => {
-        src.disconnect();
-        g.disconnect();
-      };
-      src.start(ctx.currentTime + 0.6);
-    });
+    const dest = this.buses.music;
+    if (!dest || !this.running || !audible('music')) return;
+    const once: AudioId[] = [id];
+    this.sting = new Looper(this, dest, () => once.pop() ?? null, 1, false);
+    this.sting.start(0.6);
   }
 
-  /** Stop every loop (match teardown). Music scene is left to the next screen. */
+  private endSting(): void {
+    this.sting?.stop(1);
+    this.sting = null;
+  }
+
+  /** Stop every loop and the music of the end (match teardown). Music scene is left to the next screen. */
   stopAllLoops(): void {
+    this.endSting();
     this.placedLoops?.stop();
     for (const key of [...this.loops.keys()]) this.stopLoop(key, 0.3);
   }
 }
 
-const priorityOf = (id: CueId): number => (isMade(id) ? MADE_PRIORITY : AUDIO_ASSETS[id].priority);
+const priorityOf = (id: CueId): number => (MADE_REPORTS.has(id) ? REPORT_PRIORITY : isMade(id) ? MADE_PRIORITY : AUDIO_ASSETS[id].priority);
 
 /** A bus (and master) is above zero gain: something played on it could be heard. */
 function audible(bus: BusId): boolean {
   const s = getAudioSettings();
   return busGain(s, 'master') > 0 && busGain(s, bus) > 0;
+}
+
+/** 'not now': the connection or the server failed. Null: there is no such file. */
+async function fetchFile(url: string): Promise<ArrayBuffer | 'not now' | null> {
+  try {
+    const r = await fetch(url);
+    if (r.ok) return await r.arrayBuffer();
+    return r.status >= 500 || NOT_NOW.has(r.status) ? 'not now' : null;
+  } catch {
+    return 'not now';
+  }
 }
 
 /** decodeAudioData as a promise (older Safari's webkitAudioContext only supports callbacks). */

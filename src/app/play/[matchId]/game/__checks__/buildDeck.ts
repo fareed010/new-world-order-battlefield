@@ -11,7 +11,9 @@ import { hasHardwareIcon } from '@/app/components/icons/HardwareIcon';
 import { BASE_STRUCTURES } from '@/config/structures';
 import { BASE_UNITS } from '@/config/units';
 import { PLAYABLE_COUNTRY_IDS, type PlayableCountryId } from '@/config/countries';
-import { DECK_MAX_CARDS, DECK_TABS, cardUsable, deckCards, deckTabOf, missingStructure, moveCursor, nextDeckTab } from '../buildDeck';
+import type { Entity } from '@/engine/types';
+import { ownEntities } from '../known';
+import { DECK_MAX_CARDS, DECK_TABS, cardUsable, deckCards, deckTabOf, missingStructure, moveCursor, nextDeckTab, tabWork } from '../buildDeck';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, type Camera } from '../iso';
 import { pingEdgeArrow } from '../hudText';
 import { HUD_INSETS, NARROW_QUERY, PHONE_INSETS, PHONE_SIDEWAYS_INSETS } from '../../hud/hudLayout';
@@ -107,6 +109,63 @@ check('lock' in GLYPH_SHAPES && 'cmd_attack' in GLYPH_SHAPES, 'command glyphs ex
   ctrl.setDeckOpen(false);
 }
 
+// A click on a finished building of one's own that makes something brings up what it makes.
+{
+  const ctrl = newSkirmish('usa');
+  ctrl.setViewSize(1440, 900);
+  ctrl.setSimpleControls(true);
+  const inner = ctrl as unknown as {
+    onMouseDown(e: unknown): void;
+    onMouseUp(e: unknown): void;
+    tap(x: number, y: number, long: boolean): void;
+    touchInput: boolean;
+    pick(x: number, y: number): { id: number } | null;
+    sim: { placeStructure(owner: unknown, def: unknown, x: number, y: number, complete: boolean): Entity };
+  };
+  const snap = () => ctrl.buildHudSnapshot();
+  const me = ctrl.sim.state.players.find((pl) => pl.id === 'me')!;
+  const home = ownEntities(ctrl.sim, 'me')[0];
+  const hx = Math.floor(home.x / 256);
+  const hy = Math.floor(home.y / 256);
+  const click = (x: number, y: number) => {
+    const ev = { button: 0, clientX: x, clientY: y, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, preventDefault() {} };
+    inner.onMouseDown(ev);
+    inner.onMouseUp(ev);
+  };
+  /** Its middle on the screen, with the view on it. */
+  const look = (e: { x: number; y: number; tileW: number; tileH: number }) => {
+    const gx = e.x / 256 + e.tileW / 2;
+    const gy = e.y / 256 + e.tileH / 2;
+    ctrl.centerOnTile(gx, gy);
+    return gridToScreen(ctrl.cam, gx, gy);
+  };
+  const makers = [['construction_yard', 'structures'], ['barracks', 'infantry'], ['war_factory', 'armour'], ['airfield', 'air_sea'], ['naval_yard', 'air_sea']] as const;
+  makers.forEach(([typeId, tab], i) => {
+    const e = inner.sim.placeStructure(me, me.techTree.structures[typeId], hx - 20 + (i % 3) * 14, hy - 14 + Math.floor(i / 3) * 14, true);
+    const at = look(e);
+    check(inner.pick(at.x, at.y)?.id === e.id, `setup: ${typeId} is under the pointer`);
+    ctrl.setDeckTab(tab === 'structures' ? 'defence' : 'structures');
+    ctrl.setDeckOpen(false);
+    click(at.x, at.y);
+    check(snap().deck.open && snap().deck.tab === tab, `a click on the ${typeId} opens ${tab} (${snap().deck.open ? snap().deck.tab : 'folded'})`);
+    const hint = snap().selection.hint ?? '';
+    check(typeId === 'construction_yard' ? /cards/.test(hint) : /^Click the ground/.test(hint), `${typeId}: a mouse is told to click (${hint})`);
+    check(hint.length <= 48, `${typeId}: the hint fits on its line (${hint.length} letters)`);
+    click(at.x + 420, at.y + 60);
+    check(!snap().deck.open, `${typeId}: a click on the ground folds the cards again`);
+    e.complete = false;
+    click(at.x, at.y);
+    check(!snap().deck.open, `${typeId}: nothing opens while it is still being built`);
+    e.complete = true;
+    inner.touchInput = true;
+    inner.tap(at.x, at.y, false);
+    check(typeId === 'construction_yard' || /^Tap the ground/.test(snap().selection.hint ?? ''), `${typeId}: a finger is told to tap`);
+    inner.touchInput = false;
+    ctrl.setDeckOpen(false);
+    ctrl.selection.clear();
+  });
+}
+
 {
   const cam: Camera = { x: 0, y: 0, zoom: 1, viewW: 1440, viewH: 900 };
   const at = gridToWorld(40, 40);
@@ -156,6 +215,21 @@ check('lock' in GLYPH_SHAPES && 'cmd_attack' in GLYPH_SHAPES, 'command glyphs ex
     check(turned && after && turned.x === after.x && turned.y === after.y, `rotate to ${w}x${h}: the outline keeps its tile (${turned?.x},${turned?.y})`);
     check(at.x > view.x0 && at.x < view.x1 && at.y > view.y0 && at.y < view.y1, `rotate to ${w}x${h}: the outline is in the clear view (${Math.round(at.x)},${Math.round(at.y)})`);
   }
+}
+
+// The bar on a tab: the thing that is ready first, by the time left and not by its share; what waits for funds only when nothing else is made.
+{
+  const hud = newSkirmish('usa').buildHudSnapshot();
+  const group = hud.unitGroups.find((g) => g.producerType === 'barracks')!;
+  const [slow, quick] = group.units;
+  const put = (a: Partial<typeof slow>, b: Partial<typeof quick>) => tabWork({ structures: hud.structures, unitGroups: [{ ...group, units: [{ ...slow, ...a }, { ...quick, ...b }] }] }, 'infantry');
+  check(put({ progress: null }, { progress: null }) === null, 'a tab where nothing is made has a bar');
+  check(put({ progress: 0.8, buildSeconds: 60 }, { progress: 0.5, buildSeconds: 10 })?.share === 0.5, 'the tab does not show the unit that is ready first');
+  const held = put({ progress: 0.9, buildSeconds: 10, waitingForFunds: true }, { progress: 0.2, buildSeconds: 10 });
+  check(held?.share === 0.2 && !held.waiting, 'a unit that waits for funds hides the one that is trained');
+  check(put({ progress: 0.9, buildSeconds: 10, waitingForFunds: true }, { progress: null })?.waiting === true, 'a tab where all waits for funds does not say so');
+  const site = hud.structures.find((b) => b.defence === null)!;
+  check(tabWork({ structures: [{ ...site, constructing: 0.4 }], unitGroups: [] }, 'structures')?.share === 0.4, 'a building under way has no bar on its tab');
 }
 
 console.log(`buildDeck: ${passed} passed, ${failed} failed`);

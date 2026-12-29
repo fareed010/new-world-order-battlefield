@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HudSnapshot } from '../game/controller';
 import { DECK_TABS, deckCards, type DeckTab } from '../game/buildDeck';
 import type { Insets } from '../game/iso';
-import { CardDetail, DeckCards, DeckTabs, type DeckHandlers } from './BuildDeck';
+import { CardDetail, DeckCards, DeckTabs, deckColumns, type DeckHandlers } from './BuildDeck';
 import { HudButton, POPOVER } from './ui';
 
 export const SHEET_ID = 'build-sheet';
@@ -28,7 +28,7 @@ export default function BuildSheet({
   hud: HudSnapshot;
   nextId: string | null;
   /** Why the last tap did nothing, or the newest alert. */
-  message: { text: string; tone: 'info' | 'warn' | 'danger' } | null;
+  message: Pick<HudSnapshot['alerts'][number], 'text' | 'tone'> | null;
   onTab: (tab: DeckTab) => void;
   onTool: (mode: 'repair' | 'sell') => void;
   onExplain: (text: string) => void;
@@ -59,7 +59,8 @@ export default function BuildSheet({
       ref={root}
       id={SHEET_ID}
       aria-label="Build"
-      className={`${POPOVER} absolute inset-x-0 bottom-0 z-20 flex h-[min(52%,460px)] flex-col short:left-1/2 short:top-[60px] short:h-auto`}
+      data-keep
+      className={`${POPOVER} hud-enter absolute inset-x-0 bottom-0 z-20 flex h-[min(52%,460px)] flex-col short:left-1/2 short:top-[60px] short:h-auto`}
     >
       {shown && <CardDetail card={shown} hud={hud} touch className="inset-x-2 bottom-full mb-2 short:inset-x-auto short:bottom-auto short:right-full short:top-0 short:mb-0 short:mr-2 short:w-[320px]" />}
       <header className="flex shrink-0 items-center gap-0.5 p-1.5">
@@ -81,7 +82,7 @@ export default function BuildSheet({
         key={hud.deck.tab}
         role="tabpanel"
         aria-label={DECK_TABS.find((t) => t.id === hud.deck.tab)?.label}
-        className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(104px,1fr))] content-start gap-1.5 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-width:thin]"
+        className={`grid min-h-0 flex-1 ${deckColumns(hud, true)} content-start gap-1.5 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-width:thin]`}
       >
         <DeckCards hud={hud} nextId={nextId} onDetail={setDetail} {...handlers} />
       </div>

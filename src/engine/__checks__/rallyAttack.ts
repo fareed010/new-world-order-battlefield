@@ -14,6 +14,7 @@
 import type { GameCommand, MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { SUBTILES_PER_TILE as S, Terrain, isTerrainPassable, type Entity, type PlayerState } from '../types';
+import { spotted } from './spotted';
 
 const HALF = S >> 1;
 
@@ -94,12 +95,12 @@ function checkUnreachableAttack(): void {
   if (sim.canEngage(tanks[0], boat)) fail('setup: the tanks can reach the offshore boat');
   let seq = 0;
   const cmd = (pid: string, c: object) => ({ ...c, seq: seq++, playerId: pid, tick: sim.tick + 1 }) as GameCommand;
-  sim.step([cmd('a', { type: 'ATTACK', unitIds: tanks.map((t) => t.id), targetId: boat.id })]);
+  sim.step([cmd('a', { type: 'ATTACK', unitIds: tanks.map((t) => t.id), targetId: spotted(sim, 'a', boat.id) })]);
   for (let k = 0; k < 200; k++) sim.step([]);
   if (tanks.some((t) => t.targetId === boat.id)) fail(`a tank took an ATTACK order on an unreachable boat (${tanks.map((t) => `${t.order}->${t.targetId}`).join(', ')})`);
   const rf = priv.spawnUnitNear(b, b.techTree.units.rifleman, yardA);
   place(rf, coast, 2);
-  sim.step([cmd('b', { type: 'ATTACK', unitIds: [rf.id], targetId: tanks[0].id })]);
+  sim.step([cmd('b', { type: 'ATTACK', unitIds: [rf.id], targetId: spotted(sim, 'b', tanks[0].id) })]);
   for (let k = 0; k < 600; k++) sim.step([]);
   if (rf.hp > 0 && !tanks.some((t) => t.lastFireTick >= 0)) fail(`the tanks never answered a rifleman shooting them (rifleman ${rf.hp}/${rf.maxHp})`);
 }
@@ -198,7 +199,7 @@ function checkShoreTankAttack(): void {
   boat.x = boat.prevX = (ship % W) * S + HALF;
   boat.y = boat.prevY = Math.floor(ship / W) * S + HALF;
   if (!sim.canEngage(tank, boat)) fail('a tank inland cannot engage a boat 2 tiles off its coast');
-  sim.step([{ type: 'ATTACK', unitIds: [tank.id], targetId: boat.id, seq: 0, playerId: 'a', tick: sim.tick + 1 } as GameCommand]);
+  sim.step([{ type: 'ATTACK', unitIds: [tank.id], targetId: spotted(sim, 'a', boat.id), seq: 0, playerId: 'a', tick: sim.tick + 1 } as GameCommand]);
   if (tank.order !== 'attack' || tank.targetId !== boat.id) fail(`the tank dropped an ATTACK on a boat in range of the shore (${tank.order} ${tank.targetId})`);
   for (let k = 0; k < 400; k++) sim.step([]);
   if (tank.lastFireTick < 0 || boat.hp >= boat.maxHp) fail(`the tank never fired on the boat from the shore (${tank.order}, boat ${boat.hp}/${boat.maxHp})`);
@@ -244,7 +245,7 @@ function checkShipShellsShore(): void {
   tgt.x = tgt.prevX = (land % W) * S + HALF;
   tgt.y = tgt.prevY = Math.floor(land / W) * S + HALF;
   if (!sim.canEngage(ship, tgt)) fail('a destroyer cannot engage a rifleman 3 tiles inland');
-  sim.step([{ type: 'ATTACK', unitIds: [ship.id], targetId: tgt.id, seq: 0, playerId: 'a', tick: sim.tick + 1 } as GameCommand]);
+  sim.step([{ type: 'ATTACK', unitIds: [ship.id], targetId: spotted(sim, 'a', tgt.id), seq: 0, playerId: 'a', tick: sim.tick + 1 } as GameCommand]);
   if (ship.order !== 'attack') fail(`the destroyer dropped an ATTACK on a coastal target (${ship.order})`);
   for (let k = 0; k < 600; k++) sim.step([]);
   if (tgt.hp >= tgt.maxHp) fail(`the destroyer never shelled the coastal rifleman (${ship.order}, ${tgt.hp}/${tgt.maxHp})`);

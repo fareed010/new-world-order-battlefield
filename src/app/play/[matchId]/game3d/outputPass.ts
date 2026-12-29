@@ -75,6 +75,8 @@ export class SharpOutputPass extends OutputPass {
     material.fragmentShader = material.fragmentShader
       .replace('varying vec2 vUv;', () => `varying vec2 vUv;\n${SHARP}`)
       .replace(PLAIN, () => 'gl_FragColor = vec4( finished( vUv ), 1.0 );');
+    // As three sets them for World3D's renderer at the first draw. Known from the start, its program is ready by then (warmup.ts).
+    material.defines = { SRGB_TRANSFER: '', AGX_TONE_MAPPING: '' };
     material.uniforms.drawn = { value: this.drawn };
     material.uniforms.enlarged = this.enlarged;
   }

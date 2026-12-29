@@ -14,7 +14,7 @@ import { isTextEntry } from '@/app/audio/textEntry';
 import IdentityChip from '@/app/shell/IdentityChip';
 
 /**
- * The briefing's top edge, as on every menu page: a big title with the way back to HQ (Esc too; it asks first while in a
+ * The briefing's top edge, as on every menu page: a big title with the way back to the main menu (Esc too; it asks first while in a
  * room), the room's code + Invite, link status, the host's
  * Open-to-all switch, and Leave room (in a ⋯ menu on phones).
  * Outside a room (the /join invite landing, the lobby before a seat) it carries the call-sign
@@ -64,19 +64,20 @@ export default function TopBar({
         <Title className="contents">
           <Link
             href="/"
+            data-back
             onClick={(e) => {
               if (!room) return;
               e.preventDefault();
               setHq(true);
             }}
-            aria-label={room ? 'Room: back to HQ (leaves this room)' : 'Room: back to HQ'}
+            aria-label={room ? 'Room: back to the main menu (leaves this room)' : 'Room: back to the main menu'}
             className="menu-topbar-title"
           >
             <svg aria-hidden viewBox="0 0 24 24" width="24" height="24">
               <path d="M15 4 7 12l8 8" fill="none" stroke="var(--cta)" strokeWidth="3" />
             </svg>
             {/* A room's bar needs the space on a phone. */}
-            <span className={room ? 'max-sm:sr-only' : undefined}>Room</span>
+            <span className={room ? 'max-lg:sr-only' : undefined}>Room</span>
           </Link>
         </Title>
         {room && <RoomCodeChip code={room.code} offline={offline} />}
@@ -100,13 +101,14 @@ export default function TopBar({
                 type="button"
                 role="switch"
                 aria-checked={!!room.listed}
-                // Polish loop 66: a fixed name; the state word flipped it ("Invite only, switch, off" = private).
-                aria-label="List in Matches"
                 onClick={() => lobbyActions.setListed(!room.listed)}
-                title={room.listed ? 'Listed in Matches: anyone can join' : 'Invite only: link or code needed'}
+                title={room.listed ? 'Listed in Battles: anyone can join' : 'Invite only: link or code needed'}
                 className={`hidden menu-word-small min-h-[44px] whitespace-nowrap px-2 md:block ${room.listed ? 'text-[var(--cta)]' : 'text-[#c3ccd6] hover:text-white'}`}
               >
-                <span aria-hidden>{room.listed ? 'Open to all' : 'Invite only'}</span>
+                Open to all{' '}
+                <span aria-hidden className={`ml-1 ${room.listed ? '' : 'text-white'}`}>
+                  {room.listed ? 'On' : 'Off'}
+                </span>
               </button>
             ) : (
               <span className="menu-word-small hidden text-[#c3ccd6] md:inline">
@@ -145,9 +147,12 @@ export default function TopBar({
                         setMenu(false);
                         lobbyActions.setListed(!room.listed);
                       }}
-                      className="min-h-[44px] w-full rounded-sm px-3 text-left text-[var(--text-strong)] hover:bg-[var(--panel-raised)]"
+                      className="flex min-h-[44px] w-full items-center justify-between rounded-sm px-3 text-left text-[var(--text-strong)] hover:bg-[var(--panel-raised)]"
                     >
-                      {room.listed ? 'Make invite only' : 'Open to all'}
+                      Open to all
+                      <span aria-hidden className={room.listed ? 'text-[var(--cta)]' : 'text-[var(--text-muted)]'}>
+                        {room.listed ? 'On' : 'Off'}
+                      </span>
                     </button>
                   )}
                   <button
@@ -181,13 +186,13 @@ export default function TopBar({
       />
       <ConfirmDialog
         open={hq}
-        title="Leave this room for HQ?"
+        title="Leave this room for the main menu?"
         body={
           room?.alone
             ? 'You are the only one here, so the room closes and its invite link stops working.'
             : 'Your seat is released. You can rejoin with the invite link while the room is open.'
         }
-        confirmLabel="Leave for HQ"
+        confirmLabel="Leave room"
         cancelLabel="Stay"
         onCancel={() => setHq(false)}
         onConfirm={() => {

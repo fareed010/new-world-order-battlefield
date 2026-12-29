@@ -233,8 +233,8 @@ async function makeAllies(a: Player, b: Player): Promise<{ ally: Player; rival: 
 
 async function win(ally: Player, rival: Player): Promise<void> {
   await rival.page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await rival.page.getByRole('button', { name: 'Leave match' }).click();
-  await rival.page.getByRole('alertdialog').getByRole('button', { name: 'Leave match' }).click();
+  await rival.page.getByRole('button', { name: 'Leave battle' }).click();
+  await rival.page.getByRole('alertdialog').getByRole('button', { name: 'Leave battle' }).click();
   await until('the victory', () => ally.probe((p) => p.won()), 8000);
   await ally.page.getByRole('heading', { name: /victory/i }).first().waitFor({ timeout: 10_000 });
   await ally.shot('5-victory');
@@ -283,6 +283,7 @@ async function main(): Promise<void> {
     all.push(a, b);
     said(`both ready in room ${await brief(a, b, { mapId: 'world', diplomacy: 'open', mapEvents: false, aiNations: [{ countryId: 'china', difficulty: 'easy' }] })}`);
     await Promise.all([a.landed(), b.landed()]);
+    for (const p of all) check(!(await p.probe((q) => q.liftedOff())), `${p.name} had the buttons of the battle, and was taken back to orbit`);
     clearTimeout(guard);
     guard = giveUpAfter(LIMIT_MS, 'The match after landing');
     said(`both landed; commands take ${await a.probe((p) => p.inputDelay())} ticks`);

@@ -45,9 +45,24 @@ export function showToast(t: Omit<ToastMsg, 'id' | 'durationMs'> & { durationMs?
   const next = [msg, ...kept];
   for (const dropped of next.slice(MAX_TOASTS)) clearTimer(dropped.id);
   toasts = next.slice(0, MAX_TOASTS);
-  if (msg.durationMs > 0 && typeof window !== 'undefined') timers.set(id, setTimeout(() => dismissToast(id), msg.durationMs));
+  startTimer(msg);
   emit();
   return id;
+}
+
+function startTimer(t: ToastMsg) {
+  if (t.durationMs > 0 && typeof window !== 'undefined') timers.set(t.id, setTimeout(() => dismissToast(t.id), t.durationMs));
+}
+
+/**
+ * While the pointer or the focus is on a toast it stays; afterwards it has its whole time again. An offer with a
+ * deadline (`endsAt`) goes when that has passed: its buttons do nothing any more.
+ */
+export function holdToast(id: number, held: boolean) {
+  const t = toasts.find((x) => x.id === id);
+  if (!t || t.endsAt !== undefined) return;
+  clearTimer(id);
+  if (!held) startTimer(t);
 }
 
 function clearTimer(id: number) {

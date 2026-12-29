@@ -8,12 +8,14 @@
  */
 
 import type { CrisisFrame } from './crisis';
+import type { FogUniforms } from './outOfSight';
 import type { Color, Object3D, PerspectiveCamera, Quaternion, Scene, Texture, Vector3, WebGLRenderer } from 'three';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Entity, PowerEvent, PowerZone, SimState, Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { FogMemory, RememberedStructure } from '../game/fogMemory';
 import type { Camera } from '../game/iso';
+import type { OwnedUnit } from './drawnAt';
 import type { Relation } from '../game/relations';
 import type {
   CompleteFx,
@@ -23,13 +25,14 @@ import type {
   OrderHover,
   PlacementGhost,
   PowerGhost,
+  DroneFx,
   ShotFx,
   StrikeFx,
   ToolHover,
 } from '../game/renderer';
 
-export type { CompleteFx, DeathFx, IncomeFx, Marker, OrderHover, PlacementGhost, PowerGhost, ShotFx, StrikeFx, ToolHover };
-export type { RememberedStructure, Relation };
+export type { CompleteFx, DeathFx, DroneFx, IncomeFx, Marker, OrderHover, PlacementGhost, PowerGhost, ShotFx, StrikeFx, ToolHover };
+export type { OwnedUnit, RememberedStructure, Relation };
 
 // ---------------------------------------------------------------------------
 // Views and camera
@@ -59,6 +62,8 @@ export interface ViewState {
   sight: number;
   /** Circle this place instead of hanging over the logical camera, 'command' only: tiles, and radians from it to the camera. */
   orbit?: { x: number; z: number; yaw: number; reach: number; rise: number; /** How far the night is lifted meanwhile, as a share. */ light?: number; /** The place moves with something this high over the ground, in tiles: look at that. */ up?: number } | null;
+  /** The camera is a drone's; `mode` is 'first' and `followId` the drone. */
+  fpv?: FpvView | null;
   /** Ground point the camera looks at. */
   focusX: number;
   focusZ: number;
@@ -66,6 +71,24 @@ export interface ViewState {
   altitude: number;
   /** 0 = battlefield, 1 = globe; in between while one dissolves into the other. */
   globeBlend: number;
+}
+
+/** A drone flown by hand (game/dronePilot.ts): where the camera is and what moves it. Tiles, radians, seconds. */
+export interface FpvView {
+  x: number;
+  z: number;
+  /** The nose; the look may run ahead of it. */
+  yaw: number;
+  lookYaw: number;
+  lookPitch: number;
+  /** Tiles per second, and how fast the nose turns (radians per second, right positive). */
+  speed: number;
+  turn: number;
+  boost: boolean;
+  /** The building it flies at: this one it does not hop over. */
+  over: EntityId | null;
+  /** Committed: the point it dives at, in world coordinates, and the seconds until it is there. */
+  dive: { x: number; y: number; z: number; s: number } | null;
 }
 
 /** The unit the player drives, with the client-side predicted pose the renderer must show for it. */
@@ -103,6 +126,8 @@ export interface FxEvents {
   deaths: readonly DeathFx[];
   strikes: readonly StrikeFx[];
   completes: readonly CompleteFx[];
+  /** FPV drones whose flight ended in sight. */
+  drones: readonly DroneFx[];
   incomes: readonly IncomeFx[];
   /** Entity id -> when it was last hit / promoted. */
   hits: ReadonlyMap<EntityId, number>;
@@ -181,6 +206,9 @@ export interface Frame {
 // Modules
 // ---------------------------------------------------------------------------
 
+/** How much work the processor is spared (pacing.ts): 0 nothing, 2 the most. */
+export type Spare = 0 | 1 | 2;
+
 export interface Module3D {
   /** Added to the scene by World3D. */
   readonly object: Object3D;
@@ -190,6 +218,8 @@ export interface Module3D {
   readonly passes?: readonly Pass[];
   /** Leave costly extras out (1), and more of them (2), or bring them back (0): the machine cannot keep up. */
   lighten?(level: 0 | 1 | 2): void;
+  /** Leave out work of the processor (1), and more of it (2), or do it all again (0): it cannot send off its frames in time. */
+  spare?(level: Spare): void;
   /** Called once per rendered frame. Must not allocate in hot paths. */
   update(frame: Frame): void;
   /** Free every geometry, material, texture, target and listener the module created. */
@@ -201,6 +231,14 @@ export interface RayHit {
   y: number;
   z: number;
   distance: number;
+}
+
+/** A rectangle of the ground, in tiles. */
+export interface GroundArea {
+  readonly x0: number;
+  readonly z0: number;
+  readonly x1: number;
+  readonly z1: number;
 }
 
 export interface Terrain extends Module3D {
@@ -216,17 +254,23 @@ export interface Terrain extends Module3D {
   raycast(origin: Readonly<Vector3>, direction: Readonly<Vector3>, out: RayHit, maxDistance?: number): boolean;
   /** Fire has been at the ground here: no grass stands on it any more. */
   singe?(x: number, z: number, radius: number): void;
+  /** Where the ground has changed its height in this frame. */
+  readonly moved: readonly GroundArea[];
+  /** The ground of a building here is still to be levelled, within a few frames: until then it is not drawn. */
+  moving(x: number, z: number, w: number, d: number): boolean;
   /** Y of the water surface. */
   readonly waterLevel: number;
   /** How dry, and so how pale, the country is on average, 0..1; absent = green. */
   readonly dryness?: number;
   /** The satellite picture lying over the map exactly, if there is one. */
   readonly picture?: Texture;
+  /** The fog of war over the ground (outOfSight.ts); absent = all in sight. */
+  readonly fog?: FogUniforms;
 }
 
 export type UnitMotion = 'tracked' | 'wheeled' | 'foot' | 'walker' | 'helicopter' | 'jet' | 'ship' | 'hover';
 
-/** Fixed facts about one unit type's model, in its local space (+X forward, Y up, origin on the ground). */
+/** Fixed facts about one model: a unit type as one nation has it, in its local space (+X forward, Y up, origin on the ground). */
 export interface UnitAnchors {
   readonly muzzles: readonly Readonly<Vector3>[];
   /** First-person eye: hatch, cockpit, bridge or helmet. */
@@ -279,15 +323,15 @@ export interface UnitVisuals extends Module3D {
   readonly aftermath?: readonly Readonly<Aftermath>[];
   /** Whether this module shows the end of the unit that died there, so nobody else needs to. */
   mourns?(death: DeathFx): boolean;
-  anchors(typeId: string): UnitAnchors | undefined;
+  anchors(unit: OwnedUnit): UnitAnchors | undefined;
   /** Pose drawn this frame, written to `out`; false when the unit is not drawn. */
   pose(id: EntityId, out: UnitPose): boolean;
-  /** Life-size bounding radius and height of a type's model in tiles; times `growOf` for picking and rings on the ground. */
-  sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined;
-  /** Times life size the type is drawn this frame: more than 1 from a height (drawnScale.ts). */
-  growOf?(typeId: string): number;
-  /** Half the length and width of a type's hull, and how far its middle lies before the unit's, in tiles. */
-  bodyOf?(typeId: string): { readonly long: number; readonly wide: number; readonly ahead: number };
+  /** Life-size bounding radius and height of a unit's model in tiles; times `growOf` for picking and rings on the ground. */
+  sizeOf(unit: OwnedUnit): { readonly radius: number; readonly height: number } | undefined;
+  /** Times life size it is drawn this frame: more than 1 from a height (drawnScale.ts). */
+  growOf?(unit: OwnedUnit): number;
+  /** Half the length and width of a unit's hull, and how far its middle lies before the unit's, in tiles. */
+  bodyOf?(unit: OwnedUnit): { readonly long: number; readonly wide: number; readonly ahead: number };
 }
 
 /** Where a building shows a unit on its way out of it. */
@@ -308,6 +352,14 @@ export interface StructureVisuals extends Module3D {
   heightOf(typeId: string): number;
 }
 
+/** A base, or the units of one flag or badge, on the map from above. */
+export interface GlobeMark {
+  /** Its tile. */
+  readonly x: number;
+  readonly y: number;
+  readonly ids: readonly EntityId[];
+}
+
 export interface Globe extends Module3D {
   /** 0 at battlefield height, 1 where only the sphere shows. */
   blendAt(altitude: number): number;
@@ -325,8 +377,12 @@ export interface Globe extends Module3D {
   readonly tilesAround: number;
   /** How many times larger than the map the Earth is drawn now. */
   readonly swell: number;
-  /** The battlefield tile drawn at a point of the canvas (CSS pixels), a mark's own place first; false = none. */
-  placeAt(sx: number, sy: number, out: { x: number; y: number }): boolean;
+  /** The battlefield tile drawn at a point of the canvas (CSS pixels), a mark's own place first; false = none. `reach`: a finger takes a mark at least this near, in pixels. */
+  placeAt(sx: number, sy: number, out: { x: number; y: number }, reach?: number): boolean;
+  /** What a mark drawn there stands for, or null: only what the picture shows can be found. */
+  markAt(sx: number, sy: number, reach?: number): GlobeMark | null;
+  /** The rectangles that names, marks and panels take, four numbers (px) for each. */
+  readonly written: readonly number[];
   /** Where the camera stands over the Earth, so that another picture of it can take over unseen. */
   seat(camera: PerspectiveCamera, out: EarthSeat): void;
 }
@@ -375,6 +431,10 @@ export interface Environment {
   /** Wind on the ground plane, tiles per second. */
   windX: number;
   windZ: number;
+  /** How much of the sun or the moon the weather keeps back, 0..1. */
+  shut: number;
+  /** What the air makes of daylight: white, unless sand is blown about. For smoke, steam and whatever else takes its light from the air around it. */
+  readonly airTint: Color;
   /** 0 = dry, 1 = heavy rain. */
   rain: number;
   /** 0 = dust flies, 1 = soaked or snowed-on ground binds it. */

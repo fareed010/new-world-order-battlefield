@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { EFFORTS, Pacer } from '../pacing';
+import { shadowTurns } from '../sky/shadow';
 
 function run(p: Pacer, from: number, seconds: number, gapAt: (t: number) => number, settled = true): number {
   let t = from;
@@ -35,9 +36,49 @@ const beats = new Pacer(48);
 let beat = 0;
 run(beats, 0, 6, () => (beat++ % 5 < 3 ? 16.7 : 33.4));
 assert.ok(beats.step > 0, '43 frames a second passed for 60');
-const rareBeats = new Pacer(48);
-run(rareBeats, 0, 60, () => (beat++ % 8 ? 16.7 : 33.4));
-assert.equal(rareBeats.step, 0, 'one late frame in eight lowered the picture');
+
+// 57 frames a second with one late frame in twenty: the rate is good, the stutter is not. One step, and no swinging back.
+const beatsOf = (every: number) => () => (++beat % every ? 16.7 : 33.4);
+const stutter = new Pacer(48);
+let steps = 0;
+t = 0;
+const every20 = beatsOf(20);
+while (t < 240_000) if (stutter.frame((t += stutter.step === 0 ? every20() : 16.7), true)) steps++;
+assert.equal(steps, 1, `${steps} changes in four minutes of a stutter that one step cures`);
+const incurable = new Pacer(48);
+run(incurable, 0, 240, every20);
+assert.equal(incurable.step, 1, 'a stutter that no step cures cost more than one');
+const rare = new Pacer(48);
+run(rare, 0, 240, beatsOf(60));
+assert.equal(rare.step, 0, 'one late frame a second lowered the picture');
+
+// A slow processor is spared work before the picture loses a pixel; a slow graphics card gets fewer pixels at once.
+const worked = (p: Pacer, seconds: number, gap: number, workMs: number) => {
+  for (let at = 0; at < seconds * 1000; at += gap) p.frame(at + 1, true, null, workMs);
+};
+const processor = new Pacer(48);
+worked(processor, 6, 30, 20);
+assert.deepEqual(processor.effort, { ...EFFORTS[0], spare: 2 }, 'a slow processor got a blurred picture');
+const card = new Pacer(48);
+worked(card, 3, 30, 8);
+assert.deepEqual(card.effort, EFFORTS[1], 'a slow graphics card got no fewer pixels');
+worked(processor, 30, 30, 20);
+assert.equal(processor.effort.resolution, EFFORTS[EFFORTS.length - 1].resolution, 'with nothing left to spare, fewer pixels were not tried');
+worked(processor, 1200, 16.7, 4);
+assert.deepEqual(processor.effort, EFFORTS[0], 'the whole picture did not come back');
+// Low spares the processor from the start, and never takes that back.
+const low = new Pacer(48, 2);
+assert.equal(low.effort.spare, 2);
+worked(low, 3, 30, 20);
+assert.deepEqual(low.effort, { ...EFFORTS[1], spare: 2 });
+
+// What the processor is spared is felt: at every height more shadows are left out, but a rider's own is never two frames behind.
+for (const height of [1, 6, 20]) {
+  assert.ok(shadowTurns(height, false, 1) > shadowTurns(height, false, 0), `${height} tiles up: the first step spares no shadows`);
+  assert.ok(shadowTurns(height, true, 2) >= shadowTurns(height, true, 0), `${height} tiles up: fewer pixels bring shadows back`);
+}
+assert.equal(shadowTurns(1, false, 0), 1);
+assert.equal(shadowTurns(1, true, 2), 2);
 
 // A step up that proves too much is tried again ever more rarely: no flicker between two steps.
 const torn = new Pacer(42);

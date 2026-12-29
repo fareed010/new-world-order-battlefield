@@ -68,10 +68,10 @@ function march(route: keyof typeof ROUTES, height: number): { share: number; dee
     dt: DT, alpha: 0, nowMs: 0, drive: null, reducedMotion: false, state, units: list, structures: [], viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null },
     fx: { shots: [], deaths: [] }, sees: () => true, relationOf: () => 'self', colorOf: () => '#ffffff', sim: f.sim,
   };
-  const boxes = list.map((e: Entity): Box => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0, ...units.bodyOf(e.typeId) }));
+  const boxes = list.map((e: Entity): Box => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0, ...units.bodyOf(e) }));
   /** As it is drawn. */
   const large = (i: number): Box => {
-    const k = units.growOf(list[i].typeId);
+    const k = units.growOf(list[i]);
     const b = boxes[i];
     return { ...b, long: b.long * k, wide: b.wide * k, ahead: b.ahead * k };
   };

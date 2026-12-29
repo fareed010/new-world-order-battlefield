@@ -4,6 +4,7 @@ import type { StructureTypeId, TilePos } from '@/shared/types';
 import type { Entity } from '../../types';
 import { may } from './court';
 import { asked, distSq, isUp, near, own, tileOf } from './field';
+import { dronesComing } from './drones';
 import type { ChairContext } from './index';
 
 /** Kept when a battery is bought. */
@@ -22,7 +23,7 @@ export function thinkDefence(ctx: ChairContext): void {
     const id = ctx.sim.getStructureDef(e)?.airDefence ?? ctx.sim.getUnitDef(e)?.airDefence;
     return id && e.battery ? [{ id, rounds: e.battery.rounds, full: BATTERIES[id].magazine }] : [];
   });
-  const big = armed.filter((b) => b.id !== 'point');
+  const big = armed.filter((b) => !BATTERIES[b.id].spends);
   const loaded = Math.floor((big.reduce((n, b) => n + b.rounds, 0) * 100) / Math.max(1, big.reduce((n, b) => n + b.full, 0)));
   const alarm = threatened(ctx, mine);
   if (alarm) issue({ type: 'RUN_OP', op: 'alert', target: alarm });
@@ -85,6 +86,8 @@ function buildUp(ctx: ChairContext, mine: readonly Entity[], purse: number): voi
   if (guards.length >= BATTERIES_WANTED + view.def.sides[view.side].exports.length) return;
   const hits = view.news.filter((n) => n.kind === 'leaked' && n.x !== undefined);
   const last = hits.at(-1);
+  const drones = purse >= structures.sam_point.cost + RESERVE ? dronesComing(ctx, mine) : null;
+  if (drones && place(ctx, 'sam_point', drones)) return;
   const at = asked(view, CHAIR_DEFENCE, 'cover') ?? (last ? { x: last.x!, y: last.y! } : null);
   if (!at) return;
   const type: StructureTypeId = last?.id === 'ballistic' || last?.id === 'strike_jet' ? 'sam_long' : 'sam_medium';

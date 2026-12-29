@@ -101,7 +101,7 @@ import { checkHomeRepair } from './homeRepair';
 import { checkSellFire } from './sellFire';
 import { checkBaseDefence } from './baseDefence';
 import { checkThreatTargets } from './threatTargets';
-import { checkAttackMoveTurnsAround, checkPathBudget } from './pathBudget';
+import { checkAttackMoveTurnsAround, checkFarBankBudget, checkPathBudget, checkPathTiles } from './pathBudget';
 import { checkGuardLeash } from './guardLeash';
 import { checkCover } from './cover';
 import { checkDirectControl } from './directControl';
@@ -118,6 +118,11 @@ import { checkLongGuns } from './longGuns';
 import { checkSpacing } from './spacing';
 import { checkMapEvents } from './mapEvents';
 import { checkObjectives } from './objectives';
+import { checkFarBank } from './farBank';
+import { checkHarbour } from './harbour';
+import { checkRepairPower } from './repairPower';
+import { checkRefinerySale } from './refinerySale';
+import { checkUnseenTarget } from './unseenTarget';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -408,6 +413,8 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['threatTargets', checkThreatTargets],
   ['guardLeash', checkGuardLeash],
   ['pathBudget', checkPathBudget],
+  ['pathTiles', checkPathTiles],
+  ['farBankBudget', checkFarBankBudget],
   ['directControl', checkDirectControl],
   ['cover', checkCover],
   ['duels', () => checkDuels()],
@@ -432,6 +439,11 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['theatreStates', checkTheatreStates],
   ['theatreChairs', checkTheatreChairs],
   ['theatreFair', checkTheatreFair],
+  ['harbour', checkHarbour],
+  ['farBank', checkFarBank],
+  ['repairPower', checkRepairPower],
+  ['refinerySale', checkRefinerySale],
+  ['unseenTarget', checkUnseenTarget],
   ['golden', checkGolden],
 ];
 

@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useSteering } from '@/app/menu/useSteering';
 import { PAD } from './game/gamepad';
 import { useArmyKey } from './useArmyKey';
 import { WIN_ROW_TEXT, modKey } from './game/hudText';
 import { useIsMac } from './useMedia';
 import { derrickIncomePerMin } from './game/derrick';
-import { HudButton, HudLabel, HudTab, KeyCap, POPOVER } from './hud/ui';
+import { SIMPLE_CONTROLS } from '@/lib/simpleControls';
+import { HudButton, HudFact, HudLabel, HudTab, KeyCap, POPOVER } from './hud/ui';
 
 /** Mouse / keyboard reference (desktop). Lines stay under six words. */
 export const MOUSE: ReadonlyArray<readonly [string, string]> = [
@@ -19,7 +21,8 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Right-click (factory selected)', 'Set its rally point'],
   // Polish loop 68: the free Engineer and the Oil Derricks were never explained.
   ['Right-click derrick (Engineer selected)', `Capture it: +$${derrickIncomePerMin()}/min`],
-  ['Right-click minimap', 'Send selected units there (needs radar)'],
+  ['Right-click minimap', 'Move there (needs radar)'],
+  ['G, then click minimap', 'Attack-move there'],
   ['Shift + click', 'Keep placing structures'],
   // The build card, not a unit on the map (playtest 6).
   ['Shift + click a build card', 'Queue 5 of that unit'],
@@ -40,6 +43,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['J / K / L', 'Aim a support power'],
   ['Y', 'Airlift: a unit to a place you pick; riding: you, to the front or back to where you fell'],
   ['T', 'Aim the next ready power (superweapon first)'],
+  ['I', 'Send a drone: then click an enemy'],
   ['X', 'Stop: hold position'],
   ['Ctrl / Alt + 1-9', 'Assign group'],
   ['1-9', 'Select group (twice: centre)'],
@@ -54,11 +58,12 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['H', 'Centre on base'],
   ['Space', 'Show the largest fight, whole (none: go to the latest alert)'],
   ['WASD / arrows', 'Pan the map'],
-  ['P', 'Pause (skirmish)'],
-  ['[ / ]', 'Game speed (skirmish)'],
+  ['Arrows / Enter (placing)', 'Move the outline of a building / build it there'],
+  ['P', 'Pause (against the AI)'],
+  ['[ / ]', 'Game speed (against the AI)'],
   ['M', 'Mute sound'],
   ['C', 'Colours: team / you-ally-enemy'],
-  ['Esc', 'Cancel'],
+  ['Esc', 'Cancel, deselect; with nothing left, the menu'],
   ['? / F1', 'This card'],
   ['WASD (riding)', 'Drive the way you look'],
   ['Q (riding)', 'Unit ability: smoke, sprint, dash, siege, flares or repair'],
@@ -68,20 +73,22 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['G (riding)', 'Take over the unit under fire, or drive to the latest attack or event'],
   ['1 / 2 / 3 (riding)', 'Squad: follow me (twice: call every idle unit) / attack my target / hold here'],
   ['Z (riding)', 'Build without leaving the unit: number keys pick'],
+  ['Click as a drone team (riding)', 'Launch a drone and fly it; close to the target: strike'],
   ['Tab (riding)', 'Whole map or close up (needs radar)'],
-  ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start Airlift, D-pad squad, D-pad left build'],
+  ['Gamepad', 'Left stick moves the map under the pointer, right stick zooms, A selects, sends, attacks and builds, B cancels, X army, Y drive a unit, LB show the fight, RB aim a power, R3 Airlift, Start menu, Back globe, D-pad left build, up base, right attack, down stop, L3 deploy'],
+  ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start menu, R3 Airlift, D-pad squad, D-pad left build'],
 ];
 /** World Crisis: the keys of its own. Where one of them is in KEYS too, this is what it does there. */
 export const CRISIS_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['1-6', 'Your cards: press one, then the place'],
   ['Z', 'Do the next step that is lit'],
-  ['I', 'Talk to your side: 1-8 say a phrase, a mark goes under the pointer'],
+  ['I', 'Talk to your side: 1-8 say a phrase, a mark goes to the named place with the gold ring'],
   ['B', 'Cabinet: ask a chair, or take one from a bot'],
   ['U', 'Neighbours (with a loaded transport: unload)'],
   ['7-9', 'Select group (twice: centre)'],
 ];
-/** What a World Crisis does not have: Field orders, support powers, groups on 1-6. */
-const NOT_IN_CRISIS = /^(?:E|Shift \+ E|J \/ K \/ L|Y|T|1-9|Z|B|U)$/;
+/** What a World Crisis does not have, or has another key's work for: Field orders, support powers, groups on 1-6. */
+const NOT_IN_CRISIS = /^(?:E|Shift \+ E|J \/ K \/ L|Y|T|1-9|Z|B|U|I)$/;
 /** Simple controls (setting): what changes in the mouse column. */
 export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
   // Units selected. A ground click is an attack-move, not a plain move (playtest 6).
@@ -91,11 +98,11 @@ export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Click enemy', 'Attack it'],
   ['Click ground (factory selected)', 'Set its rally point'],
   ['Shift + click ground', 'Queue waypoints'],
-  ['Right-click ground', 'Deselect'],
+  ['Right-click ground', 'Move (retreat, no fighting)'],
 ];
 /**
  * The mouse column for the Simple controls setting: with it on, the Simple rows replace the classic
- * "Right-click: Move or attack" (a right-click on the ground deselects then). 'Ctrl / Cmd' names the
+ * "Right-click: Move or attack" (they say what each button does on the ground). 'Ctrl / Cmd' names the
  * one modifier this device uses (`mac`: ⌘, else Ctrl), as the build tile's title does.
  */
 export function mouseRows(simple: boolean, mac = false): ReadonlyArray<readonly [string, string]> {
@@ -103,7 +110,7 @@ export function mouseRows(simple: boolean, mac = false): ReadonlyArray<readonly 
   return rows.map(([k, v]) => [k.replace('Ctrl / Cmd', modKey(mac)), v] as const);
 }
 /** What needs the 3D battlefield, and how the rest reads without it. */
-const ONLY_3D = /\(riding\)|\(globe\)|^[VO]$|^3rd/;
+const ONLY_3D = /^Gamepad|\(riding\)|\(globe\)|^[VO]$|^3rd/;
 const FLAT_WORDS: Readonly<Record<string, string>> = {
   'Pinch / mouse wheel': 'Zoom',
   Pinch: 'Zoom (two fingers also pan)',
@@ -131,6 +138,7 @@ export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Hold', 'Clear selection'],
   ['Tap, tap again', 'Place a structure'],
   ['Tap power, tap target', 'Fire a support power'],
+  ['Drones button, tap enemy', 'Send a drone'],
   ['Tap a unit card', 'Queue one of that unit'],
   ['Tap − on a unit card', 'Cancel one'],
   ['Tap ↻ on a unit card', 'Keep training it (repeat)'],
@@ -180,6 +188,7 @@ export function Column({ title, rows, caps = false }: { title: string; rows: Row
 }
 
 const RIDING = ' (riding)';
+const DRONE_ROW = /[Dd]rone/;
 /** What is pressed on a ridden unit apart from what is pressed over the battlefield. */
 function byPlace(rows: Rows): { field: Rows; riding: Rows } {
   return { field: rows.filter(([k]) => !k.endsWith(RIDING)), riding: rows.filter(([k]) => k.endsWith(RIDING)).map(([k, v]) => [k.slice(0, -RIDING.length), v] as const) };
@@ -212,6 +221,34 @@ const crisisBasics = (touch: boolean, comms: boolean): Rows =>
     ? [['Tap card', 'Choose it'], ['Tap map', 'See what it would mean'], ['Tap again', 'Send it'], ['Lit line', 'Do the next step'], ['Seals', 'The cabinet'], ['Talk', 'Phrases and marks'], ['Drag', 'Move the map'], ['Tap unit', 'Select'], ['3rd', 'Drive a unit']]
     : [['1-6', 'Your cards'], ['Click', 'The place for it'], ['Z', 'Do what is lit'], ['B', 'Cabinet'], ['U', 'Neighbours'], ['I', 'Talk and mark'], ...(comms ? ([['Enter', 'Write (Tab: to whom)']] as const) : []), ['WASD', 'Move the map'], ['Wheel', 'Zoom, out to the globe'], ['V', 'Drive a unit'], ['H', 'Your base']];
 
+/** The gamepad over the battlefield; on a unit its buttons are in `basics`. */
+const PAD_FIELD: Rows = [
+  ['Left stick', 'Move the map'],
+  ['Right stick', 'Zoom'],
+  [PAD.ability.name, 'Select, send, attack, build'],
+  [PAD.command.name, 'Cancel'],
+  [PAD.next.name, 'Whole army'],
+  [PAD.view.name, 'Drive a unit'],
+  [PAD.build.name, 'Build cards'],
+  [PAD.attack.name, 'Attack with the army'],
+  [PAD.hold.name, 'Hold position'],
+  [PAD.follow.name, 'Your base'],
+  [PAD.alert.name, 'Show the largest fight'],
+  [PAD.course.name, 'Next ready power'],
+  [PAD.deploy.name, 'Deploy the MCV'],
+  [PAD.map.name, 'Globe'],
+  [PAD.airlift.name, 'Airlift'],
+  [PAD.menu.name, 'Menu and pause'],
+];
+
+/** In the air. */
+function flight(tab: 'riding' | 'pad', touch: boolean): Rows {
+  if (tab === 'pad') return [['Right stick', 'Steer'], [PAD.fire.name, 'Launch; close to the target: strike'], [PAD.ability.name, 'Boost'], [PAD.command.name, 'Let it fly on'], [PAD.menu.name, 'Menu and pause']];
+  return touch
+    ? [['Drag', 'Steer'], ['Large button', 'Launch; close to the target: strike'], ['Boost', 'Faster for 2 s'], ['Command', 'Let it fly on']]
+    : [['Mouse', 'Steer'], ['Click', 'Launch; close to the target: strike'], ['Q', 'Boost'], ['G', 'To the base when it is attacked'], ['E', 'Next unit'], ['Esc', 'Let it fly on']];
+}
+
 function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: string): Rows {
   if (touch)
     switch (tab) {
@@ -226,7 +263,7 @@ function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: stri
     case 'command':
       return [
         ...((simple
-          ? [['Click', 'Select, send, attack'], ['Double-click', 'Move, no fighting'], ['Right-click', 'Deselect']]
+          ? [['Click', 'Select, send, attack'], ['Right-click', 'Move, attack'], ['Esc', 'Deselect']]
           : [['Click', 'Select'], ['Right-click', 'Move, attack']]) as Rows),
         ['Drag', 'Box select'],
         [armyKey, 'Whole army'],
@@ -240,16 +277,16 @@ function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: stri
         ['O', 'Globe'],
       ];
     case 'build':
-      return [['Z', 'Build cards'], ['1-9', 'Pick a card'], ['Click', 'Place it'], ['Shift + click', 'Place more, queue 5'], ['Right-click', 'Cancel one'], ['F', 'Deploy the MCV'], ['R', 'Repair'], ['N', 'Sell'], ['J / K / L', 'Support powers'], ['Y', 'Airlift'], ['T', 'Next ready power']];
+      return [['Z', 'Build cards'], ['1-9', 'Pick a card'], ['Click', 'Place it'], ['Enter', 'Place it by key (arrows move it)'], ['Shift + click', 'Place more, queue 5'], ['Right-click', 'Cancel one'], ['F', 'Deploy the MCV'], ['R', 'Repair'], ['N', 'Sell'], ['J / K / L', 'Support powers'], ['Y', 'Airlift'], ['T', 'Next ready power']];
     case 'riding':
       return [['WASD', 'Drive'], ['Mouse', 'Aim'], ['Click', 'Fire'], ['Right button', 'Sight'], ['Q', 'Ability'], ['E', 'Next unit'], ['1 / 2 / 3', 'Follow, attack, hold'], ['G', 'Go to the fight'], ['B', 'Build what is needed'], ['Tab', 'Whole map'], ['V', 'First, third person'], ['Esc', 'Back to command']];
     case 'pad':
-      return [['Left stick', 'Drive'], ['Right stick', 'Aim'], [PAD.fire.name, 'Fire'], [PAD.sight.name, 'Sight'], [PAD.ability.name, 'Ability'], [PAD.next.name, 'Next unit'], [PAD.view.name, 'First, third person'], [PAD.command.name, 'Back to command'], [PAD.alert.name, 'Go to the fight'], [PAD.course.name, 'Drive on'], [PAD.map.name, 'Whole map'], ['D-pad', 'Squad, build']];
+      return [['Left stick', 'Drive'], ['Right stick', 'Aim'], [PAD.fire.name, 'Fire'], [PAD.sight.name, 'Sight'], [PAD.ability.name, 'Ability'], [PAD.next.name, 'Next unit'], [PAD.view.name, 'First, third person'], [PAD.command.name, 'Back to command'], [PAD.alert.name, 'Go to the fight'], [PAD.course.name, 'Drive on'], [PAD.map.name, 'Whole map'], ['D-pad', 'Squad, build'], [PAD.airlift.name, 'Airlift'], [PAD.menu.name, 'Menu and pause']];
   }
 }
 
 /** What is only about cards, sites and powers. */
-const BUILDS = /card|structure|rally|derrick|^Shift \+ click$|^[ZFRNTY]$|^J \/ K/;
+const BUILDS = /card|structure|placing|rally|derrick|^Shift \+ click$|^[ZFRNTY]$|^J \/ K/;
 
 /**
  * How to play, opened with '?', F1 or the Menu: one tab for what the player is doing now, a dozen large keys on it. The
@@ -260,9 +297,12 @@ export default function ControlsCard({
   comms = false,
   pause = false,
   diplomacy = true,
+  drones = true,
   simple = false,
   flat = false,
   start = 'command',
+  riding: onUnit = false,
+  flying = false,
   crisis = false,
   goal,
   onSimpleChange,
@@ -274,12 +314,18 @@ export default function ControlsCard({
   pause?: boolean;
   /** The match has diplomacy (alliance modes): list the B key. Off in a free-for-all (playtest 5: B did nothing). */
   diplomacy?: boolean;
+  /** The match has FPV drones: list the I key. */
+  drones?: boolean;
   /** Simple controls are on (desktop): left-click gives orders. */
   simple?: boolean;
   /** The battle is drawn as a flat map: nothing to ride and no globe. */
   flat?: boolean;
   /** The tab for what the player was doing. */
   start?: ControlsTab;
+  /** The player sits in a unit: the gamepad's buttons there come first. */
+  riding?: boolean;
+  /** He flies a drone: that is what the riding tab tells. */
+  flying?: boolean;
   /** World Crisis has cards and talk of its own. */
   crisis?: boolean;
   /** What wins this battle, when an operation says so (else: the usual). */
@@ -328,15 +374,18 @@ export default function ControlsCard({
     };
   }, []);
 
+  // The arrow keys and a gamepad go through it as through the menus.
+  useSteering(card, { anyKey: null, back: onClose });
+
   const relabel = (rows: Rows) => rows.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const);
-  const keys = relabel([...(crisis ? CRISIS_KEYS : []), ...KEYS.filter(([k]) => !crisis || !NOT_IN_CRISIS.test(k))].filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
-  const field = touch
-    ? [...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]
-    : [...byPlace(mouseRows(simple, mac)).field, ...byPlace(keys).field, ...(comms ? COMMS_KEYS : [])];
+  const keys = relabel([...(crisis ? CRISIS_KEYS : []), ...KEYS.filter(([k]) => !crisis || !NOT_IN_CRISIS.test(k))].filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B') && (drones || crisis || k !== 'I') && (drones || !DRONE_ROW.test(k))));
+  const field = (touch
+    ? [...TOUCH.filter(([k]) => (drones && !crisis) || !DRONE_ROW.test(k)), ...(pause ? ([['Pause button', 'Pause / resume (against the AI)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]
+    : [...byPlace(mouseRows(simple, mac)).field, ...byPlace(keys).field, ...(comms ? COMMS_KEYS : [])]).filter(([k]) => k !== 'Gamepad');
   const riding = [...byPlace(mouseRows(simple, mac)).riding, ...byPlace(keys).riding];
   const rest: Rows =
-    tab === 'command' ? field.filter(([k]) => !BUILDS.test(k)) : tab === 'build' ? field.filter(([k]) => BUILDS.test(k)) : touch || tab === 'pad' ? [] : riding.filter(([k]) => k !== 'Gamepad');
-  const listed = all && rest.length ? rest : crisis && tab === 'command' ? crisisBasics(touch, comms) : basics(tab, touch, simple, armyKey);
+    tab === 'command' ? field.filter(([k]) => !BUILDS.test(k)) : tab === 'build' ? field.filter(([k]) => BUILDS.test(k)) : tab === 'pad' ? (flat ? [] : onUnit ? PAD_FIELD : basics('pad', touch, simple, armyKey)) : touch ? [] : riding.filter(([k]) => k !== 'Gamepad');
+  const listed = flying && (tab === 'riding' || tab === 'pad') && !all ? flight(tab, touch) : all && rest.length ? rest : crisis && tab === 'command' ? crisisBasics(touch, comms) : tab === 'pad' && !onUnit ? PAD_FIELD : basics(tab, touch, simple, armyKey);
   const rows = flat ? flatRows(listed) : listed;
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--shade)] p-2" onClick={onClose}>
@@ -345,7 +394,7 @@ export default function ControlsCard({
           <h2 id="controls-title" className="hud-title flex-1">
             Controls
           </h2>
-          <HudButton data-close label="Close" k={touch ? undefined : 'Esc'} onClick={onClose} aria-label="Close controls" />
+          <HudButton data-close label="Close" k={touch ? undefined : start === 'pad' ? PAD.command.name : 'Esc'} onClick={onClose} aria-label="Close controls" />
         </div>
         <div role="tablist" aria-label="Controls for" className="flex h-11 shrink-0 gap-0.5 px-3">
           {tabs.map((t) => (
@@ -380,13 +429,14 @@ export default function ControlsCard({
           </dl>
           <div className="mt-3 flex flex-wrap gap-1 short:mt-1.5">
             {!touch && onSimpleChange && tab === 'command' && (
-              <HudButton role="switch" aria-checked={simple} label="Left-click gives orders" className="flex-1 justify-start" onClick={() => onSimpleChange(!simple)}>
-                <HudLabel tone={simple ? 'main' : 'dim'} className="ml-auto">
+              <HudButton role="switch" aria-checked={simple} label={SIMPLE_CONTROLS.label} className="flex-1 justify-start" onClick={() => onSimpleChange(!simple)}>
+                <HudFact>{SIMPLE_CONTROLS.note}</HudFact>
+                <HudLabel aria-hidden tone={simple ? 'main' : 'dim'} className="ml-auto">
                   {simple ? 'On' : 'Off'}
                 </HudLabel>
               </HudButton>
             )}
-            {rest.length > 0 && <HudButton label={all ? 'Fewer' : touch ? 'Everything' : 'Every key'} aria-expanded={all} onClick={() => setAll(!all)} />}
+            {rest.length > 0 && <HudButton label={tab === 'pad' ? (all === onUnit ? 'While riding' : 'Over the battlefield') : all ? 'Fewer' : touch ? 'Everything' : 'Every key'} aria-expanded={all} onClick={() => setAll(!all)} />}
           </div>
         </div>
       </section>

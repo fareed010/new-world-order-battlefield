@@ -78,7 +78,7 @@ export default function HostSettingsSheet({ open, onClose, lobby }: { open: bool
         <div className="menu-options">
           <Setting field="map">
             <div className="menu-ground mb-[5px]">
-              <MapThumb mapId={s.mapId} />
+              <MapThumb mapId={s.mapId} nations={nations} />
               <p>
                 <b className="menu-entry-name block">{map.name}</b>
                 {map.blurb} Up to {map.maxPlayers} nations.

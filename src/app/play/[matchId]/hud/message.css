@@ -234,6 +234,7 @@
     visibility: hidden;
   }
   .hud-results-front {
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -255,8 +256,9 @@
     overflow: hidden auto;
     scrollbar-width: thin;
   }
+  /* Measured by its column: at 36cqi the longest short word leaves the same margin on both sides. */
   .hud-results-word {
-    font: 700 clamp(48px, min(15vh, 10.4vw), 132px) / 0.86 var(--display);
+    font: 700 clamp(48px, min(15vh, 36cqi), 132px) / 0.86 var(--display);
     letter-spacing: 0.01em;
     text-transform: uppercase;
     color: var(--word);
@@ -388,9 +390,6 @@
       overflow: visible;
       border: 0;
     }
-    .hud-results-word {
-      font-size: clamp(48px, min(15vh, 28vw), 132px);
-    }
     .hud-results-word[data-long] {
       font-size: clamp(38px, 13vw, 72px);
     }
@@ -445,19 +444,10 @@
       zoom: 1.2;
     }
     .hud-results-word {
-      font-size: clamp(132px, 8.6vw, 220px);
+      font-size: min(36cqi, 220px);
     }
     .hud-results-word[data-long] {
       font-size: clamp(72px, 5vw, 130px);
-    }
-  }
-  @media (forced-colors: active) {
-    button.hud-bar {
-      border: 1px solid ButtonText;
-    }
-    button.hud-bar:focus-visible {
-      outline: 2px solid Highlight;
-      outline-offset: -2px;
     }
   }
 }

@@ -19,6 +19,15 @@ export interface BannerLook {
   /** 0..1. */
   spread: number;
   won: boolean;
+  /** Nothing lies over the picture: under the report the emblem would show in pieces. */
+  bare: boolean;
+}
+
+/** The emblem's square in the middle of the country, null where the picture would cut it off: a piece of it looks like something broken. */
+export function emblemPlace({ x0, y0, x1, y1 }: { x0: number; y0: number; x1: number; y1: number }, w: number, h: number): { x: number; y: number; size: number } | null {
+  const size = Math.min(x1 - x0, y1 - y0, w, h) * 0.5;
+  const [x, y] = [(x0 + x1 - size) / 2, (y0 + y1 - size) / 2];
+  return x >= 0 && y >= 0 && x + size <= w && y + size <= h ? { x, y, size } : null;
 }
 
 export class VictoryBanner {
@@ -49,7 +58,7 @@ export class VictoryBanner {
     }
   }
 
-  draw(ctx: CanvasRenderingContext2D, seatOf: (out: EarthSeat) => void, { w, h, nowMs, spread, won }: BannerLook): void {
+  draw(ctx: CanvasRenderingContext2D, seatOf: (out: EarthSeat) => void, { w, h, nowMs, spread, won, bare }: BannerLook): void {
     if (!this.rings.length || spread <= 0) return;
     const { seat } = this;
     seatOf(seat);
@@ -71,7 +80,7 @@ export class VictoryBanner {
       if (started) path.closePath();
     });
     if (x1 - x0 < LEAST) return;
-    const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+    const cy = (y0 + y1) / 2;
     const wide = Math.max(x1 - x0, y1 - y0);
 
     ctx.save();
@@ -115,12 +124,12 @@ export class VictoryBanner {
     ctx.strokeStyle = '#f4f7fb';
     ctx.lineWidth = 1.4;
     ctx.stroke(path);
-    if (this.emblem?.complete && this.emblem.naturalWidth) {
-      const size = Math.min(x1 - x0, y1 - y0) * 0.5;
+    const mark = bare ? emblemPlace({ x0, y0, x1, y1 }, w, h) : null;
+    if (mark && this.emblem?.complete && this.emblem.naturalWidth) {
       ctx.globalAlpha = won ? 0.95 : 0.6;
       ctx.shadowColor = 'rgba(4,10,18,0.7)';
       ctx.shadowBlur = 10;
-      ctx.drawImage(this.emblem, cx - size / 2, cy - size / 2, size, size);
+      ctx.drawImage(this.emblem, mark.x, mark.y, mark.size, mark.size);
     }
     ctx.restore();
   }

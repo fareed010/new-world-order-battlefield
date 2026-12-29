@@ -16,8 +16,10 @@ export const styleOf = (countryId: string | undefined): number => (ARCHITECTURE_
 export const STYLES = ARCHITECTURE_IDS.length + 1;
 export const styleAt = (row: number): Architecture | undefined => (row ? ARCHITECTURE[ARCHITECTURE_IDS[row - 1]] : undefined);
 
-/** What stands in the silo of that nation's superweapon site. */
-export const mechanismAt = (row: number): Mechanism => (row ? mechanismOf(COUNTRIES[ARCHITECTURE_IDS[row - 1]].superweapon.id) : PLAIN);
+/** What stands in the silo of that nation's superweapon site; `own`: with the nation's own weapons switched on. */
+export const mechanismAt = (row: number, own = false): Mechanism => (row ? WORKS[own ? 'own' : 'common'][row - 1] : PLAIN);
+const worksOf = (own: boolean) => ARCHITECTURE_IDS.map((id) => mechanismOf(COUNTRIES[id].superweapon.id, own));
+const WORKS = { common: worksOf(false), own: worksOf(true) };
 
 interface FlatRoof {
   readonly x: number;

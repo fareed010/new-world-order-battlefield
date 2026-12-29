@@ -2,10 +2,11 @@
  * What the news of a World Crisis sound like: a line of a chair in the side's talk ("Navy (bot): We lost a ship at sea."), or a
  * line of the war itself. Bots speak without the network: every client makes the same lines from the same news. Pure.
  */
-import { CALL, CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, INFLUENCE, type AskId, type FlightKind, type NewsKind } from '@/config/theatre';
+import { CALL, CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, INFLUENCE, MONEY_ASK_CREDITS, type AskId, type FlightKind, type NewsKind } from '@/config/theatre';
 import type { TheatreNews } from '@/engine/theatre/news';
 import { AIM_WORDS, ASK_WORDS, aimWords } from './words';
-import { chairOf, countOf, distance, foeWords, groundAt, middleOf, nearWords, placeWords, withThe, type Crisis, type Foe, type PlaceWords } from './view';
+import { CHAIR_SHORT } from '@/lib/crisis';
+import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nearWords, placeWords, requestName, withThe, type Crisis, type Foe, type PlaceWords } from './view';
 
 /** What a sentence may be made of. */
 interface Told extends PlaceWords {
@@ -23,7 +24,7 @@ interface Told extends PlaceWords {
   thing: string | null;
   /** The neighbour on whose ground it is. */
   state: string | null;
-  /** What an operation looked for: "their submarine off Chabahar". */
+  /** What an operation looked for: "their submarine off Chabahar", or the neighbour that was called. */
   sought: string | null;
   /** The chair that has it to say. */
   chair: number;
@@ -43,7 +44,7 @@ export const OP_LINES: Readonly<Record<string, readonly [worked: Say, failed: Sa
   confirm: [({ thing }) => (thing ? `We found ${thing}: strike now` : 'We found what you look for: strike now'), ({ sought, near }) => (sought ? `${capital(sought)} is not there any more` : `We found nothing ${near}`)],
   guide: [({ name, thing }) => `Our team guides strikes onto ${name ?? thing ?? 'their base'}`, () => 'Our team could not guide the strike'],
   alert: [({ where }) => `Our batteries are on alert ${where}`, () => 'The alert came too late'],
-  call: [({ state }) => `${state ?? 'The neighbour'} listened to us: goodwill +${CALL.gain}`, () => 'Nobody took our call'],
+  call: [({ sought }) => `${sought ? capital(sought) : 'The neighbour'} listened to us: goodwill +${CALL.gain}`, () => 'Nobody took our call'],
   convoy: [({ n }) => `Our convoy is through: +$${n}`, () => 'Our convoy turned back: the lane is closed'],
   dig_in: [({ where }) => `Our troops are dug in ${where}`, () => 'Our troops could not dig in'],
   muster: [({ where }) => `Volunteers reported for duty ${where}`, () => 'No volunteers came'],
@@ -55,14 +56,11 @@ export const OP_LINES: Readonly<Record<string, readonly [worked: Say, failed: Sa
 };
 const op = (t: Told, failed: 0 | 1): string => `${OP_LINES[t.id]?.[failed](t) ?? (failed ? `The operation ${t.where} failed` : `The operation ${t.where} worked`)}.`;
 
-/** News a chair speaks of in its own words. */
+/** News a chair speaks of in its own words. What was lost is not among them: one row tells it with its price (toll.ts). */
 const SPOKEN: Partial<Record<NewsKind, Say>> = {
   launched: ({ what, name }) => (name ? `${what} away, target ${name}.` : `${what} away.`),
   impact: ({ what, name }) => (name ? `${what} hit ${name}.` : `${what} hit their target.`),
   intercepted: ({ what, where }) => `We shot down ${what} ${where}.`,
-  carrier_hit: ({ n }) => `The carrier is hit, ${n}% of it left.`,
-  ship_lost: ({ where }) => `We lost a ship ${where}.`,
-  aircraft_lost: ({ what, where }) => `We lost ${what} ${where}.`,
   crew_home: () => 'The crew is home.',
   out_of_stock: () => 'Our stores are empty.',
   mines_laid: ({ where }) => `Our mines are down ${where}.`,
@@ -84,7 +82,6 @@ const SPOKEN: Partial<Record<NewsKind, Say>> = {
 
 /** News of the war itself: nobody's line. */
 const WAR: Partial<Record<NewsKind, Say>> = {
-  base_down: ({ name, where }) => (name ? `${name} is out of action.` : `We lost a base ${where}.`),
   base_up: ({ name, where }) => (name ? `${name} works again.` : `Our base ${where} works again.`),
   leaked: ({ what, where }) => `${what} got through ${where}.`,
   crew_down: ({ where }) => `Our crew is down ${where}. Bring them home.`,
@@ -118,6 +115,8 @@ function foundAt(c: Crisis, at: { x: number; y: number }): Foe | null {
   return near.sort((a, b) => Number(a.kind === 'structure') - Number(b.kind === 'structure') || distance(middleOf(a), at) - distance(middleOf(b), at))[0] ?? null;
 }
 
+/** News of what the enemy flies: all other news of a flight is of the own side's. */
+const OF_THEIRS: ReadonlySet<string> = new Set(['siren', 'launch_seen', 'intercepted', 'leaked']);
 /** The sentence for one piece of news, whoever says it, or null when there is none. */
 export function sentenceOf(c: Crisis, n: TheatreNews, sought: string | null = null): string | null {
   const say = WAR[n.kind] ?? SPOKEN[n.kind];
@@ -128,7 +127,7 @@ export function sentenceOf(c: Crisis, n: TheatreNews, sought: string | null = nu
   const ours = n.kind === 'low_will' ? c.view.def.sides[c.side].countryId === id : n.side === -1 && n.n === c.side;
   const thing = n.x === undefined || n.y === undefined ? null : foundAt(c, { x: n.x, y: n.y });
   const g = n.x === undefined || n.y === undefined ? null : groundAt(c, { x: n.x, y: n.y });
-  return capital(say({ ...place, near: g ? nearWords(c, { x: n.x!, y: n.y! }) : place.where, state: g?.kind === 'state' ? capital(withThe(g.state.name)) : null, sought, thing: thing && foeWords(c, thing), n: count, what: id in FLIGHTS ? countOf(count, id as FlightKind) : `${count}`, about: nameIn(c, id, n.side === -1 ? (n.n ?? c.side) : c.side), ours, id, chair: n.chair }));
+  return capital(say({ ...place, near: g ? nearWords(c, { x: n.x!, y: n.y! }) : place.where, state: g?.kind === 'state' ? capital(withThe(g.state.name)) : null, sought, thing: thing && foeWords(c, thing), n: count, what: id in FLIGHTS ? countOf(c, count, id as FlightKind, OF_THEIRS.has(n.kind) ? 1 - c.side : c.side) : `${count}`, about: nameIn(c, id, n.side === -1 ? (n.n ?? c.side) : c.side), ours, id, chair: n.chair }));
 }
 
 export interface CrisisLine {
@@ -149,18 +148,24 @@ export function lineOf(c: Crisis, n: TheatreNews, sought: string | null = null):
   if (n.kind === 'chair_taken' && n.id !== c.seatId && holder) return { chair: 0, text: `${holder.name} took the chair of ${chairWord(n.chair)}.`, at: null };
   if (n.kind === 'chair_bot') return { chair: 0, text: `A bot took over ${chairWord(n.chair)}.`, at: null };
   if (!holder || !holder.bot) return null;
-  if (n.kind === 'request' && n.id && n.id in ASK_WORDS) return n.id === 'money' ? null : { chair: n.chair, text: `Understood: ${ASK_WORDS[n.id as AskId].yes} ${named(placeWords(c, at ?? c.look))}.`, at };
+  if (n.kind === 'request' && n.id && n.id in ASK_WORDS) return n.id === 'money' ? { chair: n.chair, text: moneyWords(c), at: null } : { chair: n.chair, text: `Understood: ${ASK_WORDS[n.id as AskId].yes} ${requestName(c, n.id as AskId, at ?? c.look) ?? named(placeWords(c, at ?? c.look))}.`, at };
   const text = sentenceOf(c, n, sought);
   if (text === null) return null;
   const foe = n.kind === 'op_done' && n.id === 'confirm' && at ? foundAt(c, at)?.id : undefined;
   return { chair: n.chair, text, at, ...(foe === undefined ? {} : { foe }) };
 }
 
+/** What the bot of the treasury does about a request for money (thinkFinance): all of it at once, or a larger share until there is enough. */
+function moneyWords(c: Crisis): string {
+  const who = CHAIR_SHORT[c.view.requests.find((r) => r.ask === 'money')?.forChair ?? 0] ?? 'You';
+  return c.view.treasury >= MONEY_ASK_CREDITS ? `Understood: ${money(MONEY_ASK_CREDITS)} for ${who}.` : `Only ${money(c.view.treasury)} in the treasury: a larger share for ${who} now, and ${money(MONEY_ASK_CREDITS)} once it is there.`;
+}
+
 const named = ({ name, where }: PlaceWords) => name ?? (where === 'at sea' ? 'the open sea' : where.replace(/^on /, ''));
 const chairWord = (chair: number) => CHAIR_TITLES[chair] ?? 'nobody';
 
 /** What decides something is said before the rest of the same moment. */
-const FIRST: readonly NewsKind[] = ['aim_done', 'peace_offer', 'grant_ending', 'grant_lost', 'low_will', 'base_down', 'lane_closed'];
+const FIRST: readonly NewsKind[] = ['aim_done', 'peace_offer', 'grant_ending', 'grant_lost', 'low_will', 'lane_closed'];
 export const byWeight = (news: readonly TheatreNews[]): TheatreNews[] => {
   const weight = (n: TheatreNews) => (FIRST.includes(n.kind) ? FIRST.indexOf(n.kind) : FIRST.length);
   return [...news].sort((a, b) => weight(a) - weight(b));
@@ -169,12 +174,20 @@ export const byWeight = (news: readonly TheatreNews[]): TheatreNews[] => {
 /** What stays true for long is not said again and again. */
 const RARELY_S: Partial<Record<NewsKind, number>> = { out_of_stock: 120 };
 
-/** At most one line a chair every 8 s and one in all every 2 s (section 5); what comes too soon is dropped, it would be old news. */
+/** What a person asked for is answered at once, whoever spoke last. */
+export const ANSWERS: readonly NewsKind[] = ['request', 'request_done'];
+
+/** At most one line a chair every 8 s and one in all every 2 s (section 5); what comes too soon is dropped, it would be old news. Answers to a person are outside of it. */
 export class LinePace {
   private readonly last = new Map<number, number>();
   private any = -Infinity;
   private readonly rare = new Map<NewsKind, number>();
   allow(chair: number, tick: number, hz: number, kind?: NewsKind): boolean {
+    if (kind && ANSWERS.includes(kind)) {
+      this.any = tick;
+      this.last.set(chair, tick);
+      return true;
+    }
     if (tick - this.any < 2 * hz) return false;
     const pause = kind && (RARELY_S[kind] ?? 0) * hz;
     if (kind && pause && tick - (this.rare.get(kind) ?? -Infinity) < pause) return false;

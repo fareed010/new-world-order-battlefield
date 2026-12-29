@@ -27,8 +27,7 @@ import {
 } from 'three';
 import type { PlayableCountryId } from '@/config/countries';
 import type { Quality } from '../contract';
-import { breathe } from '../offthread';
-import { loadEarth, loadMapPicture, loadNations, type EarthTextures } from './assets';
+import { loadEarth, loadMapPicture, loadNations, upload, type EarthTextures } from './assets';
 import type { Stages } from './handover';
 import { MAX_LENSES } from './shaders';
 import { enlargedAt } from './project';
@@ -73,7 +72,7 @@ export interface EarthOptions {
   quality: Quality;
   /** The frontiers of a war to draw on the ground. */
   claims?: Claims;
-  /** For a menu, which has its own marks and is opened on any connection: small pictures first, the borders and the sharp ones as they arrive. */
+  /** For a menu, which has its own marks and is opened on any connection: the borders and the sharp pictures come as they arrive. */
   quick?: boolean;
   /** Is the globe drawn so large that the finest picture of the ground shows? Asked when the sharp ones are fetched. */
   close?: () => boolean;
@@ -243,14 +242,19 @@ export class Earth {
     const { mapId, picture, quality } = this.opts;
     if (this.opts.quick) {
       await this.setPictures(await loadEarth(this.renderer, quality, signal, 'small'));
-      void this.sharpen();
+      void loadNations(signal)
+        .then((nations) => {
+          this.setNations(nations);
+          this.sharpen();
+        })
+        .catch((e) => this.keepsFirst(e));
       return;
     }
     if (picture) this.showPatch(picture);
     try {
       const [pictures, nations] = await Promise.all([
-        // The battle waits for these: on a phone they are 150 KB in place of 2.2 MB, and its globe is no wider than they are.
-        loadEarth(this.renderer, quality, signal, quality === 'low' ? 'small' : 'whole'),
+        // The battle waits for these: 150 KB in place of 2.2 MB. sharpen() brings the others.
+        loadEarth(this.renderer, quality, signal, 'small'),
         loadNations(signal),
         mapId === null || picture ? null : loadMapPicture(this.renderer, mapId, quality, signal).then((t) => this.setPatch(t)),
       ]);
@@ -266,15 +270,16 @@ export class Earth {
     }
   }
 
-  /** The rest, after the first picture. The globe stays as it is if any of it fails to load. */
-  private async sharpen(): Promise<void> {
-    const { signal } = this.abort;
-    try {
-      this.setNations(await loadNations(signal));
-      await this.setPictures(await loadEarth(this.renderer, this.opts.quality, signal, this.opts.close?.() ? 'close' : 'whole'));
-    } catch (e) {
-      if (!signal.aborted) console.warn('The globe keeps its first pictures', e);
-    }
+  /** The sharp pictures in place of the small ones. They take 80 MB on the graphics card. The globe stays as it is if they fail to load. */
+  sharpen(): void {
+    const { quality, close } = this.opts;
+    void loadEarth(this.renderer, quality, this.abort.signal, close?.() ? 'close' : 'whole')
+      .then((t) => this.setPictures(t))
+      .catch((e) => this.keepsFirst(e));
+  }
+
+  private keepsFirst(e: unknown): void {
+    if (!this.abort.signal.aborted) console.warn('The globe keeps its first pictures', e);
   }
 
   private setNations(nations: NationField): void {
@@ -303,10 +308,10 @@ export class Earth {
     const before = this.pictures;
     this.pictures = [...before, ...Object.values(t)];
     // On the graphics card now, not in the frame that first climbs to the globe.
+    const over = () => this.abort.signal.aborted;
     for (const picture of Object.values(t)) {
-      await breathe();
-      if (this.abort.signal.aborted) return;
-      this.renderer.initTexture(picture);
+      await upload(this.renderer, picture, over);
+      if (over()) return;
     }
     const u = this.surface.material.uniforms;
     u.day.value = t.day;

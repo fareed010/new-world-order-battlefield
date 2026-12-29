@@ -1,26 +1,32 @@
 'use client';
 
 import Link from 'next/link';
-import { use, useState, useSyncExternalStore } from 'react';
+import { use, useRef, useState, useSyncExternalStore } from 'react';
 import { browser } from 'react-dom';
-import { resetProfile, saveProfile, PROFILE_KEY } from '@/lib/profile';
-import { clearHistory, finishedCount, HISTORY_KEY, NEWCOMER_MATCHES } from '@/lib/history';
-import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
+import { FIND_PLAYERS } from '@/config/playNames';
+import { resetProfile, saveProfile } from '@/lib/profile';
+import { clearHistory, finishedCount, NEWCOMER_MATCHES } from '@/lib/history';
+import { SIMPLE_CONTROLS, simpleControls, simpleControlsOn } from '@/lib/simpleControls';
+import { relationColours, relationColoursOn } from '@/lib/relationColours';
 import { leftHanded } from '@/lib/leftHanded';
+import { LOOK_SPEEDS, invertLook, lookSpeed, type LookSpeed } from '@/lib/lookSettings';
 import { GA_ID, usageStats } from '@/lib/usageStats';
 import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
-import { clearContacts, CONTACTS_KEY } from '@/lib/contacts';
-import { CAREER_KEY, career } from '@/lib/career';
-import { CAMPAIGN_KEY, campaignProgress } from '@/lib/campaign';
+import { clearContacts } from '@/lib/contacts';
+import { career } from '@/lib/career';
+import { RECORD_MAX_BYTES, readRecord, recordSummary, recordText, replaceRecord, type PlayerRecord } from '@/lib/recordFile';
+import { getAudio } from '@/app/audio/engine';
 import { BUS_IDS, DEFAULT_SETTINGS, resetAudioSettings, setPlayInBackground, updateBus } from '@/app/audio/settings';
 import { BUS_LABELS } from '@/app/audio/AudioMixer';
 import { useAudioSettings, usePlayInBackground } from '@/app/audio/useAudioSettings';
+import { resetCampaign } from '@/app/home/useCampaign';
 import CallSignInput from '@/app/identity/CallSignInput';
 import Insignia from '@/app/identity/Insignia';
 import { useHistory, useProfile } from '@/app/identity/useProfile';
 import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
 import { Choice, Level, Order, Toggle } from '@/app/menu/controls';
 import { usePart } from '@/app/menu/parts';
+import { fullScreen } from '@/app/shell/fullScreen';
 import { showToast } from '@/app/toasts/toastStore';
 import { GRAPHICS_CHOICES, damageNumbers, graphics, type GraphicsChoice } from '@/app/play/[matchId]/game/graphics';
 import { Column, KEYS, TOUCH, flatRows, mouseRows } from '@/app/play/[matchId]/ControlsCard';
@@ -58,6 +64,7 @@ function Audio() {
             off={off}
             onChange={(v) => updateBus(id, { volume: v / 100, muted: false })}
             onOff={() => updateBus(id, bus.volume === 0 ? { muted: false, volume: DEFAULT_SETTINGS[id].volume } : { muted: !bus.muted })}
+            onSet={() => getAudio().playSample(id)}
           />
         );
       })}
@@ -79,8 +86,11 @@ const GRAPHICS_NOTE: Record<GraphicsChoice, string> = {
 function Graphics() {
   const choice = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
   const { reducedMotion } = useProfile().prefs;
+  const whole = useSyncExternalStore(fullScreen.subscribe, fullScreen.get, fullScreen.initial);
+  const colours = relationColoursOn(useSyncExternalStore(relationColours.subscribe, relationColours.get, () => relationColours.initial), useNewcomer());
   return (
     <div className="menu-options">
+      {whole !== null && <Toggle id="pref-full-screen" label="Full screen" note="Also in the battle's menu" value={whole} onChange={(v) => void fullScreen.set(v)} />}
       <Choice<GraphicsChoice>
         id="pref-graphics"
         label="Picture quality"
@@ -89,10 +99,21 @@ function Graphics() {
         options={GRAPHICS_CHOICES.map((value) => ({ value, label: GRAPHICS_NAME[value] }))}
         onChange={(v) => graphics.set(v)}
       />
+      <Choice<boolean>
+        id="pref-map-colours"
+        label="Map colours"
+        note={colours ? 'You blue, allies teal, enemies red' : 'Every player has a colour of their own'}
+        value={colours}
+        options={[
+          { value: true, label: 'By side' },
+          { value: false, label: 'By player' },
+        ]}
+        onChange={(v) => relationColours.set(v)}
+      />
       <Choice<'system' | 'on' | 'off'>
         id="pref-reduced-motion"
-        label="Calm camera"
-        note="No sways, shakes or flights of the camera"
+        label="Reduced motion"
+        note="Stills the camera, the menus and the signs in battle"
         value={reducedMotion}
         options={[
           { value: 'system', label: 'As device' },
@@ -114,8 +135,8 @@ function Gameplay() {
     <div className="menu-options">
       <Toggle id="pref-field-orders" label="Field orders" note="What to build first, step by step in battle" value={fieldOrdersOn(orders, newcomer)} onChange={(v) => fieldOrders.set(v)} />
       <Toggle id="pref-damage-numbers" label="Damage numbers" note="They rise from what the unit you drive hits" value={numbers} onChange={(v) => damageNumbers.set(v)} />
-      <Toggle id="pref-autoready" label="Ready at once" note="In a quick match" value={prefs.autoReadyQuickPlay} onChange={(v) => saveProfile({ prefs: { autoReadyQuickPlay: v } })} />
-      <Toggle id="pref-autodeploy" label="AI when nobody comes" note="A quick match starts against the AI after 55 seconds" value={prefs.autoDeployAlone} onChange={(v) => saveProfile({ prefs: { autoDeployAlone: v } })} />
+      <Toggle id="pref-autoready" label="Ready at once" note={`After you press ${FIND_PLAYERS}`} value={prefs.autoReadyQuickPlay} onChange={(v) => saveProfile({ prefs: { autoReadyQuickPlay: v } })} />
+      <Toggle id="pref-autodeploy" label="AI when nobody comes" note={`${FIND_PLAYERS} starts a battle against the AI after 55 seconds`} value={prefs.autoDeployAlone} onChange={(v) => saveProfile({ prefs: { autoDeployAlone: v } })} />
     </div>
   );
 }
@@ -129,9 +150,22 @@ function Controls() {
   const mac = useIsMac();
   const left = useSyncExternalStore(leftHanded.subscribe, leftHanded.get, () => leftHanded.initial);
   const picture = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
+  const speed = useSyncExternalStore(lookSpeed.subscribe, lookSpeed.get, () => lookSpeed.initial);
+  const inverted = useSyncExternalStore(invertLook.subscribe, invertLook.get, () => invertLook.initial);
   const listed = (rows: Parameters<typeof flatRows>[0]) => (picture === '2d' ? flatRows(rows) : rows);
   return (
     <>
+      <div className="menu-options">
+        <Choice<LookSpeed>
+          id="pref-look-speed"
+          label="Look speed"
+          note="On a unit: mouse, finger and gamepad"
+          value={speed}
+          options={LOOK_SPEEDS.map((value) => ({ value, label: `${value}%` }))}
+          onChange={(v) => lookSpeed.set(v)}
+        />
+        <Toggle id="pref-invert-look" label="Invert look" note="Push forward to look down, as in an aircraft" value={inverted} onChange={(v) => invertLook.set(v)} />
+      </div>
       <div className="hidden any-pointer-coarse:block">
         <div className="menu-options">
           <Toggle id="pref-left-handed" label="Left-handed" note="On a touch screen: fire with the left thumb, drive with the right" value={left} onChange={(v) => leftHanded.set(v)} />
@@ -140,7 +174,7 @@ function Controls() {
       {/* Only where there is a mouse or a trackpad, and keys: a tap gives orders already. */}
       <div className="hidden any-pointer-fine:block">
         <div className="menu-options">
-        <Toggle id="pref-simple-controls" label="Simple controls" note="A left click gives orders too" value={simple} onChange={(v) => simpleControls.set(v)} />
+        <Toggle id="pref-simple-controls" {...SIMPLE_CONTROLS} value={simple} onChange={(v) => simpleControls.set(v)} />
         <Toggle id="pref-letter-shortcuts" label="Letter keys in menus" note="P plays, M turns the sound on or off" value={prefs.letterShortcuts} onChange={(v) => saveProfile({ prefs: { letterShortcuts: v } })} />
         </div>
       </div>
@@ -179,21 +213,13 @@ function Commander() {
 
 type Danger = 'history' | 'contacts' | 'all' | null;
 const DANGER_COPY: Record<Exclude<Danger, null>, { title: string; body: string; label: string }> = {
-  history: { title: 'Clear your match history?', body: 'Your service record, driver rank and medals start again from zero.', label: 'Clear history' },
+  history: { title: 'Clear your battle history?', body: 'Your service record, driver rank and medals start again from zero.', label: 'Clear history' },
   contacts: { title: 'Clear your contacts?', body: 'Recent and pinned call signs are forgotten.', label: 'Clear contacts' },
   all: { title: 'Reset everything?', body: 'History, contacts, the campaign and your profile are removed. You get a new call sign.', label: 'Reset everything' },
 };
 
 function backUpRecord() {
-  const data: Record<string, unknown> = {};
-  for (const key of [PROFILE_KEY, HISTORY_KEY, CAREER_KEY, CONTACTS_KEY, CAMPAIGN_KEY]) {
-    try {
-      data[key] = JSON.parse(localStorage.getItem(key) ?? 'null');
-    } catch {
-      data[key] = null;
-    }
-  }
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const blob = new Blob([recordText()], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -204,6 +230,13 @@ function backUpRecord() {
 
 function Data() {
   const [danger, setDanger] = useState<Danger>(null);
+  const [found, setFound] = useState<PlayerRecord | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const open = async (file: File) => {
+    const read = file.size > RECORD_MAX_BYTES ? null : readRecord(await file.text().catch(() => ''));
+    if (read) setFound(read);
+    else showToast({ title: 'That is not a saved record', body: 'Pick the file that "Back up record" saved. Nothing has changed.', tone: 'error' });
+  };
   const counted = useSyncExternalStore(usageStats.subscribe, usageStats.get, () => usageStats.initial);
   return (
     <>
@@ -211,10 +244,37 @@ function Data() {
       <div className="menu-options">
         {GA_ID && <Toggle id="pref-usage-stats" label="Count my visits" note="Google Analytics: which screens are used, with a cookie" value={counted === true} onChange={(v) => usageStats.set(v)} />}
         <Order label="Back up record" note="Saves a file with your battles, medals and campaign" onClick={backUpRecord} />
+        <Order label="Restore record" note="Takes back a file saved here or in another browser" onClick={() => picker.current?.click()} />
         <Order label="Clear contacts" danger onClick={() => setDanger('contacts')} />
         <Order label="Clear battles" note="Rank and medals too" danger onClick={() => setDanger('history')} />
         <Order label="Reset everything" danger onClick={() => setDanger('all')} />
       </div>
+      <input
+        ref={picker}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          // The same file can be picked again.
+          e.target.value = '';
+          if (file) void open(file);
+        }}
+      />
+      <ConfirmDialog
+        open={found !== null}
+        title="Replace your record with this file?"
+        body={found ? `The file has ${recordSummary(found)}. What this browser has now is gone: battles, medals, campaign, contacts and profile.` : ''}
+        confirmLabel="Replace"
+        cancelLabel="Keep mine"
+        danger
+        onCancel={() => setFound(null)}
+        onConfirm={() => {
+          if (found) replaceRecord(found);
+          setFound(null);
+          showToast({ title: 'Record restored', tone: 'ok' });
+        }}
+      />
       <ConfirmDialog
         open={danger !== null}
         title={danger ? DANGER_COPY[danger].title : ''}
@@ -227,7 +287,7 @@ function Data() {
           if (danger === 'history' || danger === 'all') clearHistory();
           if (danger === 'history' || danger === 'all') career.reset();
           if (danger === 'contacts' || danger === 'all') clearContacts();
-          if (danger === 'all') campaignProgress.reset();
+          if (danger === 'all') resetCampaign();
           if (danger === 'all') resetProfile();
           setDanger(null);
           showToast({ title: 'Done: cleared on this device', tone: 'ok' });

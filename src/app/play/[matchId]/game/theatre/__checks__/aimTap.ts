@@ -74,5 +74,14 @@ for (const base of foes.filter((f) => f.kind === 'structure')) {
 }
 check(taken > 0, 'no base could be tried');
 
+// On the map of a small phone a finger covers more tiles, and still takes the nearest base.
+const wide = spots.find((p) => gap(p) > 13 && gap(p) < 15 && (arm(), desk.aimAt(p, true, 16), desk.hud()!.armed!.aimed));
+check(wide !== undefined, 'a finger that covers 16 tiles takes no base 14 tiles away');
+if (wide) {
+  arm();
+  desk.aimAt(wide, true);
+  check(!desk.hud()!.armed!.aimed, 'a tap 14 tiles from every base takes one where a tile is large');
+}
+
 console.log(`aimTap: ${passed} passed, ${failed} failed (${taken} bases on ${sim.state.width}x${sim.state.height} tiles)`);
 process.exit(failed ? 1 : 0);

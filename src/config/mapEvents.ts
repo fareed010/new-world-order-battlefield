@@ -40,5 +40,9 @@ export const MAP_EVENTS = {
   zone: { name: 'Supply corridor', goal: 'hold the zone alone', warnTicks: 400, lastTicks: 1500, radiusTiles: 5, payTicks: 20, creditsEach: 40 },
 } as const satisfies Record<MapEventKind, EventBasics & Record<string, unknown>>;
 
-/** Site choice: how many random places are compared, and how far they keep from starts and buildings (tiles). */
-export const MAP_EVENT_SITES = { tries: 90, spawnTiles: 14, buildingTiles: 6 } as const;
+/**
+ * Site choice: how many random places are compared, and how far they keep from starts and buildings (tiles). On the world map few places
+ * are even: with 90 tries a supply drop lay 37 tiles nearer to one of two nations, with 600 it is 26, and the USA wins 60% of its Regular
+ * matches there instead of 22%.
+ */
+export const MAP_EVENT_SITES = { tries: 600, spawnTiles: 14, buildingTiles: 6 } as const;

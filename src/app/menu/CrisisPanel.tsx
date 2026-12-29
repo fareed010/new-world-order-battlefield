@@ -24,8 +24,8 @@ export default function CrisisPanel({ launch, to }: Launch) {
   const def = crisisOf(choice);
   const setSide = (side: 0 | 1) => crisisChoice.update((c) => ({ ...c, side }));
   const setChair = (chair: number) => crisisChoice.update((c) => ({ ...c, chair }));
-  const sideRadio = useRovingRadio<0 | 1>(SIDES, choice.side, setSide);
-  const chairRadio = useRovingRadio<number>(CHAIR_ORDER, choice.chair, setChair);
+  const sideRadio = useRovingRadio<0 | 1>(SIDES, choice.side);
+  const chairRadio = useRovingRadio<number>(CHAIR_ORDER, choice.chair);
   const busy = isBusy(search.state);
   const go = (url: string) => router.push(url);
   const wish = { countryId: crisisCountry(choice), chair: choice.chair };

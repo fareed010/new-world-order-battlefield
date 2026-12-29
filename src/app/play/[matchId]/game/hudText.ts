@@ -1,10 +1,14 @@
 /** Small pure HUD wording helpers (no React), shared by HUD components and their checks. */
 import { nationOfSeat, type AIDifficultyId, type MatchConfig, type PlayerId, type RemovedBy } from '@/shared/types';
+import type { SuperweaponDefinition } from '@/config/countries';
 import type { LeadUnit } from '@/config/leadUnits';
-import type { DamageClass } from '@/config/units';
+import type { DamageClass, UnitDefinition } from '@/config/units';
+import { actsLike } from '@/config/weaponWords';
 import { COUNTER_HINT } from './matchup';
+import { pluralUnit } from './plural';
 
 export { withArticle } from '@/lib/article';
+export { pluralUnit, pluralsOf } from './plural';
 
 const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'] as const;
 
@@ -86,9 +90,9 @@ export function seatAdvice(can: { army: boolean; mining: boolean; base: boolean;
 }
 
 /** How a match is won (polish loop 41: no line in the HUD said so once the one-tap ATTACK existed). */
-export const WIN_CONDITION_TEXT = 'Destroy every enemy building (and MCV) to win.';
+export const WIN_CONDITION_TEXT = 'Destroy every enemy building to win.';
 /** The Controls card's Win row: the condition, and that a nation with no buildings left gives up soon. */
-export const WIN_ROW_TEXT = 'Destroy every enemy building and MCV. A nation left with no buildings surrenders soon after.';
+export const WIN_ROW_TEXT = 'Destroy every enemy building, and the truck that can set up a new base (the MCV). A nation left with neither surrenders soon after.';
 /** The modifier key a shortcut names: ⌘ on Apple devices (Ctrl + click is a secondary click there), else Ctrl. */
 export function modKey(mac: boolean): string {
   return mac ? '⌘' : 'Ctrl';
@@ -110,23 +114,23 @@ export const MISSION_SECONDS = 10;
 /**
  * The one-time mission line at match start (HUD chip column). `all`: every enemy HQ's direction,
  * nearest first; with more than one it lists them (playtest 9: a 3-nation match said 'Enemy HQ: south').
+ * `ownGoal`: an operation shows a goal of its own, which may be to survive, so this line is not said.
  */
-export function missionText(enemyDirection: string | null, all: readonly string[] = []): string {
-  if (all.length > 1) return `Objective: destroy every enemy building and MCV. Enemy HQs: ${all.join(', ')}.`;
-  return `Objective: destroy every enemy building and MCV.${enemyDirection && enemyDirection !== 'near your base' ? ` Enemy HQ: ${enemyDirection}.` : ''}`;
+export function missionText(ownGoal: boolean, enemyDirection: string | null, all: readonly string[] = []): string | null {
+  if (ownGoal) return null;
+  if (all.length > 1) return `Objective: destroy every enemy building. Enemy HQs: ${all.join(', ')}.`;
+  return `Objective: destroy every enemy building.${enemyDirection && enemyDirection !== 'near your base' ? ` Enemy HQ: ${enemyDirection}.` : ''}`;
 }
 
 /**
  * The phone briefing's short objective line (polish loop 48): the full mission line plus the touch tip
  * stacked to ~27% of a 390x844 screen.
  */
-export function missionShortText(enemyDirection: string | null, all: readonly string[] = []): string {
+export function missionShortText(ownGoal: boolean, enemyDirection: string | null, all: readonly string[] = []): string | null {
+  if (ownGoal) return null;
   if (all.length > 1) return `Destroy every enemy building · HQs ${all.join(', ')}`;
   return `Destroy every enemy building${enemyDirection && enemyDirection !== 'near your base' ? ` · HQ ${enemyDirection}` : ''}`;
 }
-
-/** The phone briefing's control tip (one line under the objective). */
-export const TOUCH_TIP_TEXT = 'Drag: pan · Pinch: zoom · Tap unit, then ground: send · Hold: deselect';
 
 /**
  * Another nation's no-base chip. With an MCV it may have packed up (sold) its own yard, so it says
@@ -177,7 +181,7 @@ export function attackOrderText(
   // Playtest 4 batch 2: a 14-unit push sent across the map arrived tanks-first and was beaten piecemeal.
   return `${
     enemyDirection ? `Enemy HQ is to the ${enemyDirection}: ${select}, ${send}.` : `Find the enemy: ${select}, ${send}.`
-  } Gather first and go in together. Destroy every enemy building and MCV to win.`;
+  } Gather first and go in together. Destroy every enemy building to win.`;
 }
 
 /**
@@ -273,9 +277,10 @@ export const ENEMY_ARMY_SEEN_SECONDS = 90;
 export function unitStrength(cost: number, infantry: boolean): number {
   return infantry ? cost / 1000 : cost / 500;
 }
-/** Soldiers with a cannon (Jade Guard) stand up to armour like a tank does, so they count in full. */
-export function strengthOf(def: { cost: number; category: string; weapon: { warhead: string } | null }): number {
-  return unitStrength(def.cost, def.category === 'infantry' && def.weapon?.warhead !== 'cannon');
+/** Soldiers with a cannon stand up to armour like a tank does, so they count in full. What only shoots at aircraft takes no base and holds none, and a Drone Team waits behind the lines. */
+export function strengthOf(def: Pick<UnitDefinition, 'cost' | 'category' | 'weapon'>): number {
+  if (def.weapon && (def.weapon.sends || !def.weapon.targets.includes('ground'))) return 0;
+  return unitStrength(def.cost, def.category === 'infantry' && (!def.weapon || actsLike(def.weapon) !== 'cannon'));
 }
 
 /** Known defences alone ask for at most this much more than the level does. */
@@ -313,7 +318,7 @@ export function smallForceText(units: number, readyAt: number, enemyDefences: nu
   if (units >= readyAt && mostlyInfantry(units, infantry))
     return 'Mostly infantry: turrets cut infantry down and shrug off rifle fire. Add tanks';
   // Playtest 13: 8 Light Tanks and 6 Riflemen were told 'Mostly infantry'.
-  if (units >= readyAt) return 'Too light: light tanks and infantry melt under turret fire. Add heavier tanks or artillery';
+  if (units >= readyAt) return 'Too light: light vehicles and infantry melt under turret fire. Add heavier tanks or artillery';
   if (enemyDefences === null) return `${UNSCOUTED_TEXT}. Scout it: with few defences you need fewer units`;
   if (enemyDefences > 2) return `The enemy base has ${enemyDefences} defences: your heaviest tanks or artillery do best against them`;
   return 'A smaller army would be shot down one by one at his base: tanks count most, riflemen hardly at all';
@@ -425,6 +430,14 @@ export function enemySuperweaponReadyText(holdUntilSeconds: number | null): stri
   return `Expect a strike from ${m}:${String(sec).padStart(2, '0')}`;
 }
 
+/** What a hostile superweapon will do, for whoever has never seen it. */
+export function superweaponDoes({ kind, radiusTiles }: Pick<SuperweaponDefinition, 'kind' | 'radiusTiles'>): string {
+  if (kind === 'spawn') return 'Lands infantry where they see';
+  if (kind === 'damage_over_time') return 'Wears down all in a wide area';
+  return radiusTiles >= WIDE_STRIKE_TILES ? 'Heavy blows on a wide area' : 'Heavy blows on a small area';
+}
+const WIDE_STRIKE_TILES = 3;
+
 /** HudSnapshot.lastAttackLostReason: 'mostly to Heavy Tank fire (14 lost) and Gun Turret fire (9 lost). <counter>'. */
 export function attackLostReason(killers: readonly AttackKiller[], counter: string): string | null {
   return killers.length ? `mostly to ${killersText(killers)}. ${counter}` : null;
@@ -501,6 +514,7 @@ export function removedWhy(by: RemovedBy | null | undefined): string {
   if (by === 'side') return 'The host and another member of your cabinet asked that you leave.';
   if (by === 'others') return 'Most of the others in this war asked that you leave.';
   if (by === 'line') return 'Your connection or page held the others up too often, so you were removed.';
+  if (by === 'wait') return 'The others were ready and went on without you.';
   return 'You were taken out of this war.';
 }
 
@@ -559,14 +573,14 @@ export function connectionLostCopy(
         // Playtest 13: friends from a private room had only PLAY AGAIN (a random quick match).
         return {
           title: 'Battle called off',
-          body: 'The game server restarted, so this battle is no longer running. It is void: no win or loss on your record. Regroup to reopen the room with the same commanders, or head back to HQ.',
+          body: 'The game server restarted, so this battle is no longer running. It is void: no win or loss on your record. Regroup to reopen the room with the same commanders, or go back to the main menu.',
           action: 'reopen',
         };
       }
       if (gone) {
         return {
           title: 'Battle called off',
-          body: 'The game server restarted, so this battle is no longer running. It is void: no win or loss on your record. Start a new one, or head back to HQ.',
+          body: 'The game server restarted, so this battle is no longer running. It is void: no win or loss on your record. Start a new one, or go back to the main menu.',
           action: 'play',
         };
       }
@@ -827,12 +841,12 @@ export function stackAlerts<T extends { tone: string; placed: boolean }>(alerts:
 }
 
 /**
- * The alert Space jumps to (polish loop 36): the HUD's first tappable chip, the one that reads
- * 'Click or Space: go there'. It used to be the newest placed alert in the whole log, which could be
+ * The alert Space jumps to (polish loop 36): the HUD's first chip that reads 'Go there', so none whose
+ * place is in view already. It used to be the newest placed alert in the whole log, which could be
  * one mergeCombatAlerts had hidden (Space went to the units' fight under a 'Base under attack' chip).
  */
-export function spaceAlertTarget<T extends { tone: string; placed: boolean }>(chips: readonly T[]): T | null {
-  return chips.find((a) => a.placed && a.tone !== 'info') ?? null;
+export function spaceAlertTarget<T extends { tone: string; placed: boolean; here?: boolean }>(chips: readonly T[]): T | null {
+  return chips.find((a) => a.placed && !a.here && a.tone !== 'info') ?? null;
 }
 
 /** Combat alerts, most urgent first: one chip stands for all of them (see mergeCombatAlerts). */
@@ -854,20 +868,27 @@ export function mergeCombatAlerts<T extends { kind: string }>(alerts: readonly T
   return alerts.filter((a) => a === best || !told(a));
 }
 
+/** A building brought down is worth this many units lost. */
+const BUILDING_WEIGHS = 2;
+
+/**
+ * One line for both sides of a fight: a winning attack told only of '8 units lost', as its danger line stood before the news of
+ * every building it brought down. `razed`: enemy buildings destroyed in the time the losses are counted over. It is an alarm only
+ * while the losses weigh more.
+ */
+export function tellBothSides<T extends { kind: string; count: number; text: string; tone: string }>(alerts: readonly T[], razed: number): (T | (T & { tone: 'good' }))[] {
+  if (razed <= 0 || !alerts.some((a) => a.kind === 'unit_lost')) return [...alerts];
+  const text = (lost: number) => `${razed} ${razed === 1 ? 'building' : 'buildings'} down, ${lost} ${lost === 1 ? 'unit' : 'units'} lost`;
+  return alerts
+    .filter((a) => a.kind !== 'enemy_structure_destroyed')
+    .map((a) => (a.kind !== 'unit_lost' ? a : razed * BUILDING_WEIGHS < a.count ? { ...a, text: text(a.count) } : { ...a, text: text(a.count), tone: 'good' as const }));
+}
+
 /** Short building names that fit a 56 px support-power tile (the full name is in its tooltip / label). */
 const TILE_SHORT_NAMES: Readonly<Record<string, string>> = { 'Superweapon Site': 'SW', 'Construction Yard': 'Yard' };
 /** A support-power tile's 'needs ...' line: a short name, else the building's first word ("Radar", "Airfield"). */
 export function requiresTileLabel(structureName: string): string {
   return TILE_SHORT_NAMES[structureName] ?? structureName.split(' ')[0];
-}
-
-/** "Light Tank" -> "Light Tanks", "Rifleman" -> "Riflemen", "Recon Buggy" -> "Recon Buggies"; n === 1 keeps the name. */
-export function pluralUnit(name: string, n: number): string {
-  if (n === 1 || /(?:artillery|infantry|cavalry)$/i.test(name)) return name;
-  if (/man$/.test(name)) return `${name.slice(0, -3)}men`;
-  if (/[^aeiou]y$/i.test(name)) return `${name.slice(0, -1)}ies`;
-  if (/(?:s|x|z|ch|sh)$/i.test(name)) return `${name}es`;
-  return `${name}s`;
 }
 
 /** The selection's condition word: 'building 12%' for a structure under construction (playtest 9: it read 'healthy'). */
@@ -1026,15 +1047,17 @@ export function alertShown(a: { tone: string; placed: boolean; atMs: number; fir
  * Shown alerts of a kind that counts ('unit lost' -> '3 units lost') as one chip (playtest 12, phone:
  * '2 UNITS LOST' and 'UNIT LOST' stacked as separate red chips): the newest stands for them all, with
  * their counts summed. `plural(kind, n)`: the merged text, null for a kind that does not count.
+ * `key` stays while a chip only counts on, so that it does not come in anew with every unit lost.
  */
-export function collapseAlerts<T extends { kind: string; count: number; atMs: number; text: string }>(alerts: readonly T[], plural: (kind: string, n: number) => string | null): T[] {
-  const out: T[] = [];
+export function collapseAlerts<T extends { id: number; kind: string; count: number; atMs: number; text: string }>(alerts: readonly T[], plural: (kind: string, n: number) => string | null): (T & { key: string })[] {
+  const out: (T & { key: string })[] = [];
   const head = new Map<string, T>();
   for (const a of [...alerts].sort((x, y) => y.atMs - x.atMs)) {
     const first = head.get(a.kind);
     if (!first) {
-      const copy = { ...a };
-      if (plural(a.kind, 2) !== null) head.set(a.kind, copy);
+      const counts = plural(a.kind, 2) !== null;
+      const copy = { ...a, key: counts ? a.kind : `${a.kind} ${a.id}` };
+      if (counts) head.set(a.kind, copy);
       out.push(copy);
       continue;
     }

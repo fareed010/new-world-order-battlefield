@@ -7,6 +7,7 @@ import { MathUtils, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ } from '@/shared/types';
 import type { Frame, GuidedPose, ModuleContext, Terrain, UnitPose } from '../contract';
+import { flightUp } from '../drawnAt';
 import { lookTurn } from '../unitPoint';
 import { Flight, LAYERS, flyerOf } from './flight';
 import type { Berth } from './landing';
@@ -15,8 +16,6 @@ import type { Clip, UnitModel } from './models/model';
 const { clamp, degToRad, lerp } = MathUtils;
 const TAU = Math.PI * 2;
 
-/** Aircraft cruise this far above the ground, in tiles. */
-const AIR_HEIGHT = 1.6;
 /** A gun stays on its last target this long, then swings home. */
 const HOLD_AIM_S = 2.5;
 const FADE_S = 0.18;
@@ -57,6 +56,8 @@ const CATCH_UP = 1.3;
 const BRAKE_S = 0.12;
 /** Tracks and wheels do not go sideways: how fast a standing hull may shift, in tiles per second, and the share of its drive. */
 const SCRUB = { still: 0.03, rolling: 0.35 } as const;
+/** Tiles over the ground at which its crew lets an FPV drone go. */
+const HAND_UP = 0.2;
 /** A jump farther than this is a new place, not a drive. */
 const TELEPORT = 2.5;
 
@@ -310,7 +311,7 @@ export class UnitRig {
     this.turnHull(e, frame, driven ? driven.yaw : null, aiming, moving);
     this.turnGun(frame, ctx, aiming, frame.view.mode === 'first' && frame.view.followId === e.id);
     this.roll(dx, dz, dt);
-    if (this.flight) this.fly(frame, ctx, was, this.flight, this.ridden(e, frame));
+    if (this.flight) this.fly(e, frame, ctx, was, this.flight, this.ridden(e, frame));
     else if (model.motion === 'ship' || model.motion === 'hover') this.float(frame, ctx);
     else this.stand(frame, ctx, was);
     if (guided && guided.y !== null) pose.y = guided.y;
@@ -417,7 +418,7 @@ export class UnitRig {
       const building = t.kind === 'structure';
       this.aimX = building ? t.x / SUBTILES_PER_TILE + t.tileW / 2 : (t.prevX + (t.x - t.prevX) * frame.alpha) / SUBTILES_PER_TILE;
       this.aimZ = building ? t.y / SUBTILES_PER_TILE + t.tileH / 2 : (t.prevY + (t.y - t.prevY) * frame.alpha) / SUBTILES_PER_TILE;
-      this.aimY = Math.max(ctx.terrain.heightAt(this.aimX, this.aimZ), t.naval ? ctx.terrain.waterLevel : -Infinity) + (t.layer === 'air' ? AIR_HEIGHT : building ? 0.4 : 0.15);
+      this.aimY = Math.max(ctx.terrain.heightAt(this.aimX, this.aimZ), t.naval ? ctx.terrain.waterLevel : -Infinity) + (building ? 0.4 : flightUp(t) + 0.15);
       const flown = building ? null : drawn?.(t.id);
       if (flown) [this.aimX, this.aimY, this.aimZ] = [flown.x, flown.y + 0.15, flown.z];
       this.aimLeft = HOLD_AIM_S;
@@ -604,7 +605,7 @@ export class UnitRig {
     return Math.max((fr + fl + br + bl) / 4, terrain.heightAt(pose.x, pose.z) - BELLY * model.scale);
   }
 
-  private fly(frame: Frame, ctx: ModuleContext, was: number, flight: Flight, ridden: boolean): void {
+  private fly(e: Entity, frame: Frame, ctx: ModuleContext, was: number, flight: Flight, ridden: boolean): void {
     const { model, pose } = this;
     const { terrain } = ctx;
     const { dt } = frame;
@@ -615,13 +616,13 @@ export class UnitRig {
     for (let d = 1; d <= 3; d++) floor = Math.max(floor, terrain.heightAt(pose.x + c * d, pose.z + s * d) - d * 0.12);
     const calm = frame.reducedMotion ? 0 : 1;
     const t = frame.nowMs * 0.001 + this.seed * 60;
-    const goal = floor + AIR_HEIGHT + LAYERS[this.layer] + (Math.sin(t * 0.9) * 0.018 + Math.sin(t * 1.7) * 0.008) * calm;
+    const goal = floor + flightUp(e) + LAYERS[this.layer] + (Math.sin(t * 0.9) * 0.018 + Math.sin(t * 1.7) * 0.008) * calm;
     // It drops towards what it attacks, and rises while it slows.
     const pull = dt > 0 ? clamp((this.speed - was) / dt, -6, 6) * calm : 0;
     this.effort = lerp(this.effort, pull, 1 - Math.exp(-3 * dt));
     // A pattern dives in time with its runs; whoever still flies towards its target drops while it fires.
     this.dive = lerp(this.dive, ridden ? 0 : flight.weight > 0.5 ? flight.dive : this.sinceFire < 1.6 ? calm : 0, 1 - Math.exp(-4 * dt));
-    this.flown = this.fresh ? goal : lerp(this.flown, goal - this.dive * (jet ? 0.05 : 0.08) - this.effort * 0.03 * (1 - flight.weight), 1 - Math.exp(-2.6 * dt));
+    this.flown = this.fresh ? (e.flight && frame.state.tick - e.flight.launchedTick < 4 ? floor + HAND_UP : goal) : lerp(this.flown, goal - this.dive * (jet ? 0.05 : 0.08) - this.effort * 0.03 * (1 - flight.weight), 1 - Math.exp(-2.6 * dt));
     if (this.berth && this.airborne === 0) this.rotor = Math.max(0, this.rotor - dt / LAND.stop);
     else this.rotor = Math.min(1, this.rotor + dt / LAND.runUp);
     if (this.overBerth && flight.weight < 0.05) this.airborne = Math.max(0, this.airborne - dt / LAND.down);

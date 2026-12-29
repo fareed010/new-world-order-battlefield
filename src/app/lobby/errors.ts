@@ -2,7 +2,8 @@
  * Player-facing copy for every relay error code, and where each error is shown
  * (docs/lobby-redesign.md section 8). Pure TS: no React, no DOM.
  */
-import type { ErrorCode, ErrorMsg } from '@/shared/types';
+import { FIND_PLAYERS } from '@/config/playNames';
+import { TOO_MANY_BATTLES, type ErrorCode, type ErrorMsg } from '@/shared/types';
 
 export type Placement = 'inline' | 'toast' | 'screen';
 export type ErrorActionKind = 'retry' | 'reload' | 'home' | 'focus-board' | 'dismiss';
@@ -63,6 +64,12 @@ const updateRequired: ErrorCopy = {
   tone: 'error',
 };
 
+/** KICKED with removedBy 'wait': nobody removed him, the wait of the others was over. */
+export const WAIT_OVER = {
+  title: 'They went on without you',
+  body: `The others were ready and waited a minute for you. Press ${FIND_PLAYERS} when you want to play.`,
+};
+
 export const ERROR_COPY: Record<ErrorCode, ErrorCopy> = {
   NATION_FULL: {
     title: 'Nation full',
@@ -104,7 +111,7 @@ export const ERROR_COPY: Record<ErrorCode, ErrorCopy> = {
   },
   NOT_ENOUGH_NATIONS: {
     title: 'More nations needed',
-    body: 'At least {min} nations must be in the match. Join another nation or ask the host to add an AI nation.',
+    body: 'At least {min} nations must be in the battle. Join another nation or ask the host to add an AI nation.',
     placement: 'inline',
     tone: 'warning',
   },
@@ -128,7 +135,7 @@ export const ERROR_COPY: Record<ErrorCode, ErrorCopy> = {
   },
   NOT_HOST: { title: 'Host only', body: 'Only the host can change room orders.', placement: 'toast', tone: 'error' },
   NOT_READY: { title: 'Join a nation first', body: 'You need a nation for that.', placement: 'inline', tone: 'error' },
-  WRONG_PHASE: { title: 'Room closed', body: 'The match is already starting.', placement: 'toast', tone: 'info' },
+  WRONG_PHASE: { title: 'Room closed', body: 'The battle is already starting.', placement: 'toast', tone: 'info' },
   ROOM_NOT_FOUND: {
     title: 'Room not found',
     body: 'Check the 5-character code. The room may have closed.',
@@ -148,7 +155,7 @@ export const ERROR_COPY: Record<ErrorCode, ErrorCopy> = {
   PROTOCOL_MISMATCH: updateRequired,
   REJOIN_FAILED: {
     title: 'Seat no longer held',
-    body: 'The match moved on without you.',
+    body: 'The battle moved on without you.',
     action: { label: 'Back to lobby', kind: 'dismiss' },
     placement: 'screen',
     tone: 'error',
@@ -210,8 +217,10 @@ export const UNREADY_FIRST = 'Un-ready before';
 export function placeError(err: ErrorMsg, last: LastAction | null, ctx: ErrorContext = {}): { copy: ErrorCopy; anchor: string | null } {
   let copy = fill(ERROR_COPY[err.code] ?? something, ctx);
   if (err.code === 'RATE_LIMITED' && last?.kind === 'chat') copy = { ...copy, body: 'Wait a few seconds before sending again.' };
+  if (err.code === 'RATE_LIMITED' && err.message.startsWith(TOO_MANY_BATTLES))
+    copy = { ...copy, title: 'Too many battles here', body: 'Your network has as many battles running as it may. Press Ready again when one of them has ended.' };
   if (err.code === 'NOT_ENOUGH_NATIONS' && ctx.host)
-    copy = { ...copy, body: `At least ${ctx.minNations ?? 2} nations must be in the match: add an AI nation (Add AI & deploy) or invite a friend.` };
+    copy = { ...copy, body: `At least ${ctx.minNations ?? 2} nations must be in the battle: add an AI nation (Add AI & deploy) or invite a friend.` };
   // The relay refuses nation, role and partner changes from a ready seat with the code it also uses for a
   // started match; 'The match is already starting' was simply untrue then.
   if (err.code === 'WRONG_PHASE' && err.message.startsWith(UNREADY_FIRST))

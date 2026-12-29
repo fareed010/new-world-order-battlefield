@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import MenuMusic from '@/app/audio/MenuMusic';
 import { SpeakerIcon } from '@/app/audio/AudioMixer';
 import { muteSound, turnSoundOn } from '@/app/audio/settings';
@@ -12,11 +12,12 @@ import { useBattlePlan } from '@/app/home/useBattlePlan';
 import { useCampaign } from '@/app/home/useCampaign';
 import { CAMPAIGN } from '@/config/campaign';
 import { getCountry } from '@/config/countries';
+import { QUICK_BATTLE } from '@/config/playNames';
 import { wonCount } from '@/lib/campaign';
 import { CRISES } from '@/lib/crisis';
 import { DESCRIPTION } from '@/lib/preview';
 import { cancelQuickPlay, isBusy, playVsAiUrl, quickPlayStore } from '@/lib/quickPlay';
-import { menuSeen, type PanelId } from './boot';
+import { menuSeen, takeEarlyItem, takeEarlyPress, type PanelId } from './boot';
 import CampaignPanel from './CampaignPanel';
 import CrisisPanel from './CrisisPanel';
 import { Hints, Plate } from './chrome';
@@ -49,7 +50,7 @@ export default function MainMenu() {
   const hydrated = useHydrated();
   const seen = useSyncExternalStore(menuSeen.subscribe, menuSeen.get, () => false);
   const panel = usePanel();
-  const { nation, battlefield, rivals } = useBattlePlan();
+  const { nation, battlefield, against } = useBattlePlan();
   const { progress } = useCampaign();
   const flight = useLaunch();
   const [lit, setLit] = useState<ItemId | null>(FIRST);
@@ -57,8 +58,11 @@ export default function MainMenu() {
   const stage = !hydrated ? 'boot' : seen || panel ? 'menu' : 'title';
 
   // The land of what is lit or open. World Crisis is lit first, and is fought elsewhere than a quick battle.
-  const land = panel === 'crisis' || (!panel && lit === 'crisis') ? CRISES[0].mapId : battlefield;
-  useEffect(() => warmBattle(land), [land]);
+  const crisis = panel === 'crisis' || (!panel && lit === 'crisis');
+  const theatre = CRISES.at(0)?.mapId ?? battlefield;
+  const [first, second] = crisis ? [theatre, battlefield] : [battlefield, theatre];
+  const launching = flight.to !== null;
+  useEffect(() => warmBattle(first, launching ? {} : { next: second }), [first, second, launching]);
 
   // Into the panel, and back to the item it came from.
   const was = useRef<PanelId | null>(null);
@@ -84,6 +88,21 @@ export default function MainMenu() {
     muteSound();
     menuSeen.set(true);
   };
+  const catchUp = useEffectEvent(() => {
+    const early = takeEarlyItem();
+    const item = early && root.current?.querySelector<HTMLElement>(`button[data-item="${early}"]`);
+    if (item) {
+      // The boot script gave it the focus already, so nothing tells React which one is lit.
+      setLit(early as ItemId);
+      return item.click();
+    }
+    const pressed = takeEarlyPress();
+    if (pressed === 'quiet') enterQuietly();
+    else if (pressed === 'sound') enter();
+  });
+  useEffect(() => {
+    if (stage !== 'boot') catchUp();
+  }, [stage]);
   const play = () => flight.launch(playVsAiUrl);
   const device = useSteering(root, {
     anyKey: stage === 'title' ? () => (document.activeElement?.matches('[data-quiet]') ? enterQuietly() : enter()) : null,
@@ -106,6 +125,8 @@ export default function MainMenu() {
   const item = (id: ItemId) => ({
     'data-item': id,
     'data-lit': lit === id,
+    // An early press lights another one before React runs (boot.ts).
+    suppressHydrationWarning: true,
     // The pointer and the keys move one and the same light.
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       if (e.pointerType === 'mouse' && document.activeElement !== e.currentTarget) e.currentTarget.focus({ preventScroll: true });
@@ -119,7 +140,8 @@ export default function MainMenu() {
       data-stage={stage}
       data-panel={panel ?? undefined}
       className="menu"
-      onFocus={(e) => setLit(((e.target as HTMLElement).dataset.item as ItemId | undefined) ?? null)}
+      // The title's own buttons are gone after the press: the first word stays lit under them.
+      onFocus={(e) => stage !== 'title' && setLit(((e.target as HTMLElement).dataset.item as ItemId | undefined) ?? null)}
       onBlur={(e) => {
         if (!e.relatedTarget) setLit(((e.target as HTMLElement).dataset.item as ItemId | undefined) ?? FIRST);
       }}
@@ -146,13 +168,13 @@ export default function MainMenu() {
               </span>
             </button>
           )}
-          <button type="button" data-sfx="deploy" aria-keyshortcuts="P" disabled={flight.to !== null} onClick={play} className={`menu-item ${FIRST === 'play' ? 'menu-play' : ''}`} {...item('play')}>
-            <span className="menu-word">{FIRST === 'play' ? 'Play' : 'Quick battle'}</span>
+          <button type="button" data-sfx="deploy" aria-keyshortcuts="P" disabled={flight.to !== null} onClick={play} className={`menu-item ${FIRST === 'play' ? 'menu-play' : 'menu-battle'}`} {...item('play')}>
+            <span className="menu-word">{FIRST === 'play' ? 'Play' : QUICK_BATTLE}</span>
             {FIRST === 'play' ? (
               <span className="menu-plan">
                 <NationEmblem nation={nation} size={22} />
                 <b>{me.name}</b>
-                <span>vs {rivals.length > 1 ? 'the world' : getCountry(rivals[0]).name}</span>
+                <span>vs {against}</span>
                 <i aria-hidden />
                 <span>
                   <span className="sr-only">on the </span>
@@ -160,7 +182,9 @@ export default function MainMenu() {
                 </span>
               </span>
             ) : (
-              <span className="menu-note">{me.name}</span>
+              <span className="menu-note">
+                {me.name} vs {against}
+              </span>
             )}
           </button>
           {items.map(({ id, label, note, opens }) => {
@@ -192,7 +216,7 @@ export default function MainMenu() {
       <Hints device={device} canGoBack={panel !== null} />
       {flight.to !== null && (
         <div className="menu-curtain">
-          <Deploying to={flight.to} who={flight.who} />
+          <Deploying brief={flight.to} />
         </div>
       )}
     </div>

@@ -16,6 +16,7 @@ import type { Simulation } from '@/engine';
 import { BLOCS } from '@/config/blocs';
 import type { PlayerState } from '@/engine/types';
 import type { PlayerId } from '@/shared/types';
+import type { DroneTally } from './droneDesk';
 import { goalWonText } from './operationGoal';
 
 export type ResultTone = 'win' | 'loss' | 'neutral';
@@ -36,6 +37,8 @@ export interface MatchStatsRow {
   color: string;
   countryName: string;
   isLocal: boolean;
+  /** droneLine(), on the own row alone. */
+  drones: string | null;
   isWinner: boolean;
   defeated: boolean;
   /** Won with the alliance after its own forces were destroyed. */
@@ -146,6 +149,9 @@ export function defeatCopy(sim: Simulation, localNationId: PlayerId): ResultsCop
   return { title: 'Defeat', tone: 'loss', body: 'Your forces have been destroyed. Keep watching, or move on.', eliminated: false };
 }
 
+/** The report's line on this nation's own FPV drones; null = it launched none. */
+export const droneLine = ({ launched, hit, shot }: DroneTally): string | null => (launched ? `Your FPV drones: ${launched} launched, ${hit} hit, ${shot} shot down.` : null);
+
 /** One scoreboard row per nation, in nation index order. */
 export function matchStatsRows(
   sim: Simulation,
@@ -153,6 +159,7 @@ export function matchStatsRows(
   /** The nation's colour in the active colour mode (the map's and the legend's). */
   colorOf: (p: { id: PlayerId; slot: number }) => string,
   landTiles: number,
+  drones: DroneTally | null = null,
 ): MatchStatsRow[] {
   const st = sim.state;
   const pct = (n: number) => Math.round((n * 100) / Math.max(1, landTiles));
@@ -164,6 +171,7 @@ export function matchStatsRows(
       color: colorOf(p),
       countryName: p.techTree.country.name,
       isLocal: p.id === localNationId,
+      drones: p.id === localNationId && drones ? droneLine(drones) : null,
       isWinner,
       defeated: p.defeated,
       eliminated: isWinner && p.defeated,

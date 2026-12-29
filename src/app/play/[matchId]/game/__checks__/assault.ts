@@ -1,8 +1,11 @@
 /** Field orders' Attack arrives as an army, not as a column, and a player who only does what they say beats Recruit. Run by test:relay. */
 import assert from 'node:assert/strict';
-import { NO_ARMY, armyPlan, nextToTrain, planText, type TrainOption } from '../armyAdvice';
+import { NO_ARMY, armyPlan, nextToTrain, type TrainOption } from '../armyAdvice';
 import { Assault, LINE_TILES } from '../assault';
 import { sendArmy, type StartMarch } from './assaultField';
+import { DRONE_TEAM } from '@/config/arsenal';
+import { PLAYABLE_COUNTRY_IDS, playedTree } from '@/config/countries';
+import { strengthOf } from '../hudText';
 import { Follower } from './follower';
 
 const middle = (ns: readonly number[]) => [...ns].sort((a, b) => a - b)[ns.length >> 1];
@@ -18,17 +21,30 @@ const middle = (ns: readonly number[]) => [...ns].sort((a, b) => a - b)[ns.lengt
   assert.equal(pick(all, { tank: 4000 }), 'rocket_trooper');
   assert.equal(pick(all, { tank: 4000, rocket: 1300, foot: 500 }), 'artillery');
   assert.equal(pick(poor, { tank: 1000 }), null, 'saving for a tank, it asks for riflemen');
+  // A Drone Team stays behind the lines: it looks like a rocket trooper, but no attack gets stronger by it.
+  const { cost, weapon } = DRONE_TEAM;
+  const team = unit(DRONE_TEAM.id, cost, weapon!.warhead, true);
+  assert.equal(pick([team, all[3]], { tank: 4000 }), 'light_tank', 'asks for a Drone Team to attack with');
+  assert.equal(pick([team], {}, false, false), null, 'asks for a Drone Team before there is a factory');
   // 'Build up to strength 24' was no unit count. What is left to train falls by one with each unit trained as advised.
   const named = all.map((u) => ({ ...u, name: u.id, strength: u.infantry ? u.cost / 1000 : u.cost / 500 }));
   const how = { rich: false, factory: true, units: 6, infantry: 0 };
   const few = armyPlan(named, { ...NO_ARMY, tank: 525 }, 2.5, how);
-  assert.equal(planText(few, (n) => `${n}s`), 'about 3 more light_tanks');
+  assert.deepEqual(few.map((u) => u.id), ['light_tank', 'light_tank', 'light_tank']);
   const long = armyPlan(named, { ...NO_ARMY, tank: 3000 }, 14, how);
   const [one] = long;
-  assert(new Set(long.map((u) => u.id)).size > 1 && /^about \d+ more units$/.test(planText(long, String)), 'a mixed plan names one kind');
+  assert(new Set(long.map((u) => u.id)).size > 1, 'a large army is planned of one kind');
   assert.equal(armyPlan(named, { ...NO_ARMY, tank: 3000 + one.cost }, 14 - one.strength, { ...how, units: 7 }).length, long.length - 1, 'a unit trained as advised does not lower the number by one');
   assert.equal(armyPlan([], NO_ARMY, 14, how).length, 0);
   assert.equal(pick(all.filter((u) => u.infantry), { foot: 100 }, false, false), 'rocket_trooper', 'without a factory there is nothing to wait for');
+}
+
+// A vehicle that only shoots at aircraft takes no base: it is no part of the strength to attack with. China's also fires at soldiers.
+for (const nation of PLAYABLE_COUNTRY_IDS) {
+  const { air_guard: guard, light_tank: tank } = playedTree(nation).units;
+  assert.equal(strengthOf(guard) > 0, guard.weapon!.targets.includes('ground'), `${guard.name} (${nation}) counts ${strengthOf(guard)} for an attack`);
+  assert.equal(strengthOf(DRONE_TEAM), 0, 'a Drone Team counts for an attack');
+  assert(strengthOf(tank) > 0.5, `${tank.name} (${nation}) counts ${strengthOf(tank)}`);
 }
 
 const said: string[] = [];
@@ -44,7 +60,8 @@ const column: StartMarch = (host, ids, target) => ({
 for (const [level, size, after] of [['easy', 40, 8], ['easy', 60, 10], ['medium', 40, 8], ['medium', 60, 10]] as const) {
   const runs = [1, 2, 3].map((seed) => sendArmy({ seed, mapId: 'deu', level, size, after }));
   const gap = middle(runs.map((r) => r.gap));
-  const alone = middle([1, 2, 3].map((seed) => sendArmy({ seed, mapId: 'deu', level, size, after, march: column }).gap));
+  // Five seeds: where the column dies on the way, two of them say little.
+  const alone = middle([1, 2, 3, 4, 5].map((seed) => sendArmy({ seed, mapId: 'deu', level, size, after, march: column }).gap));
   assert(runs.every((r) => r.arrived >= 5) && gap >= 0 && gap <= 30 && gap <= 0.75 * alone, `${size} units against ${level} reach the base over ${runs.map((r) => r.gap.toFixed(0)).join(', ')} s, in a column ${alone.toFixed(0)} s`);
   assert(runs.every((r) => r.together >= 0.5), `${size} units against ${level} go in with ${runs.map((r) => Math.round(100 * r.together)).join(', ')}% in line`);
   if (level === 'easy') assert(middle(runs.map((r) => r.left)) >= size / 2, `${size} units lose to Recruit's base`);

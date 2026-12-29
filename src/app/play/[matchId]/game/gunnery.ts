@@ -4,9 +4,10 @@
  * TypeScript; gunHud.ts draws it. Nothing the nation cannot see is reported, and a hidden shooter only roughly.
  */
 
-import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
+import { SUBTILES_PER_TILE, chargesLeft, wasStopped, type Entity, type Simulation } from '@/engine';
 import type { WarheadId } from '@/config/units';
 import type { EntityId, PlayerId } from '@/shared/types';
+import { drawnAt, middleOver, type DrawnPlace, type DrawsUnits, type OwnedUnit } from '../game3d/drawnAt';
 import { closeness, flightS, passing, type Pass } from '../game3d/shotPath';
 
 export type HitSide = 'flank' | 'rear' | null;
@@ -24,6 +25,8 @@ export interface HitNote {
   /** The armour took most of it. */
   weak: boolean;
   kill: boolean;
+  /** Active protection stopped it; so many charges are left there. Then it is no hit. */
+  stopped?: number;
   /** When the shot lands (it may still be flying). */
   atMs: number;
 }
@@ -61,6 +64,8 @@ const REAR = 0.7;
 /** Tiles round the unit within which targets are watched. */
 const WATCH = 16;
 const FULL_SHOT = 90;
+/** Tiles over the middle of what was hit at which the damage is told. */
+const TOLD_OVER = 0.5;
 
 interface Watched {
   hp: number;
@@ -80,6 +85,10 @@ export interface GunneryHost {
   sees(e: Readonly<Entity>): boolean;
 }
 
+export interface GunneryEyes extends DrawsUnits {
+  unitSize?(unit: OwnedUnit): { height: number } | null;
+}
+
 const centreX = (e: Entity) => e.x / SUBTILES_PER_TILE + (e.kind === 'structure' ? e.tileW / 2 : 0);
 const centreZ = (e: Entity) => e.y / SUBTILES_PER_TILE + (e.kind === 'structure' ? e.tileH / 2 : 0);
 
@@ -89,6 +98,8 @@ export class Gunnery {
   readonly threats: Threat[] = [];
   /** Units and buildings destroyed since the player took this unit. */
   streak = 0;
+  /** When its own active protection last stopped something. */
+  savedMs = -1e9;
   /** When the gun was loaded again. */
   readyMs = -1e9;
   private loading: boolean;
@@ -98,10 +109,12 @@ export class Gunnery {
   private watched = new Map<EntityId, Watched>();
   private spare = new Map<EntityId, Watched>();
   private readonly pass: Pass = { x: 0, z: 0, miss: 0, along: 0 };
+  private readonly drawn: DrawnPlace = { x: 0, y: 0, up: 0 };
 
   constructor(
     private readonly host: GunneryHost,
     unit: Entity,
+    private readonly eyes: GunneryEyes = {},
   ) {
     this.tick = host.sim.tick;
     this.hp = unit.hp;
@@ -129,7 +142,7 @@ export class Gunnery {
 
   /** The latest hit that has landed by now, and the latest kill. */
   landed(nowMs: number): { hit: HitNote | null; kill: KillNote | null } {
-    return { hit: this.hits.findLast((h) => h.atMs <= nowMs) ?? null, kill: this.kills.findLast((k) => k.atMs <= nowMs) ?? null };
+    return { hit: this.hits.findLast((h) => h.atMs <= nowMs && h.stopped === undefined) ?? null, kill: this.kills.findLast((k) => k.atMs <= nowMs) ?? null };
   }
 
   private watch(u: Entity): void {
@@ -144,7 +157,7 @@ export class Gunnery {
       const def = e.kind === 'structure' ? sim.getStructureDef(e) : sim.getUnitDef(e);
       const w = this.watched.get(e.id) ?? { hp: 0, x: 0, z: 0, up: 0, heading: 0, name: def?.name ?? e.typeId, soldier: e.category === 'infantry', sided: e.kind === 'unit' && e.layer === 'ground' && !e.naval && (sim.getUnitDef(e)?.armorClass ?? 'none') !== 'none' };
       [w.hp, w.x, w.z, w.heading] = [e.hp, x, z, e.heading];
-      w.up = e.kind === 'structure' ? 1.1 : e.layer === 'air' ? 2.1 : 0.75;
+      w.up = e.kind === 'structure' ? 1.1 : drawnAt(this.eyes, e, 1, this.drawn).up + middleOver(e, this.eyes.unitSize?.(e)?.height) + TOLD_OVER;
       next.set(e.id, w);
     }
     this.spare = this.watched;
@@ -174,6 +187,12 @@ export class Gunnery {
     if (!at) return;
     const lands = nowMs + flightS(weapon.warhead, Math.hypot(at.x - ux, at.z - uz)) * 1000;
     let fell = u.kills - this.killed;
+    const met = wasStopped(u, u.lastFireTargetId) ? sim.getEntity(u.lastFireTargetId!) : undefined;
+    const guards = met && sim.getUnitDef(met)?.guards;
+    if (main && met && guards) {
+      this.hit(met.id, { x: main.x, z: main.z, up: main.up, amount: 0, side: null, weak: false, kill: false, stopped: chargesLeft(met, guards, sim.tick), atMs: lands });
+      return;
+    }
     for (const [id, w] of this.watched) {
       const direct = w === main;
       if (!direct && (weapon.splashTiles <= 0 || Math.hypot(w.x - at.x, w.z - at.z) > weapon.splashTiles + 2)) continue;
@@ -185,7 +204,7 @@ export class Gunnery {
       const kill = dead && fell > 0;
       if (kill) fell--;
       let side: HitSide = null;
-      if (direct && w.sided) {
+      if (direct && w.sided && !weapon.topAttack) {
         const a = (w.heading * Math.PI) / 128;
         const d = Math.hypot(w.x - ux, w.z - uz) || 1;
         const along = ((w.x - ux) * Math.cos(a) + (w.z - uz) * Math.sin(a)) / d;
@@ -236,6 +255,7 @@ export class Gunnery {
       const flight = flightS(weapon.warhead, Math.hypot(bx - ax, bz - az)) * 1000;
       if (hit) {
         explained = true;
+        if (wasStopped(e, u.id)) this.savedMs = nowMs + flight;
         this.threat(e, ax - ux, az - uz, true, Math.max(0.2, Math.min(1, weapon.damage / FULL_SHOT)), nowMs + flight);
         continue;
       }

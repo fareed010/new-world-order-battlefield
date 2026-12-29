@@ -5,6 +5,8 @@
  * (bloc members missing from COUNTRIES are skipped) and placeError anchors.
  */
 import { battlefieldAt } from '@/config/maps/battlefields';
+import { MAP_CATALOG, WORLD_MAP_ID } from '@/config/maps/catalog';
+import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { readFileSync } from 'node:fs';
 import { announce, announcements, clearAnnouncements } from '../ui/LiveRegion';
 import path from 'node:path';
@@ -47,6 +49,8 @@ import {
 } from '../model';
 import { ROLE_JOBS } from '../room/roleCopy';
 import { UNREADY_FIRST } from '../errors';
+import { TOO_MANY_BATTLES } from '@/shared/types';
+import { heldUpLine } from '../room/heldUpLine';
 import { parseTeam } from '@/lib/invite';
 import { teamNation } from '@/lib/quickPlay';
 import { BASE_STRUCTURES } from '@/config/structures';
@@ -62,7 +66,8 @@ import { difficultyLevels } from '@/config/aiLabels';
 import { SKIRMISH_MODES } from '@/lib/skirmish';
 import { AI_NAVAL_MAPS } from '@/config/ai';
 import { nextChallenge } from '@/lib/skirmish';
-import { defaultSkirmishDifficulty, defaultVsAiDifficulty, type HistoryEntry, type MatchResult } from '@/lib/history';
+import { THEATRE_MAP_IDS } from '@/config/maps/catalog';
+import { defaultSkirmishDifficulty, defaultVsAiDifficulty, finishedCount, type HistoryEntry, type MatchResult } from '@/lib/history';
 
 let failures = 0;
 let passed = 0;
@@ -239,7 +244,8 @@ for (let seats = 1; seats <= 4; seats++) {
     const bar = readFileSync(path.join(__dirname, '../room/CommandBar.tsx'), 'utf8');
     check(bar.includes('{fix.short}') && !/>\s*Fix\s*</.test(bar), 'CommandBar renders the blocker fix label, not a bare Fix');
     // Polish loop 62: in the blocked state the fix is the big primary button and Stand down the ghost one.
-    check(/variant="primary" size="lg" onClick=\{\(\) => onFix\(fix\.target\)\}/.test(bar) && /variant="ghost" busy=\{pending\} onClick=\{onPrimary\}>\s*Stand down/.test(bar), 'CommandBar: blocked with a fix makes the fix primary and Stand down secondary');
+    // Loop 309: except while a friend who was asked can still come.
+    check(/variant=\{asked\.length > 0 \? 'outline' : 'primary'\} size="lg" onClick=\{\(\) => onFix\(fix\.target\)\}/.test(bar) && /const standDown = \(\s*<Button id="ready" variant="ghost"/.test(bar) && bar.includes('secondary = standDown;'), 'CommandBar: blocked with a fix makes the fix primary and Stand down secondary');
   }
   const ai = aiToDeploy(l);
   check(ai.length >= 1 && ai.every((n) => !l.players.some((p) => p.countryId === n.countryId)), 'aiToDeploy adds free nations only');
@@ -251,7 +257,7 @@ for (let seats = 1; seats <= 4; seats++) {
   check(aiToDeploy({ ...l, matchId: 'QWERT' })[0]?.countryId === aiToDeploy({ ...l, matchId: 'QWERT' })[0]?.countryId, 'aiToDeploy is stable for one room');
   check(nations?.text === 'Need at least 2 nations (1 now)', `nations text: ${nations?.text}`);
   // Polish 18: the "All ready, but …" clause never changes a call sign's case.
-  check(nations?.clause === 'the match needs at least 2 nations (1 now)', `nations clause: ${nations?.clause}`);
+  check(nations?.clause === 'the battle needs at least 2 nations (1 now)', `nations clause: ${nations?.clause}`);
   const caps = lobby([player('me', { isHost: true }), player('VIPER-7', { countryId: 'usa', slot: 0, order: 0, connected: false, name: 'VIPER-7' })]);
   const offline = startBlockers(caps, caps.players[0]).find((b) => b.id === 'offline-VIPER-7');
   check(!!offline && (offline.clause ?? offline.text) === 'VIPER-7 is offline', `offline clause keeps the call sign: ${offline?.clause ?? offline?.text}`);
@@ -393,6 +399,9 @@ for (let seats = 1; seats <= 4; seats++) {
   check(defaultVsAiDifficulty(beat('medium', 'win', 'loss', 'loss', 'loss', 'loss')) === 'normal', 'a Regular win past newcomer: Seasoned');
   check(defaultVsAiDifficulty(beat('medium', 'win')) === 'medium', 'a newcomer with a Regular win stays Regular');
   check(defaultVsAiDifficulty(beat('normal', 'loss', 'loss', 'win', 'win', 'win')) === 'medium', 'two losses in a row back off to Medium');
+  const crises = beat('easy', 'win', 'win', 'win', 'win', 'win').map((e, i) => ({ ...e, id: `c${i}`, mapId: THEATRE_MAP_IDS[0] }));
+  check(finishedCount(crises) === 0 && defaultVsAiDifficulty(crises) === 'easy', `five World Crisis wins: still a newcomer to battles, against Recruit (${finishedCount(crises)}, ${defaultVsAiDifficulty(crises)})`);
+  check(finishedCount([...crises, ...hist('win')]) === 1 && defaultVsAiDifficulty([...crises, ...hist('win')]) === 'medium', 'one battle won among them counts as one');
   const h = hist('win', 'draw', 'loss');
   check(defaultSkirmishDifficulty(h) === defaultVsAiDifficulty(h), 'skirmish uses the same curve');
 }
@@ -402,7 +411,7 @@ for (let seats = 1; seats <= 4; seats++) {
   check(!/can change/i.test(blocDisclaimer('locked')) && /locked/i.test(blocDisclaimer('locked')), `locked disclaimer: ${blocDisclaimer('locked')}`);
   check(!/alliance/i.test(blocDisclaimer('off')), `free-for-all disclaimer mentions no alliances: ${blocDisclaimer('off')}`);
   check(/can change alliances/.test(blocDisclaimer('blocs')) && /can change alliances/.test(blocDisclaimer('open')), 'blocs / open: Presidents can change alliances');
-  check(/can change alliances in a match/.test(blocDisclaimer(null)), 'no mode (nation primer): generic wording');
+  check(/can change alliances in a battle/.test(blocDisclaimer(null)), 'no mode (nation primer): generic wording');
   for (const d of ROOM_DIPLOMACY_SETTINGS) check(blocDisclaimer(d).startsWith('Starting alignment loosely based on present-day agreements; not a judgement.'), `${d}: neutral base text`);
 }
 
@@ -584,6 +593,20 @@ for (let seats = 1; seats <= 4; seats++) {
   check(!/addAiOpponent/.test(src('room/InviteSheet.tsx')), 'InviteSheet: inviting never adds the AI itself (Ready up would then start without the friend)');
 }
 
+{
+  const p = placeError({ type: 'ERROR', code: 'RATE_LIMITED', message: `${TOO_MANY_BATTLES}: wait for one to end` }, { kind: 'ready', at: 0 });
+  const [ann, ben, cem] = ['Ann', 'Ben', 'Cem'].map((name) => ({ id: name, name }) as LobbyPlayer);
+  const waiting = { players: [ann, ben, cem] } as LobbyState;
+  const held = [{ id: 'Ben', untilMs: 50_000 }, { id: 'Cem', untilMs: 42_100 }];
+  const mine = heldUpLine(held, waiting, ben, 20_000);
+  check(mine?.mine === true && mine.seconds === 30 && /Press Ready/.test(mine.text), 'held up: the one they wait for reads what to press, and his own seconds');
+  const other = heldUpLine(held, waiting, ann, 20_000);
+  check(other?.mine === false && other.seconds === 23 && other.text.includes('Cem'), 'held up: the others read whom they wait for first');
+  check(heldUpLine([], waiting, ann, 0) === null, 'held up: no line when nobody is waited for');
+  check(/<div ref=\{stripRef\} className="relative z-10">\s*\{strip\}/.test(readFileSync(path.join(__dirname, '..', 'shell', 'LobbyShell.tsx'), 'utf8')), 'the line under the top bar (countdown, uplink lost) is in front of the Earth');
+  check(p.anchor === 'ready' && /network/.test(p.copy.body) && !/few seconds/.test(p.copy.body), 'too many battles from one network: said at Ready, not as "slow down"');
+}
+
 // --- Redesign step 5: 'The match is already starting' was shown to a ready player changing roles -----
 {
   const relay = readFileSync(path.join(__dirname, '..', '..', '..', '..', 'server', 'relay.ts'), 'utf8');
@@ -622,7 +645,17 @@ for (let seats = 1; seats <= 4; seats++) {
   const s = earthSides(l, 'a');
   check(s.mine === 'usa' && s.rivals.join() === 'iran' && s.allies.join() === 'uk', 'earth: mine, rivals and allies as the match will start');
   check(s.leaders.usa === 'You' && s.leaders.iran === 'B +1' && s.leaders.uk === 'AI', 'earth: each nation lit names who leads it');
-  check(near(s.facing, battlefieldAt('aus')) > 0.1, 'earth: the battlefield is on the near side, however far the nations are');
+  // Behind the rim, from the menus' distance, at about 73 degrees.
+  const farthest = Math.cos((60 * Math.PI) / 180);
+  const hidden = MAP_CATALOG.filter((m) => m.id !== WORLD_MAP_ID).flatMap((m) =>
+    PLAYABLE_NATION_ORDER.flatMap((a) =>
+      [null, ...PLAYABLE_NATION_ORDER].flatMap((b) => {
+        const people = [player('a', { countryId: a }), ...(b && b !== a ? [player('b', { countryId: b, slot: 1, order: 1 })] : [])];
+        return near(earthSides(lobby(people, {}, { mapId: m.id }), 'a').facing, battlefieldAt(m.id)) < farthest ? [`${m.id} with ${a} and ${b}`] : [];
+      }),
+    ),
+  );
+  check(hidden.length === 0, `earth: the battlefield is well on the near side, whoever fights there: ${hidden.join(', ')}`);
   const war = earthSides(lobby([player('a', { countryId: 'usa' })], {}, { mapId: 'gulf', theatre: 'gulf' }), 'a');
   check(war.closed && war.mine === 'usa' && war.rivals.join() === 'iran' && war.leaders.iran === 'Bots', `earth: a crisis shows both sides, also the one without people: ${JSON.stringify(war)}`);
   const undecided = earthSides(l, 'd');

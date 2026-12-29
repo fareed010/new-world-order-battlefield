@@ -11,7 +11,7 @@
  * them with --balanced-ore.
  * The world map comes from scripts/generateWorldMap.ts, those of World Crisis from scripts/generateTheatreMap.ts.
  */
-import type { MapDefinition, MapSpawn } from './types';
+import type { MapDefinition } from './types';
 import type { EarthMapId } from './catalog';
 import aus from './aus.json';
 import bra from './bra.json';
@@ -26,7 +26,7 @@ import usa from './usa.json';
 import world from './world.json';
 
 export * from './catalog';
-export { assignSpawns } from './spawns';
+export { assignSpawns, startsOf } from './spawns';
 export type { MapDefinition } from './types';
 
 const DEFINITIONS: Readonly<Record<EarthMapId, MapDefinition>> = {
@@ -47,7 +47,3 @@ export function getMapDefinition(id: EarthMapId): MapDefinition {
   return DEFINITIONS[id];
 }
 
-/** The starting places of a match: every new one has MatchConfig.finalRules. */
-export function startsOf(def: MapDefinition, finalRules: boolean): MapSpawn[] {
-  return (finalRules && def.starts) || def.spawns;
-}

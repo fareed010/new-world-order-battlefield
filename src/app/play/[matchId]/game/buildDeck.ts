@@ -18,6 +18,7 @@ export const DECK_TABS: readonly { id: DeckTab; label: string }[] = [
 export const DECK_MAX_CARDS = 9;
 
 const TAB_OF_PRODUCER: Readonly<Record<string, DeckTab>> = {
+  construction_yard: 'structures',
   barracks: 'infantry',
   war_factory: 'armour',
   airfield: 'air_sea',
@@ -37,6 +38,12 @@ export function deckCards(hud: DeckSource, tab: DeckTab): DeckCard[] {
   return [...cards.filter((c) => c.item.permitted), ...cards.filter((c) => !c.item.permitted)];
 }
 
+/** The tab with what this building makes, or null when it makes nothing or this seat may use none of it. */
+export function deckTabOfProducer(hud: DeckSource, typeId: string): DeckTab | null {
+  const tab = TAB_OF_PRODUCER[typeId];
+  return tab && deckTabUsable(hud, tab) ? tab : null;
+}
+
 /** False when another seat's roles hold every card in the tab. */
 export function deckTabUsable(hud: DeckSource, tab: DeckTab): boolean {
   return deckCards(hud, tab).some((c) => c.item.permitted);
@@ -54,6 +61,17 @@ export function nextDeckTab(hud: DeckSource, tab: DeckTab, step: 1 | -1 = 1): De
 
 export function deckTabOf(hud: DeckSource, id: string): DeckTab | null {
   return DECK_TABS.find((t) => deckCards(hud, t.id).some((c) => c.item.id === id))?.id ?? null;
+}
+
+/** What the tab shows of the work behind it: how far the thing that is ready first has come, and whether all of it waits for funds. Null: nothing is made. */
+export function tabWork(hud: DeckSource, tab: DeckTab): { share: number; waiting: boolean } | null {
+  const work = deckCards(hud, tab).flatMap((c) => {
+    const share = c.kind === 'structure' ? c.item.constructing : c.item.progress;
+    return share === null ? [] : [{ share, left: (1 - share) * (c.item.buildSeconds ?? 1), waiting: c.kind === 'unit' && c.item.waitingForFunds }];
+  });
+  const going = work.filter((w) => !w.waiting);
+  const [first] = (going.length ? going : work).sort((a, b) => a.left - b.left);
+  return first ? { share: first.share, waiting: first.waiting } : null;
 }
 
 /** Units queue while short of funds; anything else that is refused stays refused. */

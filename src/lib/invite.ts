@@ -22,7 +22,7 @@ export function parseTeam(raw: string | null | undefined): CountryId | null {
   return raw && isPlayableCountryId(raw) ? raw : null;
 }
 
-async function copyText(text: string): Promise<boolean> {
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;

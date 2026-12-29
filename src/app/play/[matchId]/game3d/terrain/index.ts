@@ -2,10 +2,10 @@
 
 import { ClampToEdgeWrapping, DataTexture, Group, LinearFilter, LinearMipmapLinearFilter, RedFormat, type Texture, type Vector3 } from 'three';
 import { SUBTILES_PER_TILE } from '@/engine';
-import { getMapDefinition, type MapDefinition } from '@/config/maps';
-import { isEarthMapId } from '@/config/maps/catalog';
-import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
+import type { Frame, GroundArea, ModuleContext, RayHit, Terrain } from '../contract';
 import { breathe, offThread } from '../offthread';
+import type { FogUniforms } from '../outOfSight';
+import { surveyWorker, takeSurvey } from './ahead';
 import { climateOf } from './climate';
 import { crestAt } from './rock';
 import { Crags } from './crags';
@@ -15,16 +15,17 @@ import { landTexture, macroTexture, pictureTexture, nodeTexture, reshade } from 
 import { Flora, loadFoliage } from './flora';
 import { Furniture } from './furniture';
 import { Ground } from './ground';
+import { Groundworks } from './groundworks';
 import { Hinterland } from './hinterland';
-import { WATER_LEVEL, type Heightfield, type NodeArea } from './heightfield';
+import { WATER_LEVEL, type Heightfield } from './heightfield';
+import { surveyJob } from './job';
 import { Litter } from './litter';
-import { livingOf } from './living';
 import { Ore } from './ore';
 import { Parting } from './parting';
 import { uploadOnce, heightTexture, loadDetail, reheight, sharedUniforms, type SharedUniforms } from './shading';
 import { Stones } from './stones';
-import { revive, survey, type SurveyJob } from './survey';
-import { TileTexture, type Site } from './tileTexture';
+import { revive, survey } from './survey';
+import { TileTexture } from './tileTexture';
 import { Tracks } from './tracks';
 import { Water } from './water';
 
@@ -64,6 +65,9 @@ const SHORT_PX = 500;
 const QUARRY_TILES = 14;
 const QUARRY_OFF = 0.8;
 
+/** Longest that levelling the ground goes on in one frame, unless a single step of it takes longer. */
+const LEVELLING_MS = 6;
+
 /** How far from a point rock is looked for, each way. */
 const LEDGE = 0.06;
 
@@ -74,17 +78,33 @@ class Battlefield implements Terrain {
   readonly object = new Group();
   readonly waterLevel = WATER_LEVEL;
   readonly picture?: Texture;
+  readonly fog: FogUniforms;
   readonly dryness: number;
+  readonly moved: readonly GroundArea[];
+  private readonly works: Groundworks;
+  /** Nobody sees the first frame: all that stands there is levelled in it. */
+  private first = true;
 
   constructor(
     private readonly ctx: ModuleContext,
     private readonly parts: Parts,
   ) {
     const { ground, water, hinterland, tracks, flora, crags, stones, ore, litter, furniture } = parts;
+    this.fog = parts.shared;
     this.dryness = climateOf(ctx.mapId).dry;
     if (parts.shared.uCharted.value) this.picture = parts.shared.uMacro.value;
     this.object.add(ground.object, water.object, hinterland.object, tracks.object, flora.object, crags.object, stones.object, ore.object, furniture.object);
     if (litter.object) this.object.add(litter.object);
+    const { field, shape, shared } = parts;
+    this.works = new Groundworks(field, ground, {
+      piece: (area) => {
+        reshade(field, area, shape);
+        reheight(field, area, shared.uHeights.value as DataTexture);
+        for (const part of [flora, stones, ore, furniture]) part.settle(area);
+      },
+      done: (areas) => crags.settle(areas),
+    });
+    this.moved = this.works.moved;
   }
 
   singe(x: number, z: number, radius: number): void {
@@ -101,6 +121,10 @@ class Battlefield implements Terrain {
     // Ledges stand out from the point below them.
     for (let k = 0; k < 4; k++) top = Math.max(top, crestAt(field, x + LEDGE * ((k & 2) - 1), z + LEDGE * ((k & 1) * 2 - 1)));
     return top;
+  }
+
+  moving(x: number, z: number, w: number, d: number): boolean {
+    return this.works.moving(x, z, w, d);
   }
 
   houseAt(x: number, z: number): boolean {
@@ -122,7 +146,7 @@ class Battlefield implements Terrain {
   }
 
   update(frame: Frame): void {
-    const { crags, shared, tiles, ground, flora, stones, ore, litter, craters, furniture } = this.parts;
+    const { crags, shared, tiles, ground, water, flora, stones, ore, litter, craters, furniture } = this.parts;
     const { env } = this.ctx;
     shared.uTime.value += frame.dt * (frame.reducedMotion ? 0.4 : 1);
     shared.uWind.value.set(env.windX, env.windZ);
@@ -145,14 +169,17 @@ class Battlefield implements Terrain {
     tiles.update(frame);
     const sites = tiles.takeSites();
     const buildingsAppeared = sites.length > 0;
-    if (buildingsAppeared) this.level(sites);
+    const { works } = this;
+    works.begin();
+    works.level(sites);
     for (const blast of craters.take(frame)) {
-      const dug = craters.strike(blast);
-      if (!dug) continue;
-      this.reshape([dug]);
-      for (const part of [flora, stones, ore, furniture]) part.blast(blast.x, blast.z, blast.radius);
+      works.dig((heights) => craters.strike(blast, heights));
+      if (blast.depth > 0) for (const part of [flora, stones, ore, furniture]) part.blast(blast.x, blast.z, blast.radius);
     }
+    works.work(frame.camera.position, this.first ? Infinity : LEVELLING_MS);
+    this.first = false;
     crags.update();
+    water.update(env.shut);
     ground.update(frame, env.sunDirection);
     flora.update(frame, tiles, buildingsAppeared);
     stones.update(frame, tiles, buildingsAppeared);
@@ -205,51 +232,21 @@ class Battlefield implements Terrain {
     if (at.w < 0.01) at.w = 0;
   }
 
-  /** Buildings stand on level ground, and everything round them settles with it. */
-  private level(sites: readonly Site[]): void {
-    const areas = sites.map((s) => this.parts.field.level(s.x, s.z, s.w, s.d)).filter((area) => area !== null);
-    if (areas.length > 0) this.reshape(areas);
-  }
-
-  /** Everything drawn follows a change of the heightfield. All areas at once: a base is many of them on the same rock. */
-  private reshape(areas: readonly NodeArea[]): void {
-    const { field, ground, flora, crags, stones, ore, shape, shared, furniture } = this.parts;
-    for (const area of areas) {
-      ground.reshape(area);
-      reshade(field, area, shape);
-      reheight(field, area, shared.uHeights.value as DataTexture);
-    }
-    crags.settle(areas);
-    for (const area of areas) for (const part of [flora, stones, ore, furniture]) part.settle(area);
-  }
-
   dispose(): void {
     const { tiles, ground, water, hinterland, tracks, flora, crags, stones, ore, litter, craters, singed, parting, furniture, textures } = this.parts;
     for (const part of [tiles, parting, ground, water, hinterland, tracks, flora, crags, stones, ore, litter, craters, singed, furniture, ...textures]) part.dispose();
   }
 }
 
-function seedOf(mapId: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < mapId.length; i++) h = Math.imul(h ^ mapId.charCodeAt(i), 16777619);
-  return h & 0xffff;
-}
-
-/** Every place on land a nation may start at, in matches of today and in recorded ones. A side of World Crisis may be at home at sea. */
-function sitesOf(def: MapDefinition): MapDefinition['spawns'] {
-  return [...def.spawns, ...(def.starts ?? []).filter((s) => !def.spawns.some((o) => o.x === s.x && o.y === s.y))].filter((s) => def.rows[s.y][s.x] !== 'W');
-}
+export { battlesBegun, forgetSurveys, surveyAhead } from './ahead';
 
 export async function create(ctx: ModuleContext): Promise<Terrain> {
   const { state, mapId, quality } = ctx;
-  const country = isEarthMapId(mapId) ? mapId : null;
   const anisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
-  const seed = seedOf(mapId);
-  const climate = climateOf(mapId);
-  const living = livingOf(mapId);
-  const job: SurveyJob = { mapId, map: { width: state.width, height: state.height, tiles: state.tiles }, real: country !== null, spawns: country ? sitesOf(getMapDefinition(country)) : [], climate, living, seed };
+  const job = surveyJob(mapId, state);
+  const { climate, living, seed } = job;
   const [ground, detail, atlas] = await Promise.all([
-    offThread(() => new Worker(new URL('./survey.worker.ts', import.meta.url), { type: 'module' }), job, survey),
+    takeSurvey(job).then((ground) => ground ?? offThread(surveyWorker, job, survey)),
     loadDetail(quality, anisotropy),
     loadFoliage(anisotropy, quality),
   ]);
@@ -289,7 +286,7 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     ground: new Ground(field, climate, shared, { detail, splat, shape }),
     water: await part(() => new Water(field, climate, shared, shape)),
     hinterland: await part(() => new Hinterland(field, relief, climate, shared, detail)),
-    tracks: await part(() => new Tracks(field, shared, places.homes.built)),
+    tracks: await part(() => new Tracks(field, shared, places)),
     flora: await part(() => new Flora(field, climate, cover, shared, atlas, splat, quality, seed, borders.abroad, places, living.bounds === 'hedge')),
     crags: await part(() => new Crags(field, climate, shared, { detail, splat }, rock, seed)),
     stones: await part(() => new Stones(field, climate, cover, shared, detail.albedo, quality, seed)),

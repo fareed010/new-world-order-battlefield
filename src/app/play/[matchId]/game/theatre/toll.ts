@@ -8,7 +8,7 @@ import type { Entity } from '@/engine';
 import { willOf } from '@/engine/theatre/aims';
 import type { TheatreNews } from '@/engine/theatre/news';
 import type { TilePos } from '@/shared/types';
-import { FLIGHT_WORDS, isDown, middleOf, nameOf, placeWords, siteAt, type Crisis } from './view';
+import { flightWords, middleOf, nameOf, placeWords, siteAt, type Crisis } from './view';
 
 /** One thing that was lost; `points` of WILL_START. */
 export interface Loss {
@@ -27,14 +27,21 @@ export interface TollReport {
   price: string;
   points: number;
   at: TilePos | null;
+  /** The row it stands in: what is lost while that is shown is added to it. */
+  row: number;
 }
 
-/** So much at once stands in the middle of the screen. */
-export const GREAT_LOSS = 50;
+/** So much at once is told at once. */
+const GREAT_LOSS = 50;
 /** Losses are gathered until they are worth a line; what goes on all the time waits for more. */
 const LINE_POINTS = 10;
 const SLOW_POINTS = 20;
 const GATHER_TICKS = 80;
+/** A loss that is worth less is told after this time all the same. */
+const SMALL_TICKS = 600;
+/** A row takes what is lost while it is shown (REPORT_MS), for at most so long. */
+const ROW_TICKS = 180;
+const ROW_MOST_TICKS = 600;
 const SLOW_WORDS: Readonly<Partial<Record<WillCause, string>>> = { politics: 'Neighbours side with them', weariness: 'The war drags on' };
 /** Of the costliest losses so many are kept for the list. */
 const KEPT = 6;
@@ -42,18 +49,25 @@ const KEPT = 6;
 export const percentOf = (points: number, sign: '-' | '+' = '-'): string => `${sign}${Math.max(1, Math.round(points / 10))}%`;
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
-/** "Destroyer lost", "3 × Heavy Tank lost", "Destroyer lost, 2 × strike jet lost and more". */
+/** Longer than this a row pushes the buttons off a phone on its side (`crisis` in scripts/corners3d.ts shows one as long). */
+export const WORDS_MOST = 62;
+/** "Destroyer lost", "3 × Heavy Tank lost", "Destroyer lost, 2 × Strike jet lost and 4 more"; two long names do not fit: the costliest and how many more. */
 export function wordsOf(losses: readonly Loss[]): string {
   const list = [...losses].sort((a, b) => b.points - a.points);
-  const [first, second] = list.map((l) => `${l.n > 1 ? `${l.n} × ` : ''}${capital(l.name)} ${l.fate}`);
-  return `${first}${second ? `, ${second}` : ''}${list.length > 2 ? ' and more' : ''}`;
+  const say = (named: number) => {
+    const more = list.slice(named).reduce((n, l) => n + l.n, 0);
+    return `${list.slice(0, named).map((l) => `${l.n > 1 ? `${l.n} × ` : ''}${capital(l.name)} ${l.fate}`).join(', ')}${more ? ` and ${more} more` : ''}`;
+  };
+  const both = say(2);
+  return both.length <= WORDS_MOST ? both : say(1);
 }
 
 interface Stood {
   name: string;
   worth: number;
   base: boolean;
-  shut: boolean;
+  /** Sabotaged until this tick: every raid puts it off, also one on a base that is shut already. */
+  shutUntil: number | undefined;
   at: TilePos;
 }
 
@@ -65,6 +79,9 @@ export class WillToll {
   private news: TheatreNews[] = [];
   private gathered: Loss[] = [];
   private spokeAt = -GATHER_TICKS;
+  /** Since when something small waits. */
+  private waitsSince: number | null = null;
+  private row: { id: number; since: number; losses: Loss[] } = { id: 0, since: -Infinity, losses: [] };
   private readonly slow = new Map<WillCause, number>();
   private readonly all: Loss[] = [];
 
@@ -94,10 +111,10 @@ export class WillToll {
     const cost = (cause: WillCause) => now[WILL_CAUSES.indexOf(cause)] - (before[WILL_CAUSES.indexOf(cause)] ?? 0);
     const gone = [...stood].filter(([id]) => !this.stood.has(id)).map(([, s]) => s);
     const field: Loss[] = gone.filter((s) => !s.base).map((s) => ({ name: s.name, fate: 'lost', n: 1, points: s.worth, at: s.at }));
-    for (const n of news) if (n.side === c.side && n.id && n.id in FLIGHTS) field.push({ name: FLIGHT_WORDS[n.id as FlightKind][0], fate: 'lost', n: n.n ?? 1, points: (n.n ?? 1) * (n.id === 'raid_helo' ? WILL.raidHelo : WILL.aircraft), at: n.x === undefined || n.y === undefined ? null : { x: n.x, y: n.y } });
+    for (const n of news) if (n.side === c.side && n.id && n.id in FLIGHTS) field.push({ name: flightWords(c, n.id as FlightKind, 1), fate: 'lost', n: n.n ?? 1, points: (n.n ?? 1) * (n.id === 'raid_helo' ? WILL.raidHelo : WILL.aircraft), at: n.x === undefined || n.y === undefined ? null : { x: n.x, y: n.y } });
     if (carrier && this.tenths < tenths) field.push({ name: nameOf(c, carrier), fate: 'hit', n: 1, points: (tenths - this.tenths) * WILL.carrierTenth, at: middleOf(carrier) });
     const bases: Loss[] = gone.filter((s) => s.base).map((s) => ({ name: s.name, fate: 'lost', n: 1, points: s.worth, at: s.at }));
-    for (const [id, s] of this.stood) if (s.shut && stood.get(id)?.shut === false) bases.push({ name: s.name, fate: 'sabotaged', n: 1, points: WILL.sabotaged, at: s.at });
+    for (const [id, s] of this.stood) if (s.shutUntil !== undefined && stood.has(id) && stood.get(id)!.shutUntil !== s.shutUntil) bases.push({ name: s.name, fate: 'sabotaged', n: 1, points: WILL.sabotaged, at: s.at });
 
     this.add(cost('forces'), field, 'Forces');
     this.add(cost('bases'), bases, 'A base');
@@ -106,14 +123,22 @@ export class WillToll {
     for (const cause of ['politics', 'weariness'] as const) {
       const sum = (this.slow.get(cause) ?? 0) + cost(cause);
       this.slow.set(cause, sum < SLOW_POINTS ? sum : 0);
-      if (sum >= SLOW_POINTS) out.push({ what: SLOW_WORDS[cause]!, price: `our will ${percentOf(sum)}`, points: 0, at: null });
+      if (sum >= SLOW_POINTS) out.push({ what: SLOW_WORDS[cause]!, price: `our will ${percentOf(sum)}`, points: 0, at: null, row: -1 });
     }
     const sum = this.gathered.reduce((n, l) => n + l.points, 0);
-    if (sum >= LINE_POINTS && (sum >= GREAT_LOSS || c.view.tick - this.spokeAt >= GATHER_TICKS)) {
-      this.spokeAt = c.view.tick;
-      const list = this.gathered.splice(0);
+    const { tick } = c.view;
+    this.waitsSince = sum > 0 ? (this.waitsSince ?? tick) : null;
+    // A row that is still read takes everything at once: that is no new row.
+    const open = tick - this.spokeAt < ROW_TICKS && tick - this.row.since < ROW_MOST_TICKS;
+    if (sum > 0 && (open ? sum >= GREAT_LOSS || tick - this.spokeAt >= GATHER_TICKS / 4 : (sum >= LINE_POINTS && (sum >= GREAT_LOSS || tick - this.spokeAt >= GATHER_TICKS)) || tick - this.waitsSince! >= SMALL_TICKS)) {
+      this.spokeAt = tick;
+      this.waitsSince = null;
+      if (!open) this.row = { id: this.row.id + 1, since: tick, losses: [] };
+      for (const l of this.gathered.splice(0)) join(this.row.losses, l);
+      const list = this.row.losses;
+      const all = list.reduce((n, l) => n + l.points, 0);
       const most = list.reduce((a, b) => (b.points > a.points ? b : a));
-      out.unshift({ what: wordsOf(list), price: `our will ${percentOf(sum)}`, points: sum, at: most.at });
+      out.unshift({ what: wordsOf(list), price: `our will ${percentOf(all)}`, points: all, at: most.at, row: this.row.id });
     }
     return out;
   }
@@ -124,18 +149,21 @@ export class WillToll {
     const worth = things.reduce((n, t) => n + t.points, 0);
     const list = worth ? things.map((t) => ({ ...t, points: (t.points * price) / worth })) : [{ name: unknown, fate: 'lost', n: 1, points: price, at: null }];
     for (const l of list)
-      for (const to of [this.gathered, this.all]) {
-        const same = to.find((q) => q.name === l.name && q.fate === l.fate);
-        if (same) Object.assign(same, { n: same.n + (l.fate === 'hit' ? 0 : l.n), points: same.points + l.points, at: l.at });
-        else to.push({ ...l });
-      }
+      for (const to of [this.gathered, this.all]) join(to, l);
   }
 
   private take(c: Crisis): Map<number, Stood> {
     const out = new Map<number, Stood>();
-    for (const e of c.own) out.set(e.id, { name: this.stood.get(e.id)?.name ?? nameOf(c, e), worth: worthOf(c, e), base: e.kind === 'structure', shut: e.downUntil !== undefined && isDown(e), at: middleOf(e) });
+    for (const e of c.own) out.set(e.id, { name: this.stood.get(e.id)?.name ?? nameOf(c, e), worth: worthOf(c, e), base: e.kind === 'structure', shutUntil: e.downUntil, at: middleOf(e) });
     return out;
   }
+}
+
+/** The same thing lost once more is one entry. */
+function join(to: Loss[], l: Loss): void {
+  const same = to.find((q) => q.name === l.name && q.fate === l.fate);
+  if (same) Object.assign(same, { n: same.n + (l.fate === 'hit' ? 0 : l.n), points: same.points + l.points, at: l.at });
+  else to.push({ ...l });
 }
 
 /** What its loss takes, by the rules (countLoss in the engine). */
@@ -143,6 +171,14 @@ function worthOf(c: Crisis, e: Entity): number {
   const base = e.kind === 'structure';
   const worth = willOf(e.typeId, (base ? c.sim.getStructureDef(e) : c.sim.getUnitDef(e))?.cost ?? 0, base);
   return base && siteAt(c, e)?.stateId ? Math.max(1, Math.floor((worth * WILL.lentPct) / 100)) : worth;
+}
+
+const LOST_TILES = 5;
+/** The alerts of the battle without what the row of the losses tells: that something is lost, and that it is under attack still. Every other warning stays. */
+export function withoutLosses<A extends { kind: string; tileX: number | null; tileY: number | null; atMs: number }>(alerts: readonly A[]): A[] {
+  const lost = alerts.filter((a) => a.kind.endsWith('_lost'));
+  const gone = (a: A) => a.kind.endsWith('_attack') && lost.some((l) => l.atMs >= a.atMs - 1_000 && l.tileX !== null && a.tileX !== null && Math.hypot(l.tileX - a.tileX, l.tileY! - a.tileY!) <= LOST_TILES);
+  return alerts.filter((a) => !lost.includes(a) && !gone(a));
 }
 
 /** Where a loss was, behind its name. */

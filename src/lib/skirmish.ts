@@ -17,7 +17,7 @@
  */
 
 import type { AIDifficulty, SkirmishBot } from '@/engine';
-import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
+import { NEW_BATTLE, PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
 import { AI_NAVAL_MAPS } from '@/config/ai';
 import { difficultyLevels } from '@/config/aiLabels';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
@@ -25,7 +25,7 @@ import { fairSeed } from '@/app/play/[matchId]/game3d/sky/weather';
 import { clearDiary } from './battleDiary';
 import { isDayTime, isWeather, seedFor, type Conditions } from './battleConditions';
 import { CAMPAIGN } from '@/config/campaign';
-import { campaignProgress, matchObjective, withWin } from './campaign';
+import { campaignClosing, campaignProgress, followingBattle, isFinale, levelOfBattle, matchObjective, withWin, type FollowingBattle } from './campaign';
 import { MAP_CATALOG, RANDOM_MAP_ID, WORLD_MAP_ID, getMapCatalogEntry, isBattlefieldId, type MapId } from '@/config/maps/catalog';
 import { aiDisplayName } from '@/shared/aiNames';
 import { TICK_RATE_HZ, isAIDifficultyId, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
@@ -50,8 +50,8 @@ export function isSkirmishMode(v: unknown): v is SkirmishMode {
 
 /** Mode cards (setup screen), in display order. 'ffa' is the newcomer default. */
 export const SKIRMISH_MODES: ReadonlyArray<{ id: SkirmishMode; label: string; hint: string; diplomacy: DiplomacyMode | null }> = [
-  { id: 'ffa', label: 'Free-for-all', hint: 'Every nation for itself. No alliances. The classic skirmish.', diplomacy: null },
-  { id: 'open', label: 'Open diplomacy', hint: 'Everyone starts alone. Propose alliances in the match; AIs court their bloc mates.', diplomacy: 'open' },
+  { id: 'ffa', label: 'Free-for-all', hint: 'Every nation for itself. No alliances.', diplomacy: null },
+  { id: 'open', label: 'Open diplomacy', hint: 'Everyone starts alone. Propose alliances in the battle; AIs court their bloc mates.', diplomacy: 'open' },
   { id: 'balanced', label: 'Balanced blocs', hint: 'Start in your bloc with even sides; extra bloc members start alone.', diplomacy: 'blocs' },
   { id: 'blocs', label: 'Starting blocs', hint: 'Start allied with your real-world bloc, even if the sides are uneven. Alliances can change.', diplomacy: 'blocs' },
   { id: 'locked', label: 'Locked blocs', hint: 'Start in your bloc; alliances can never change.', diplomacy: 'locked' },
@@ -118,6 +118,8 @@ export interface SkirmishSetup extends Conditions {
   partners?: SkirmishOpponent[];
   /** Events on the map: supply drops, a satellite, convoys (absent = on). */
   mapEvents?: boolean;
+  /** FPV drones (absent = as in every new battle). */
+  drones?: boolean;
   /**
    * A one-off challenge (the homepage Daily Operation, or a Rematch with its drawn nations pinned):
    * never stored as the player's last setup, so it does not become the default for PLAY vs AI, Quick
@@ -133,7 +135,7 @@ export interface SkirmishSetup extends Conditions {
 }
 
 /** The part of a setup a /skirmish link can carry (polish loop 63). */
-export type SkirmishQuerySetup = Pick<SkirmishSetup, 'countryId' | 'mapId' | 'opponents' | 'mode' | 'partners' | 'mapEvents' | keyof Conditions>;
+export type SkirmishQuerySetup = Pick<SkirmishSetup, 'countryId' | 'mapId' | 'opponents' | 'mode' | 'partners' | 'mapEvents' | 'drones' | keyof Conditions>;
 /** Most AI rows a /skirmish link may carry (no map has more spawns). */
 const MAX_QUERY_ROWS = 8;
 
@@ -147,6 +149,7 @@ export function skirmishSetupQuery(s: SkirmishQuerySetup): string {
   const q = new URLSearchParams({ country: s.countryId, map: s.mapId, ai: rows(s.opponents), mode: s.mode ?? 'ffa' });
   if (s.partners?.length) q.set('partners', rows(s.partners));
   if (s.mapEvents === false) q.set('events', 'off');
+  if (s.drones === false) q.set('drones', 'off');
   if (s.weather) q.set('weather', s.weather);
   if (s.time) q.set('time', s.time);
   return q.toString();
@@ -155,7 +158,7 @@ export function skirmishSetupQuery(s: SkirmishQuerySetup): string {
 /**
  * The validated fields of a /skirmish query (anything missing or invalid is left out): `country` a
  * playable nation, `map` a catalog map, `ai` / `partners` rows of a known country (or 'random') and
- * difficulty, `mode` a skirmish mode, `events=off`, `weather` and `time` the conditions.
+ * difficulty, `mode` a skirmish mode, `events=off`, `drones=off`, `weather` and `time` the conditions.
  */
 export function parseSkirmishQuery(get: (key: string) => string | null): Partial<SkirmishQuerySetup> {
   const out: Partial<SkirmishQuerySetup> = {};
@@ -181,6 +184,7 @@ export function parseSkirmishQuery(get: (key: string) => string | null): Partial
   if (isSkirmishMode(mode)) out.mode = mode;
   const [weather, time] = [get('weather'), get('time')];
   if (get('events') === 'off') out.mapEvents = false;
+  if (get('drones') === 'off') out.drones = false;
   if (isWeather(weather)) out.weather = weather;
   if (isDayTime(time)) out.time = time;
   return out;
@@ -498,15 +502,8 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       players,
       ...(plan.diplomacy ? { diplomacy: plan.diplomacy } : {}),
       ...(setup.mapEvents === false ? {} : { mapEvents: true }),
-      airlift: true,
-      raids: true,
-      navies: true,
-      steadyWar: true,
-      longGuns: true,
-      spacing: true,
-      lastingOre: true,
-      bigFights: true,
-      finalRules: true,
+      ...NEW_BATTLE,
+      ...(setup.drones === false ? { drones: false } : {}),
       ...(goal ? { objective: matchObjective(goal, HUMAN_PLAYER_ID) } : {}),
     },
   };
@@ -548,8 +545,9 @@ export function loadSkirmish(matchId: string): SkirmishSession | null {
 export function markSkirmishFinished(matchId: string, result: 'win' | 'loss' | 'draw', durationS: number): void {
   const s = loadSkirmish(matchId);
   if (!s || s.finished) return;
-  const campaignId = s.setup?.operation?.campaignId;
-  if (campaignId && result === 'win') campaignProgress.update((p) => withWin(p, campaignId, durationS));
+  const { setup } = s;
+  const campaignId = setup?.operation?.campaignId;
+  if (setup && campaignId && result === 'win') campaignProgress.update((p) => withWin(p, campaignId, durationS, levelOfBattle(setup)));
   clearDiary(matchId);
   try {
     sessionStorage.setItem(STORAGE_PREFIX + matchId, JSON.stringify({ ...s, finished: { result, durationS: Math.max(0, Math.floor(durationS)) } }));
@@ -583,10 +581,23 @@ export function holdSkirmishMounted(matchId: string): () => void {
 export function skirmishEndedCard(s: Pick<SkirmishSession, 'finished' | 'setup' | 'config'> | null): {
   finished?: SkirmishSession['finished'];
   setupHref: string;
+  /** A battle of the campaign: it starts again as the same operation, which no link to the setup screen can. */
+  campaign?: { again: SkirmishSetup; next: FollowingBattle | null; /** The closing words, after the last operation is won. */ closing: string | null };
 } {
   if (s?.config.theatre) return { finished: s.finished, setupHref: '/#crisis' };
   if (!s?.finished) return { setupHref: '/skirmish' };
-  return { finished: s.finished, setupHref: s.setup ? `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(s.setup, s.config))}` : '/skirmish' };
+  const { finished, setup } = s;
+  if (!setup) return { finished, setupHref: '/skirmish' };
+  if (CAMPAIGN.some((op) => op.id === setup.operation?.campaignId)) {
+    const won = finished.result === 'win';
+    const progress = campaignProgress.get();
+    return {
+      finished,
+      setupHref: '/#campaign',
+      campaign: { again: setup, next: won ? followingBattle(setup, progress) : null, closing: won && isFinale(setup.operation?.campaignId) ? campaignClosing(progress) : null },
+    };
+  }
+  return { finished, setupHref: `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(setup, s.config))}` };
 }
 
 /** The play page shows the 'Skirmish over' card instead of the battlefield (playtest 13, polish loop 66). */

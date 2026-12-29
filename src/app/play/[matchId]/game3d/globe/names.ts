@@ -54,3 +54,23 @@ export async function loadNames(signal: AbortSignal): Promise<readonly PlaceName
   const countries = (await res.json()) as [string, number, number, number][];
   return [...countries.map(([text, lon, lat, across]): PlaceName => ({ text, lon: lon * D, lat: lat * D, across: across * D, kind: 'country' })), ...seas].sort((a, b) => b.across - a.across);
 }
+
+/** Whether nothing is drawn yet in this rectangle; `boxes` holds four numbers for each that is taken. */
+export function clear(boxes: readonly number[], x0: number, y0: number, x1: number, y1: number): boolean {
+  for (let i = 0; i < boxes.length; i += 4) if (x0 < boxes[i + 2] && x1 > boxes[i] && y0 < boxes[i + 3] && y1 > boxes[i + 1]) return false;
+  return true;
+}
+
+/** From the middle of a mark to the edge of its box, and to a name beside it, in px. */
+const MARK = { half: 12, beside: 15 } as const;
+
+/** How far a name below or above its mark may slide aside for a staff, as shares of its half width: it always reaches over the middle of the mark. */
+const SLIDES = [0, -0.45, 0.45, -0.85, 0.85] as const;
+
+/** Top centre of a free place for a name `half` px wide to each side: below its mark or above it, a little aside if need be, to the right or to the left; null when flags and other names fill them all. */
+export function besideMark(boxes: readonly number[], x: number, y: number, half: number, tall: number): { x: number; y: number } | null {
+  const row = (top: number) => SLIDES.map((s) => [x + s * half, top] as const);
+  const places = [...row(y + MARK.half), ...row(y - MARK.half - tall), [x + MARK.beside + half, y - tall / 2], [x - MARK.beside - half, y - tall / 2]] satisfies (readonly [number, number])[];
+  for (const [px, py] of places) if (clear(boxes, px - half, py, px + half, py + tall)) return { x: px, y: py };
+  return null;
+}

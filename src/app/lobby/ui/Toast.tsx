@@ -5,7 +5,7 @@ import Glyph from '@/app/components/icons/Glyph';
 import { HudButton, HudLabel, type Tone } from '@/app/play/[matchId]/hud/ui';
 import '@/app/play/[matchId]/hud/hud.css';
 import '@/app/play/[matchId]/hud/message.css';
-import { dismissToast, type ToastMsg } from '@/app/toasts/toastStore';
+import { dismissToast, holdToast, type ToastMsg } from '@/app/toasts/toastStore';
 
 const TONE: Record<ToastMsg['tone'], { tone: Tone; edge: string; tag: string }> = {
   error: { tone: 'err', edge: 'var(--err)', tag: 'Alert' },
@@ -18,7 +18,15 @@ const TONE: Record<ToastMsg['tone'], { tone: Tone; edge: string; tag: string }> 
 export default function Toast({ toast }: { toast: ToastMsg }) {
   const { tone, edge, tag } = TONE[toast.tone];
   return (
-    <div role={toast.tone === 'error' ? 'alert' : 'status'} className="hud-toast bf-fade" style={{ '--edge': edge } as CSSProperties}>
+    <div
+      role={toast.tone === 'error' ? 'alert' : 'status'}
+      className="hud-toast bf-fade"
+      style={{ '--edge': edge } as CSSProperties}
+      onPointerEnter={() => holdToast(toast.id, true)}
+      onPointerLeave={(e) => holdToast(toast.id, e.currentTarget.contains(document.activeElement))}
+      onFocus={() => holdToast(toast.id, true)}
+      onBlur={(e) => holdToast(toast.id, e.currentTarget.contains(e.relatedTarget) || e.currentTarget.matches(':hover'))}
+    >
       <div className="min-w-0 flex-1 py-2.5">
         <p className={toast.tone === 'ok' || toast.tone === 'info' ? 'sr-only' : ''}>
           <HudLabel tone={tone} className="text-[15px]">

@@ -9,6 +9,10 @@
 
 import { STRIKE_WARNING_S } from '../game3d/shotPath';
 import { mapEventLine } from './mapEventText';
+import { named, nationCalled, whoIs } from './whoIs';
+import type { DamageClass } from '@/config/units';
+import type { DroneNews } from './droneDesk';
+import { damageClassOf, firedOf } from './fired';
 import {
   CREDITS_PER_ORE,
   MCV_UNIT_ID,
@@ -19,28 +23,37 @@ import {
   type Entity,
   type PlayerState,
   type Simulation,
+  wasStopped,
 } from '@/engine';
-import type { CountryId, PlayerId } from '@/shared/types';
+import type { PlayerId } from '@/shared/types';
 import { seatRoles, unitDutyOf } from './roleGate';
+import { STRIKE_TYPES, getTheatre } from '@/config/theatre';
 import { HOMES } from './theatre/desk';
-import { applyPct, getCountry, isCountryId } from '@/config/countries';
+import { nameOf } from './theatre/view';
+import { applyPct } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
-import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
+import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type CueId, type PlayOpts, type ScreenPos, type SpokenId, type UiSfxId } from '@/app/audio/engine';
 import type { FieldId, SfxId } from '@/app/audio/catalog';
+import { soundsOf } from '@/app/arsenal';
+import { CALLS, batteryOf, callOf, fallsOf, waveFalls, waveSpot, type Call } from '@/app/arsenal/calls';
+import type { Heard } from '@/app/arsenal/arms';
 import { FINAL_RULES } from '@/config/finalRules';
 import { LONG_WAR_TEXT, compassName, holdAlertsForPause, pluralUnit } from './hudText';
 import { ownEntities } from './known';
+import { flightUp } from '../game3d/drawnAt';
 
-/** Map a subtile position to the current screen (camera) position. */
-export type ScreenOf = (subX: number, subY: number, air: boolean) => ScreenPos;
+/** Map a subtile position, `up` tiles over the ground, to the current screen (camera) position. */
+export type ScreenOf = (subX: number, subY: number, up: number) => ScreenPos;
 
 /**
  * Visual twins of the destruction / hit cues (they work with sound off). Fed from the same diff and the
  * same visibility rule as the sounds, so fog never leaks.
  */
 export interface MatchFxSink {
-  /** A visible unit or structure was destroyed at subtile (x, y); structures pass their footprint and owner. */
-  destroyed(x: number, y: number, size: 'small' | 'large', tileW: number, tileH: number, air: boolean, ownerId?: PlayerId): void;
+  /** Tiles over the ground at which a unit is drawn now; without it, where it flies. */
+  drawnUp?(e: Entity): number;
+  /** A visible unit or structure was destroyed at subtile (x, y), `up` tiles over the ground; structures pass their footprint and owner. */
+  destroyed(x: number, y: number, size: 'small' | 'large', tileW: number, tileH: number, air: boolean, up: number, ownerId?: PlayerId): void;
   /** A visible unit or structure lost hp since the last tick. */
   hit(id: number): void;
   /** An own structure finished construction at subtile (x, y) (centre) with this footprint. */
@@ -68,6 +81,8 @@ export interface MatchFxSink {
 
 interface SeenStructure {
   ownerId: PlayerId;
+  /** An own base of a World Crisis by the name it has on the map. */
+  name?: string;
   typeId: string;
   complete: boolean;
   cx: number;
@@ -85,10 +100,16 @@ interface SeenUnit {
   x: number;
   y: number;
   air: boolean;
+  /** Tiles over the ground at which it was drawn. */
+  up: number;
   audible: boolean;
   /** For the notice of a loss in a World Crisis. */
   name?: string;
+  /** A blow to it, and its loss, are worth a notice: in a World Crisis a ship, a launcher, or what the own chair commands. */
+  dear: boolean;
   harvestState: string;
+  /** For the sound of the shot that ends it. */
+  armour: DamageClass;
   /** Carries ore (cargoCapacity > 0): its loss gets the 'harvester_lost' line. */
   harvester: boolean;
   /** Ore carried (the payout when an unload ends). */
@@ -118,6 +139,9 @@ export type AlertKind =
   | 'enemy_sighted'
   | 'major_attack'
   | 'units_attack'
+  | 'rocket_stopped'
+  | 'drone_near'
+  | 'drone_end'
   | 'harvester_attack'
   | 'low_power'
   | 'enemy_superweapon'
@@ -133,13 +157,15 @@ export type AlertKind =
   | 'harvester_idle'
   | 'ore_low'
   | 'structure_lost'
+  | 'structure_taken'
   | 'ally_attack'
   | 'ally_defeated'
   | 'enemy_defeated'
   | 'enemy_structure_destroyed'
   | 'event_prize'
   | 'event_news';
-export type AlertTone = 'danger' | 'warn' | 'info';
+/** `good`: a fight that is being won. It comes from both sides of it (tellBothSides), never from one event. */
+export type AlertTone = 'danger' | 'warn' | 'info' | 'good';
 
 export interface MatchAlert {
   id: number;
@@ -159,39 +185,51 @@ export interface MatchAlert {
   told: { atMs: number; count: number }[];
 }
 
-const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
-  base_attack: { text: 'Base under attack', tone: 'danger' },
-  enemy_sighted: { text: 'Enemy forces approaching', tone: 'danger' },
-  major_attack: { text: 'Major attack approaching', tone: 'danger' },
-  units_attack: { text: 'Units under attack', tone: 'warn' },
-  harvester_attack: { text: 'Harvester under attack', tone: 'danger' },
-  low_power: { text: 'Low power: build a Power Plant', tone: 'warn' },
-  enemy_superweapon: { text: 'Enemy superweapon detected', tone: 'danger' },
+/** What is heard with an alert, once, whatever else goes on. The interface sounds are in every copy of the game, the other two need not be. */
+interface Cue {
+  ui?: UiSfxId;
+  sfx?: SfxId;
+  say?: SpokenId;
+}
+
+/** `cue: null`: this one is only read. */
+const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone; cue: Cue | null }> = {
+  base_attack: { text: 'Base under attack', tone: 'danger', cue: { sfx: 'alarm', say: 'base_under_attack' } },
+  enemy_sighted: { text: 'Enemy forces approaching', tone: 'danger', cue: { sfx: 'alarm' } },
+  major_attack: { text: 'Major attack approaching', tone: 'danger', cue: { sfx: 'alarm', say: 'warning' } },
+  units_attack: { text: 'Units under attack', tone: 'warn', cue: { sfx: 'alarm' } },
+  rocket_stopped: { text: 'Rocket stopped: use guns, or fire again', tone: 'info', cue: null },
+  drone_near: { text: 'Drone coming at you', tone: 'danger', cue: { sfx: 'alarm' } },
+  drone_end: { text: 'Drone lost', tone: 'info', cue: null },
+  harvester_attack: { text: 'Harvester under attack', tone: 'danger', cue: { say: 'harvester_under_attack' } },
+  low_power: { text: 'Low power: build a Power Plant', tone: 'warn', cue: { sfx: 'power_down', say: 'low_power' } },
+  enemy_superweapon: { text: 'Enemy superweapon detected', tone: 'danger', cue: { say: 'enemy_superweapon_detected' } },
   // Polish loop 47: a hostile superweapon landing read the same as spotting its site.
-  enemy_superweapon_fired: { text: 'Enemy superweapon launched', tone: 'danger' },
-  superweapon_ready: { text: 'Superweapon ready', tone: 'info' },
-  alliance_proposal: { text: 'Alliance proposal received', tone: 'info' },
-  structure_online: { text: 'Structure online', tone: 'info' },
-  unit_ready: { text: 'Unit ready', tone: 'info' },
+  enemy_superweapon_fired: { text: 'Enemy superweapon launched', tone: 'danger', cue: { say: 'enemy_superweapon_detected' } },
+  superweapon_ready: { text: 'Superweapon ready', tone: 'info', cue: { say: 'superweapon_ready' } },
+  alliance_proposal: { text: 'Alliance proposal received', tone: 'info', cue: { ui: 'ui_notify', say: 'alliance_proposal' } },
+  structure_online: { text: 'Structure online', tone: 'info', cue: { sfx: 'construction_complete', say: 'structure_online' } },
+  unit_ready: { text: 'Unit ready', tone: 'info', cue: { say: 'unit_ready' } },
   // Polish loop 36: promotions (+damage, +hp, self-repair) went by unnoticed.
-  unit_promoted: { text: 'Unit promoted', tone: 'info' },
-  production_stalled: { text: 'Production waiting for funds', tone: 'warn' },
-  unit_lost: { text: 'Unit lost', tone: 'danger' },
+  unit_promoted: { text: 'Unit promoted', tone: 'info', cue: { ui: 'ui_notify' } },
+  production_stalled: { text: 'Production waiting for funds', tone: 'warn', cue: { say: 'insufficient_funds' } },
+  unit_lost: { text: 'Unit lost', tone: 'danger', cue: { say: 'unit_lost' } },
   // Polish loop 26: a newcomer's only harvester died and funds froze with no word why.
-  harvester_lost: { text: 'Harvester lost', tone: 'danger' },
+  harvester_lost: { text: 'Harvester lost', tone: 'danger', cue: { say: 'unit_lost' } },
   // Playtest 6: a harvester walled in by its own base (or with the ore used up) froze funds silently.
-  harvester_idle: { text: 'Harvester idle: no ore it can reach', tone: 'warn' },
+  harvester_idle: { text: 'Harvester idle: no ore it can reach', tone: 'warn', cue: null },
   // Polish loop 51: the base field ran dry with no warning; the expand advice came after the drought.
-  ore_low: { text: 'Ore near your base is running low: expand to fresh ore', tone: 'warn' },
-  structure_lost: { text: 'Structure lost', tone: 'danger' },
+  ore_low: { text: 'Ore near your base is running low: expand to fresh ore', tone: 'warn', cue: null },
+  structure_lost: { text: 'Structure lost', tone: 'danger', cue: { say: 'structure_lost' } },
+  structure_taken: { text: 'Building captured by the enemy', tone: 'danger', cue: { ui: 'ui_alliance_broken', say: 'structure_lost' } },
   // Playtest 5: a Hard partner AI lost its whole base with no word to the player.
-  ally_attack: { text: 'Ally base under attack', tone: 'warn' },
-  ally_defeated: { text: 'Ally defeated', tone: 'danger' },
-  enemy_defeated: { text: 'Enemy defeated', tone: 'info' },
+  ally_attack: { text: 'Ally base under attack', tone: 'warn', cue: { ui: 'ui_notify' } },
+  ally_defeated: { text: 'Ally defeated', tone: 'danger', cue: { ui: 'ui_alliance_broken' } },
+  enemy_defeated: { text: 'Enemy defeated', tone: 'info', cue: { ui: 'ui_notify' } },
   // Polish loop 54: every own loss was announced, a destroyed enemy building said nothing.
-  enemy_structure_destroyed: { text: 'Enemy building destroyed', tone: 'info' },
-  event_prize: { text: 'Prize on the map', tone: 'warn' },
-  event_news: { text: 'Prize on the map', tone: 'info' },
+  enemy_structure_destroyed: { text: 'Enemy building destroyed', tone: 'info', cue: { ui: 'ui_notify' } },
+  event_prize: { text: 'Prize on the map', tone: 'warn', cue: { sfx: 'radar_online' } },
+  event_news: { text: 'Prize on the map', tone: 'info', cue: null },
 };
 /**
  * Text of a merged alert: one occurrence keeps its own text (e.g. "Rifleman ready"), several become
@@ -238,18 +276,31 @@ const UNITS_HIT_QUIET_MS = 10_000;
  */
 const CRISIS_ALARM = { restMs: 50_000, ownRestMs: 20_000, heavier: 2 } as const;
 
+/** What to do about active protection is said at most once per this window. */
+const STOPPED_REST_MS = 60_000;
+
 /** Base attacked within this window keeps the battle music tense. */
 const INTENSITY_HOLD_MS = 30_000;
 /** Battle heat (0..1, for the music): what a shot, a hit on an own unit and a loss in sight add, and how it dies down. */
 const HEAT = { shot: 0.025, perDamage: 1 / 2500, hit: 0.03, unitLost: 0.08, structureLost: 0.2, fadeTicks: 260, tense: 0.7 } as const;
-/** Tiles above the ground a sound comes from: an aircraft, anything else. */
-const AIR_UP = 1.6;
+/** The least height a sound comes from, in tiles: engines and guns do not lie on the ground. */
 const LOW_UP = 0.25;
+/** Planes of a support power are no units; they pass as high as those that are. */
+const PLANES_UP = flightUp({ layer: 'air' });
 /** Delay from a launch / shot to its impact sound. */
 const IMPACT_DELAY_MS = 350;
 const STRIKE_DELAY_MS = 1200;
+/** A dust storm: the recorded wind, slower and so deeper, which swells and dies down. */
+const DUST = { level: 1, rate: 0.8, riseTicks: 24, fallTicks: 40 } as const;
+/** The engines of a wave of drones. */
+const WAVE = { up: 2, level: 1.3, rate: 0.85, fallTicks: 20 } as const;
+/** Banks only the nations' own special weapons need in a match that is no World Crisis. */
+const CALL_BANKS = ['drone_engine', 'launch_cruise', 'missile_incoming', 'jet_boom'] as const satisfies readonly FieldId[];
+const isDust = (owner: PlayerState | undefined) => owner?.techTree.superweapon.kind === 'damage_over_time' && owner.techTree.superweapon.fieldStyle === 'dust';
 /** Tiles beyond the listener's near field at which a workshop is still heard. */
 const REPAIR_HEARD = 14;
+/** A battle whose clock stands still this long (ms) is paused: its workshops fall silent (as in game3d/soundstage.ts). */
+const STILL_MS = 400;
 /** The base siren wails this long for a superweapon or a major attack. */
 const SIREN_MS = 11_000;
 const SIREN_LEVEL = 1.4;
@@ -266,10 +317,6 @@ interface StrikeTally {
   /** Destroyed structures by name. */
   structures: Map<string, number>;
   units: number;
-}
-
-function countryName(id: CountryId): string {
-  return isCountryId(id) ? getCountry(id).name : 'Enemy';
 }
 
 /** Playtest 13: '2 Ore Refinerys'; the HUD's own plural rules ('2 Ore Refineries', '2 Power Plants'). */
@@ -310,6 +357,7 @@ function snapPlayer(p: PlayerState): SeenPlayer {
 
 export class MatchAudio {
   private lastTick = -1;
+  private tickAtMs = -Infinity;
   private started = false;
   private units = new Map<number, SeenUnit>();
   private structures = new Map<number, SeenStructure>();
@@ -331,10 +379,12 @@ export class MatchAudio {
   private majorAtMs = -Infinity;
   /** Last 'ally_attack' per allied nation (throttle). */
   private allyAttackAtMs = new Map<PlayerId, number>();
-  /** Last time an own non-harvester unit lost hp. */
+  /** Last time an own non-harvester unit whose blows are told lost hp. */
   private unitHitAtMs = -Infinity;
   /** Own harvesters with no ore to go to: the tick the stall began (-1 once alerted for this stall). */
   private harvesterIdleSince = new Map<number, number>();
+  /** Last 'rocket_stopped'. */
+  private stoppedAtMs = -Infinity;
   private superweaponAtMs = -Infinity;
   /** The last alarm of a World Crisis, and the health the blow that raised it cost. */
   private alarmed = { atMs: -Infinity, weight: 0 };
@@ -344,6 +394,8 @@ export class MatchAudio {
   /** Ring buffer of recent alerts, oldest first (recorded even when sound is muted). */
   private alertLog: MatchAlert[] = [];
   private nextAlertId = 1;
+  /** Of the alerts of this update. */
+  private cues: Cue[] = [];
 
   constructor(
     private readonly sim: Simulation,
@@ -375,9 +427,12 @@ export class MatchAudio {
   /**
    * Record a visual alert (shown whether or not sound is on). `text` overrides the kind's default;
    * `count` occurrences at once (merged as "<n> units ready"). A repeat within ALERT_MERGE_MS
-   * refreshes the entry: kinds with a plural add up, others merge only with the same text.
+   * refreshes the entry: kinds with a plural add up, others merge only with the same text. Its cue
+   * (ALERT_TEXT) is heard at the end of the update, unless `quiet`.
    */
-  private alert(kind: AlertKind, subX: number | null, subY: number | null, nowMs: number, text?: string, count = 1): void {
+  private alert(kind: AlertKind, subX: number | null, subY: number | null, nowMs: number, text?: string, count = 1, quiet = false): void {
+    const { tone, cue } = ALERT_TEXT[kind];
+    if (cue && !quiet) this.cues.push(cue);
     const tileX = subX === null ? null : Math.floor(subX / SUBTILES_PER_TILE);
     const tileY = subY === null ? null : Math.floor(subY / SUBTILES_PER_TILE);
     const plural = ALERT_PLURAL[kind];
@@ -394,15 +449,20 @@ export class MatchAudio {
       }
       return;
     }
-    const { tone } = ALERT_TEXT[kind];
     const shown = count > 1 && plural ? plural(count) : own;
     this.alertLog.push({ id: this.nextAlertId++, kind, text: shown, tone, tileX, tileY, atMs: nowMs, firstAtMs: nowMs, count, told: [{ atMs: nowMs, count }] });
     if (this.alertLog.length > ALERT_BUFFER) this.alertLog.shift();
   }
 
+  /** Enemy buildings destroyed in the time that a counted alert counts over. */
+  razedLately(nowMs: number): number {
+    return this.alertLog.flatMap((a) => (a.kind === 'enemy_structure_destroyed' ? a.told : [])).reduce((n, t) => (nowMs - t.atMs < ALERT_COUNT_MS ? n + t.count : n), 0);
+  }
+
   /** Match is on screen: preload the in-match set and start the battle music. */
   start(): void {
-    this.audio.preload(this.sim.config.theatre ? [...MATCH_PRELOAD, ...CRISIS_PRELOAD] : MATCH_PRELOAD);
+    const calls = this.sim.state.players.some((p) => Object.keys(CALLS[p.countryId as keyof typeof CALLS] ?? {}).some((id) => callOf(p.techTree, id)));
+    this.audio.preload(this.sim.config.theatre ? [...MATCH_PRELOAD, ...CRISIS_PRELOAD] : calls ? [...MATCH_PRELOAD, ...CALL_BANKS] : MATCH_PRELOAD);
     if (this.sim.state.phase === 'running' && !this.sim.findPlayer(this.localNationId)?.defeated) {
       this.audio.setMusicScene('battle');
     }
@@ -450,18 +510,36 @@ export class MatchAudio {
     if (t) this.fxSink.shot(e, t);
   }
 
+  private upOf(e: Entity): number {
+    return this.fxSink?.drawnUp?.(e) ?? flightUp(e);
+  }
+
   /** A sound of the battlefield at a place: around the 3D camera, or by where it is on the 2D screen. */
-  private playAt(id: SfxId, subX: number, subY: number, air = false, gain = 1, delayS = 0): void {
+  private playAt(id: CueId, subX: number, subY: number, up = 0, opts: PlayOpts = {}): void {
     const { audio } = this;
-    if (audio.placed) audio.playInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, air ? AIR_UP : LOW_UP, { gain, delayS });
-    else audio.playSfxAt(id, this.screenOf(subX, subY, air), gain);
+    if (audio.placed) audio.playInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, Math.max(LOW_UP, up), opts);
+    else audio.playSfxAt(id, this.screenOf(subX, subY, up), opts);
+  }
+
+  /** A gun or launcher as its nation's sounds, in the rhythm in which it is seen to fire. */
+  private report(heard: Heard, subX: number, subY: number, up: number): void {
+    for (const [sound, how] of soundsOf(heard)) this.playAt(sound, subX, subY, up, how);
   }
 
   /** An explosion at a place. `size` 0..1: how much comes down again, and how it hits whoever stands beside it. */
-  private blastAt(id: FieldId, subX: number, subY: number, size: number, air = false, gain = 1, delayS = 0): void {
+  private blastAt(id: FieldId, subX: number, subY: number, size: number, up = 0, gain = 1, delayS = 0): void {
     const { audio } = this;
-    if (audio.placed) audio.blastInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, air ? AIR_UP : LOW_UP, size, { gain, delayS });
-    else audio.playSfxAt(id, this.screenOf(subX, subY, air), gain);
+    if (audio.placed) audio.blastInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, Math.max(LOW_UP, up), size, { gain, delayS });
+    else audio.playSfxAt(id, this.screenOf(subX, subY, up), { gain, delayS });
+  }
+
+  /** A special weapon or a call for support as its nation's own: what brings it, then every blow when it is seen. */
+  private call(call: Call, subX: number, subY: number, heavy: boolean): void {
+    for (const { sound, after, rate, gain } of call.sounds) this.playAt(sound, subX, subY, PLANES_UP, { rate, gain, delayS: after });
+    if (!('blows' in call.look)) return;
+    const [first, ...rest] = [...new Set(fallsOf(call.look.blows))];
+    this.blastAt(heavy ? 'impact_heavy' : 'explosion_large', subX, subY, heavy ? 1 : 0.8, 0, 1, first);
+    if (rest.length) this.playAt('explosion_large', subX, subY, 0, { gain: heavy ? 0.6 : 0.75, delayS: rest[0], rounds: rest.map((t) => t - rest[0]) });
   }
 
   /** Whether an attack is worth the alarm now: always, but in a World Crisis (CRISIS_ALARM). `weight`: the health it cost. */
@@ -490,6 +568,21 @@ export class MatchAudio {
   oreLow(tile: { x: number; y: number } | null, text?: string): void {
     const sub = (t: number) => t * SUBTILES_PER_TILE + (SUBTILES_PER_TILE >> 1);
     this.alert('ore_low', tile ? sub(tile.x) : null, tile ? sub(tile.y) : null, performance.now(), text);
+  }
+
+  /** What a DroneWatch saw: its line, and what the end of a flight sounds like. `up`: tiles over the ground. */
+  drone(n: DroneNews, up: number): void {
+    if (this.ended) return;
+    if (n.text) this.alert(n.kind, n.x, n.y, performance.now(), n.text);
+    if (n.end === 'hit' || n.end === 'slipped') this.blastAt('explosion_small', n.drone.x, n.drone.y, 0.5, up);
+    else if (n.end === 'stopped') this.playAt('stopped', n.drone.x, n.drone.y, up);
+    else if (n.end === 'shot') this.blastAt('explosion_small', n.drone.x, n.drone.y, 0.2, up, 0.6);
+    else if (n.end) this.playAt('ricochet', n.drone.x, n.drone.y, up, { rate: 0.6 });
+  }
+
+  /** A gun that fires at a drone: many short rounds. */
+  droneGun(x: number, y: number): void {
+    this.playAt('weapon_vehicle_mg', x, y, 0, { rate: 1.25, gain: 0.7 });
   }
 
   unitOrder(): void {
@@ -545,9 +638,14 @@ export class MatchAudio {
   update(): void {
     const sim = this.sim;
     const st = sim.state;
-    if (st.tick === this.lastTick) return;
+    const nowMs = performance.now();
+    if (st.tick === this.lastTick) {
+      if (nowMs - this.tickAtMs > STILL_MS) this.audio.stopLoop('repair');
+      return;
+    }
     const prevTick = this.lastTick;
     this.lastTick = st.tick;
+    this.tickAtMs = nowMs;
     const audio = this.audio;
     const first = !this.started;
     this.started = true;
@@ -566,7 +664,6 @@ export class MatchAudio {
       const p = sim.findPlayer(owner);
       return !!p && p.allianceId === me.allianceId;
     };
-    const nowMs = performance.now();
     /** A neighbour's base changes hands because he opens or closes it; only what stands to be taken is captured. */
     const byTreaty = (e: Entity) => !!sim.config.theatre && !sim.getStructureDef(e)?.tech;
 
@@ -581,12 +678,16 @@ export class MatchAudio {
     let ownChairHit = false;
     let ownChairUnitHit = false;
     const roles = seatRoles(sim, this.localSeatId);
+    const crisisView = sim.config.theatre ? { sim, view: { def: getTheatre(sim.config.theatre) } } : null;
     const kept = sim.config.theatre ? new Set(Object.entries(HOMES).flatMap(([chair, types]) => (Number(chair) & roles ? types : []))) : null;
+    const dear = (e: Entity) => !sim.config.theatre || e.naval || STRIKE_TYPES.includes(e.typeId) || (unitDutyOf(sim, e) & roles) !== 0;
     let harvesterHit = false;
     /** Where the latest hit landed (subtile centre), for the visual alert. */
     let hitAt: { x: number; y: number } | null = null;
     /** Playtest 7: the 5000-credit superweapon site was lost behind a generic "Base under attack". */
     let superSiteHit: string | null = null;
+    /** Its name, in a World Crisis. */
+    let hitName: string | null = null;
     let superSiteAt: { x: number; y: number } | null = null;
     let harvesterAt: { x: number; y: number } | null = null;
     let ownUnitHit = false;
@@ -608,18 +709,30 @@ export class MatchAudio {
         if (e.transportId !== null) continue;
         const air = e.layer === 'air';
         const audible = mine || tileVisible(e.x, e.y);
-        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined });
+        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, up: air ? this.upOf(e) : 0, audible, harvestState: e.harvestState, armour: damageClassOf(sim, e), harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined, dear: dear(e) });
         if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
           const def = sim.getUnitDef(e);
-          if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y, ownerId: e.ownerId });
+          if (def?.weapon && !e.flight && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y, ownerId: e.ownerId });
         }
         if (audible) this.trackHit(e, seenHp, first);
         if (!first && e.lastFireTick > prevTick && (e.lastFireTargetId !== null || e.lastFireAim)) {
           if (audible) {
             this.heat += HEAT.shot + (sim.getUnitDef(e)?.weapon?.damage ?? 0) * HEAT.perDamage;
-            fx.push(() => this.weapon(e));
+            const at = this.firedAtClass(e);
+            fx.push(() => this.weapon(e, at));
           }
           this.shotFx(e);
+          const met = e.lastFireTargetId !== null && wasStopped(e, e.lastFireTargetId) ? sim.getEntity(e.lastFireTargetId) : undefined;
+          if (met && me) {
+            // It cost no health, and is an attack all the same.
+            if (met.ownerId === me.id) {
+              ownUnitHit = true;
+              if (dear(met)) unitHitAt = { x: met.x, y: met.y };
+            } else if (mine && !e.flight && tileVisible(met.x, met.y) && nowMs - this.stoppedAtMs >= STOPPED_REST_MS) {
+              this.stoppedAtMs = nowMs;
+              this.alert('rocket_stopped', met.x, met.y, nowMs, `${sim.getUnitDef(met)?.name ?? 'It'} stops rockets: use guns, or fire again`);
+            }
+          }
         }
         // An unload that just ended paid its cargo (Simulation: unloading -> seek, cargo -> 0).
         if (!first && e.cargoCapacity > 0 && (mine || (allied(e.ownerId) && tileVisible(e.x, e.y)))) {
@@ -639,8 +752,10 @@ export class MatchAudio {
             harvesterAt = { x: e.x, y: e.y };
           } else if (before !== undefined && e.hp < before) {
             ownUnitHit = true;
-            ownChairUnitHit ||= (unitDutyOf(sim, e) & roles) !== 0;
-            unitHitAt = { x: e.x, y: e.y };
+            if (dear(e)) {
+              ownChairUnitHit ||= (unitDutyOf(sim, e) & roles) !== 0;
+              unitHitAt = { x: e.x, y: e.y };
+            }
           }
           // A harvester that keeps finding no ore (seek -> waiting, empty) is stalled: walled in by its
           // own buildings, or the ore it can reach is used up.
@@ -662,13 +777,13 @@ export class MatchAudio {
             // A war has news enough: only a unit of his own chair is worth it.
             if (!sim.config.theatre || (unitDutyOf(sim, e) & roles) !== 0) this.alert('unit_promoted', e.x, e.y, nowMs, rankName ? `${name} promoted to ${rankName}` : undefined);
             this.fxSink?.promoted?.(e.id);
-            fx.push(() => audio.playUi('ui_notify'));
           }
         }
       } else {
         const audible = mine || allied(e.ownerId) || this.structureVisible(e, vis, W, H);
         const prevS = this.structures.get(e.id);
-        structures.set(e.id, { ownerId: e.ownerId, typeId: e.typeId, complete: e.complete, cx: c.x, cy: c.y, tileW: e.tileW, tileH: e.tileH, audible });
+        const name = mine && crisisView ? nameOf(crisisView, e) : undefined;
+        structures.set(e.id, { ownerId: e.ownerId, name, typeId: e.typeId, complete: e.complete, cx: c.x, cy: c.y, tileW: e.tileW, tileH: e.tileH, audible });
         if (audible) this.trackHit(e, seenHp, first);
         // Base defences (backlog F1) fire like units.
         if (!first && e.lastFireTick > prevTick && e.lastFireTargetId !== null) {
@@ -697,7 +812,10 @@ export class MatchAudio {
             baseLoss += before - e.hp;
             const own = kept?.has(e.typeId) === true;
             // The banner points at a base of his own before any other.
-            if (own || !ownChairHit) hitAt = { x: c.x, y: c.y };
+            if (own || !ownChairHit) {
+              hitAt = { x: c.x, y: c.y };
+              hitName = name ?? null;
+            }
             ownChairHit ||= own;
             if (me && me.techTree.superweapon.requiresStructure === e.typeId) {
               superSiteHit = `${sim.getStructureDef(e)?.name ?? 'Superweapon site'} under attack`;
@@ -714,23 +832,22 @@ export class MatchAudio {
             const name = sim.getStructureDef(e)?.name;
             this.alert('structure_online', c.x, c.y, nowMs, name ? `${name} online` : undefined);
             this.fxSink?.completed?.(c.x, c.y, e.tileW, e.tileH);
-            fx.push(() => {
-              audio.playSfx('construction_complete');
-              audio.say('structure_online');
-            });
           }
           if (!first && prevS && prevS.ownerId !== e.ownerId) fx.push(() => (byTreaty(e) ? audio.playUi('ui_notify') : audio.say('structure_captured')));
-        } else if (!first && me && prevS?.ownerId === me.id && byTreaty(e)) fx.push(() => audio.playUi('ui_alliance_broken'));
+        } else if (!first && me && prevS?.ownerId === me.id) {
+          if (byTreaty(e)) fx.push(() => audio.playUi('ui_alliance_broken'));
+          else if (!me.defeated) {
+            const taker = sim.findPlayer(e.ownerId);
+            this.alert('structure_taken', c.x, c.y, nowMs, `${sim.getStructureDef(e)?.name ?? 'Building'} captured by ${taker ? nationCalled(named(st.players), taker.id) : 'the enemy'}`);
+          }
+        }
         // A hostile superweapon structure the local player can see.
         if (me && !allied(e.ownerId) && e.complete && audible && !this.announcedSites.has(e.id)) {
           const owner = sim.findPlayer(e.ownerId);
           if (owner && owner.techTree.superweapon.requiresStructure === e.typeId) {
             this.announcedSites.add(e.id);
             this.announcedOwners.add(e.ownerId);
-            if (!first) {
-              fx.push(() => audio.say('enemy_superweapon_detected'));
-              this.alert('enemy_superweapon', c.x, c.y, nowMs);
-            }
+            if (!first) this.alert('enemy_superweapon', c.x, c.y, nowMs);
           }
         }
       }
@@ -745,8 +862,7 @@ export class MatchAudio {
         if (p.defeated || allied(p.id) || !(p.superweaponCharge > 0 || p.superweaponReady) || this.announcedOwners.has(p.id)) continue;
         this.announcedOwners.add(p.id);
         if (first) continue;
-        const text = `${p.techTree.country.name} ${p.techTree.superweapon.name} detected`;
-        fx.push(() => audio.say('enemy_superweapon_detected'));
+        const text = `${nationCalled(named(st.players), p.id)} ${p.techTree.superweapon.name} detected`;
         this.alert('enemy_superweapon', null, null, nowMs, text);
       }
     }
@@ -760,7 +876,7 @@ export class MatchAudio {
         if (!owner || ev.kind !== 'strike' || owner.techTree.superweapon.id !== ev.powerId) continue;
         const friendly = allied(ev.ownerId);
         const name = owner.techTree.superweapon.name;
-        const by = ev.ownerId === me.id ? name : friendly ? `Allied ${name}` : `${countryName(owner.countryId)} ${name}`;
+        const by = ev.ownerId === me.id ? name : friendly ? `Allied ${name}` : `${nationCalled(named(st.players), owner.id)} ${name}`;
         strikes.push({
           x: ev.x * SUBTILES_PER_TILE + SUBTILES_PER_TILE / 2,
           y: ev.y * SUBTILES_PER_TILE + SUBTILES_PER_TILE / 2,
@@ -786,11 +902,10 @@ export class MatchAudio {
     // --- events on the map --------------------------------------------------
     const eventNews = first ? [] : sim.getMapEventNews(prevTick);
     for (const n of eventNews) {
-      const line = me && !me.defeated ? mapEventLine(n, me.id, (id) => sim.findPlayer(id)?.name ?? id) : null;
+      const line = me && !me.defeated ? mapEventLine(n, me.id, (id) => whoIs(named(st.players), id)) : null;
       if (!line) continue;
       const [x, y] = [(n.x + 0.5) * SUBTILES_PER_TILE, (n.y + 0.5) * SUBTILES_PER_TILE];
       this.alert(line.call ? 'event_prize' : 'event_news', x, y, nowMs, line.text);
-      if (line.call) fx.push(() => audio.playSfx('radar_online'));
       if (n.playerId === me!.id && n.credits > 0) this.fxSink?.income?.(x, y, n.credits);
     }
 
@@ -826,13 +941,12 @@ export class MatchAudio {
         list.forEach((s, i) => {
           if (i < destroyed) {
             if (me && owner === me.id) {
-              const name = me.techTree.structures[s.typeId]?.name;
+              const name = s.name ?? me.techTree.structures[s.typeId]?.name;
               this.alert('structure_lost', s.cx, s.cy, nowMs, name ? `${name} lost` : undefined);
             } else if (me && s.audible && myKills > 0 && owner !== NEUTRAL_OWNER_ID && !allied(owner)) {
               myKills--;
               const name = sim.findPlayer(owner)?.techTree.structures[s.typeId]?.name;
               this.alert('enemy_structure_destroyed', s.cx, s.cy, nowMs, name ? `Enemy ${name} destroyed` : undefined);
-              fx.push(() => audio.playUi('ui_notify'));
             }
             if (s.audible) {
               this.heat += HEAT.structureLost;
@@ -841,7 +955,7 @@ export class MatchAudio {
                 const name = sim.findPlayer(owner)?.techTree.structures[s.typeId]?.name ?? 'Structure';
                 z.structures.set(name, (z.structures.get(name) ?? 0) + 1);
               }
-              this.fxSink?.destroyed(s.cx, s.cy, 'large', s.tileW, s.tileH, false, owner);
+              this.fxSink?.destroyed(s.cx, s.cy, 'large', s.tileW, s.tileH, false, 0, owner);
               fx.push(() => {
                 this.playAt('building_collapse', s.cx, s.cy);
                 this.blastAt('explosion_large', s.cx, s.cy, 0.9);
@@ -871,14 +985,14 @@ export class MatchAudio {
             // The last one (none left, aboard or not): income has stopped until a new one is trained.
             const left = ownEntities(sim, me.id).some((e) => e.kind === 'unit' && e.hp > 0 && e.cargoCapacity > 0);
             this.alert('harvester_lost', u.x, u.y, nowMs, left ? undefined : 'Harvester lost: income stopped');
-          } else this.alert('unit_lost', u.x, u.y, nowMs, sim.config.theatre && u.name ? `${u.name} lost` : undefined);
+          } else if (u.dear) this.alert('unit_lost', u.x, u.y, nowMs, sim.config.theatre && u.name ? `${u.name} lost` : undefined);
         }
         if (u.audible && !boarded) {
           this.heat += HEAT.unitLost;
           const z = strikeAt(u.x, u.y, SUBTILES_PER_TILE / 2, u.ownerId);
           if (z) z.units++;
-          this.fxSink?.destroyed(u.x, u.y, 'small', 1, 1, u.air);
-          fx.push(() => this.blastAt('explosion_small', u.x, u.y, 0.55, u.air, 1.1));
+          this.fxSink?.destroyed(u.x, u.y, 'small', 1, 1, u.air, u.up);
+          fx.push(() => this.blastAt('explosion_small', u.x, u.y, 0.55, u.up, 1.1));
         }
       }
     }
@@ -898,35 +1012,64 @@ export class MatchAudio {
         const friendly = allied(ev.ownerId);
         const seen = friendly || tileVisible(sx, sy);
         const local = !!me && ev.ownerId === me.id;
+        const own = callOf(owner?.techTree, ev.powerId);
         if (isSuper) {
           this.superweaponAtMs = nowMs;
           fx.push(() => audio.playSfx('superweapon_launch'));
           if (!friendly) {
             this.sirenUntilMs = nowMs + SIREN_MS;
-            fx.push(() => audio.say('enemy_superweapon_detected'));
             const sw = owner.techTree.superweapon;
-            this.alert('enemy_superweapon_fired', sx, sy, nowMs, `${countryName(owner.countryId)} ${sw.name} launched`);
+            this.alert('enemy_superweapon_fired', sx, sy, nowMs, `${nationCalled(named(st.players), owner.id)} ${sw.name} launched`);
           }
           // The damage lands on this tick (with its death blasts): the boom plays now, not 2.4 s later
           // over empty ground (polish loop 47).
-          if (ev.kind === 'strike' || ev.kind === 'damage_over_time') {
-            fx.push(() => this.blastAt('impact_heavy', sx, sy, 1, false, 1, ev.kind === 'strike' ? STRIKE_WARNING_S : 0));
+          const storm = audio.placed && isDust(owner);
+          if (own) fx.push(() => this.call(own, sx, sy, true));
+          else if (ev.kind === 'strike' || (ev.kind === 'damage_over_time' && !storm)) {
+            fx.push(() => this.blastAt('impact_heavy', sx, sy, 1, 0, 1, ev.kind === 'strike' ? STRIKE_WARNING_S : 0));
           }
           if (ev.kind === 'spawn' && local) fx.push(() => audio.say('reinforcements'));
           continue;
         }
-        if (ev.kind === 'strike') {
+        if (own) {
+          if (seen) fx.push(() => this.call(own, sx, sy, false));
+          if (ev.kind === 'spawn' && local) this.later(STRIKE_DELAY_MS, () => audio.say('reinforcements'));
+        } else if (ev.kind === 'strike') {
           if (seen) {
             fx.push(() => {
-              this.playAt('jet_pass', sx, sy, true);
+              this.playAt('jet_pass', sx, sy, PLANES_UP);
               this.blastAt('explosion_large', sx, sy, 0.8);
             });
           }
         } else if (ev.kind === 'spawn') {
-          if (seen) fx.push(() => this.playAt('jet_pass', sx, sy, true));
+          if (seen) fx.push(() => this.playAt('jet_pass', sx, sy, PLANES_UP));
           if (local) this.later(STRIKE_DELAY_MS, () => audio.say('reinforcements'));
         }
       }
+    }
+
+    // A dust storm blows for as long as it lasts, where it can be seen.
+    for (const z of sim.getPowerZones()) {
+      const owner = sim.findPlayer(z.ownerId);
+      const look = callOf(owner?.techTree, z.powerId)?.look;
+      if (look?.kind === 'wave') {
+        const lasts = z.superweaponTicks ?? 0;
+        const start = z.untilTick - lasts;
+        if (!allied(z.ownerId) && !tileVisible((z.x + 0.5) * SUBTILES_PER_TILE, (z.y + 0.5) * SUBTILES_PER_TILE)) continue;
+        // Their engines never stop while they last: one is falling, the next is already on its way.
+        audio.holdInWorld(`wave ${z.ownerId}`, 'drone_engine', z.x + 0.5, z.y + 0.5, WAVE.up, { level: WAVE.level * Math.min(1, (z.untilTick - st.tick) / WAVE.fallTicks), rate: WAVE.rate });
+        waveFalls(look, lasts).forEach((at, i) => {
+          if (start + at <= prevTick || start + at > st.tick) return;
+          const [ox, oy] = waveSpot(i);
+          fx.push(() => this.blastAt('explosion_large', (z.x + 0.5 + ox * z.radiusTiles) * SUBTILES_PER_TILE, (z.y + 0.5 + oy * z.radiusTiles) * SUBTILES_PER_TILE, 0.7, 0, 0.85));
+        });
+        continue;
+      }
+      if (!isDust(owner) || owner?.techTree.superweapon.id !== z.powerId) continue;
+      const [sx, sy] = [(z.x + 0.5) * SUBTILES_PER_TILE, (z.y + 0.5) * SUBTILES_PER_TILE];
+      const age = (z.superweaponTicks ?? 0) - (z.untilTick - st.tick);
+      const swell = Math.max(0, Math.min(1, age / DUST.riseTicks, (z.untilTick - st.tick) / DUST.fallTicks));
+      if (allied(z.ownerId) || tileVisible(sx, sy)) audio.holdInWorld(`storm ${z.ownerId}`, 'wind_open', z.x + 0.5, z.y + 0.5, 1, { level: DUST.level * swell, rate: DUST.rate });
     }
 
     // --- players ------------------------------------------------------------
@@ -936,13 +1079,7 @@ export class MatchAudio {
       if (me.radarOnline && !prevMe.radarOnline) fx.push(() => audio.playSfx('radar_online'));
       if (me.lowPower && !prevMe.lowPower) {
         this.alert('low_power', null, null, nowMs);
-        fx.push(() => {
-          audio.playSfx('power_down');
-          audio.say('low_power');
-        });
       }
-      if (me.unitsLost > prevMe.unitsLost && !me.defeated) fx.push(() => audio.say('unit_lost'));
-      if (me.structuresLost > prevMe.structuresLost) fx.push(() => audio.say('structure_lost'));
       if (me.unitsProduced > prevMe.unitsProduced) {
         let n = me.unitsProduced - prevMe.unitsProduced;
         // Name the unit when one is ready: a new own unit this tick (not one leaving a transport).
@@ -966,13 +1103,9 @@ export class MatchAudio {
         if (n > 0) {
           const one = n === 1 ? at : null;
           this.alert('unit_ready', one?.x ?? null, one?.y ?? null, nowMs, n === 1 && name ? `${name} ready` : undefined, n);
-          fx.push(() => audio.say('unit_ready'));
         }
       }
-      if (me.superweaponReady && !prevMe.superweaponReady) {
-        fx.push(() => audio.say('superweapon_ready'));
-        this.alert('superweapon_ready', null, null, nowMs);
-      }
+      if (me.superweaponReady && !prevMe.superweaponReady) this.alert('superweapon_ready', null, null, nowMs);
       // Support powers only: the superweapon has its own voice line.
       if (!me.defeated && me.powerCooldowns.some((left, i) => left === 0 && prevMe.powerCooldowns[i] > 0)) fx.push(() => audio.playUi('ui_power_ready'));
       // A nation beside us that was not before. Not a change of our own allianceId: that is the lowest
@@ -997,7 +1130,7 @@ export class MatchAudio {
         if (!prev) continue;
         if (p.leaveAtTick >= 0 && prev.leaveAtTick < 0 && prev.allianceId === me.allianceId) fx.push(() => audio.say('ally_leaving'));
         // Playtest 5: an ally's base fell with no word. Warn while it is hit, and say when it falls.
-        const name = getCountry(p.countryId)?.name || p.name;
+        const name = nationCalled(named(st.players), p.id);
         if (p.defeated && !prev.defeated && !me.defeated) {
           if (prev.allianceId === me.allianceId) this.alert('ally_defeated', p.spawn.x * SUBTILES_PER_TILE, p.spawn.y * SUBTILES_PER_TILE, nowMs, `Ally ${name} defeated`);
           else this.alert('enemy_defeated', null, null, nowMs, `${name} defeated`);
@@ -1005,7 +1138,7 @@ export class MatchAudio {
         const hitAtAlly = allyHit.get(p.id);
         if (hitAtAlly && !p.defeated && nowMs - (this.allyAttackAtMs.get(p.id) ?? -Infinity) >= ALLY_ATTACK_THROTTLE_MS) {
           this.allyAttackAtMs.set(p.id, nowMs);
-          this.alert('ally_attack', hitAtAlly.x, hitAtAlly.y, nowMs, `Ally ${name} under attack`);
+          this.alert('ally_attack', hitAtAlly.x, hitAtAlly.y, nowMs, `Ally ${name} under attack`, 1, !!sim.config.theatre);
         }
         if (p.superweaponReady === false && prev.superweaponReady && !allied(p.id)) {
           // Hostile superweapon spent (fired): the PowerEvent path above also covers it when it resolves.
@@ -1021,10 +1154,6 @@ export class MatchAudio {
         const before = this.proposals ? this.proposals[from * n + me.index] : 0;
         if (v > st.tick && v !== before) {
           this.alert('alliance_proposal', null, null, nowMs);
-          fx.push(() => {
-            audio.playUi('ui_notify');
-            audio.say('alliance_proposal');
-          });
         }
       }
     }
@@ -1035,7 +1164,6 @@ export class MatchAudio {
       const stalled = sim.getProductionQueues(me.id).some((q) => q.waitingForFunds);
       if (!first && stalled && !this.stalled) {
         this.alert('production_stalled', null, null, nowMs);
-        fx.push(() => audio.say('insufficient_funds'));
       }
       this.stalled = stalled;
     }
@@ -1053,11 +1181,7 @@ export class MatchAudio {
       // The superweapon site is named (and the alert points at it) so Space jumps to it in time.
       const at = superSiteAt ?? hitAt;
       if (this.raises(nowMs, baseLoss, ownChairHit)) {
-        this.alert('base_attack', at?.x ?? null, at?.y ?? null, nowMs, superSiteHit ?? undefined);
-        fx.push(() => {
-          audio.playSfx('alarm');
-          audio.say('base_under_attack');
-        });
+        this.alert('base_attack', at?.x ?? null, at?.y ?? null, nowMs, superSiteHit ?? (hitName ? `${hitName} under attack` : undefined));
       }
     }
     // Early warning: a hostile force closing on the base, before anything is hit.
@@ -1076,10 +1200,6 @@ export class MatchAudio {
         this.sightedAtMs = nowMs;
         this.sirenUntilMs = nowMs + SIREN_MS;
         this.alert('major_attack', major.x, major.y, nowMs, major.text);
-        fx.push(() => {
-          audio.playSfx('alarm');
-          audio.say('warning');
-        });
       }
       this.majorAtMs = nowMs;
     }
@@ -1089,22 +1209,19 @@ export class MatchAudio {
     if (!first && (closing || defenceFiredAt) && nowMs - this.sightedAtMs >= SIGHTED_THROTTLE_MS) {
       this.sightedAtMs = nowMs;
       const at = closing ? threatAt : (defenceFiredAt ?? threatAt);
-      this.alert('enemy_sighted', at?.x ?? null, at?.y ?? null, nowMs);
-      if (this.raises(nowMs, 0, false)) fx.push(() => audio.playSfx('alarm'));
+      this.alert('enemy_sighted', at?.x ?? null, at?.y ?? null, nowMs, undefined, 1, !this.raises(nowMs, 0, false));
     }
     this.threatCount = threat;
     // Own combat units taking fire away from the base (the first hit after a quiet spell).
-    if (!first && ownUnitHit) {
+    if (!first && unitHitAt) {
       if (nowMs - this.unitHitAtMs >= UNITS_HIT_QUIET_MS) {
-        this.alert('units_attack', unitHitAt?.x ?? null, unitHitAt?.y ?? null, nowMs);
-        if (!ownStructureHit && this.raises(nowMs, 0, ownChairUnitHit)) fx.push(() => audio.playSfx('alarm'));
+        this.alert('units_attack', unitHitAt.x, unitHitAt.y, nowMs, undefined, 1, ownStructureHit || !this.raises(nowMs, 0, ownChairUnitHit));
       }
       this.unitHitAtMs = nowMs;
-      this.heat += HEAT.hit;
     }
+    if (!first && ownUnitHit) this.heat += HEAT.hit;
     if (!first && harvesterHit) {
       this.alert('harvester_attack', harvesterAt?.x ?? null, harvesterAt?.y ?? null, nowMs);
-      fx.push(() => audio.say('harvester_under_attack'));
     }
 
     this.wail(nowMs, ownStructures[0]);
@@ -1143,7 +1260,14 @@ export class MatchAudio {
     this.seenHp = seenHp;
     for (const p of st.players) this.players.set(p.id, snapPlayer(p));
     // The end-of-match tick plays only the sting and the result line.
-    if (!endedNow) for (const f of fx) f();
+    const cues = this.cues.splice(0);
+    if (endedNow) return;
+    for (const f of fx) f();
+    for (const { ui, sfx, say } of cues) {
+      if (ui) audio.playUi(ui);
+      if (sfx) audio.playSfx(sfx);
+      if (say) audio.say(say);
+    }
   }
 
   /** The large force in sight that closes on the base: where it is and what to say of it. Null without one. */
@@ -1172,7 +1296,7 @@ export class MatchAudio {
     if (n < MAJOR_MIN_UNITS) return null;
     const [only] = owners;
     const nation = owners.size === 1 ? this.sim.findPlayer(only) : undefined;
-    return { x: x / n, y: y / n, text: `${nation ? `${countryName(nation.countryId)}: major` : 'Major'} attack from the ${compassName(x - bx, y - by)}` };
+    return { x: x / n, y: y / n, text: `${nation ? `${nationCalled(named(this.sim.state.players), nation.id)}: major` : 'Major'} attack from the ${compassName(x - bx, y - by)}` };
   }
 
   private structureVisible(e: Entity, vis: Uint8Array, W: number, H: number): boolean {
@@ -1186,33 +1310,38 @@ export class MatchAudio {
     return false;
   }
 
-  /** Weapon report for a unit that fired this tick (class from its category and weapon stats). */
   /** A base defence's shot: machine gun for small arms, rocket for missiles. */
   private defenceWeapon(e: Entity, c: { x: number; y: number }): void {
     const w = this.sim.getStructureDef(e)?.weapon;
     if (!w) return;
+    const own = batteryOf(this.sim.findPlayer(e.ownerId)?.techTree, e.typeId);
+    if (own) return this.report(own, c.x, c.y, 0);
     this.playAt(w.warhead === 'small_arms' ? 'weapon_vehicle_mg' : 'weapon_rocket', c.x, c.y);
   }
 
-  private weapon(e: Entity): void {
+  /** The class of what it fired at. What that shot destroyed is gone from the simulation, so it is asked of the last tick. */
+  private firedAtClass(e: Entity): DamageClass | null {
+    if (e.lastFireTargetId === null) return null;
+    const target = this.sim.getEntity(e.lastFireTargetId);
+    return target ? damageClassOf(this.sim, target) : (this.units.get(e.lastFireTargetId)?.armour ?? (this.structures.has(e.lastFireTargetId) ? 'structure' : null));
+  }
+
+  /** Weapon report for a unit that fired this tick. */
+  private weapon(e: Entity, at: DamageClass | null): void {
     const def = this.sim.getUnitDef(e);
     const w = def?.weapon;
     if (!def || !w) return;
-    let id: SfxId;
-    if (def.category === 'aircraft') id = 'weapon_heli_gun';
-    else if (def.category === 'naval') id = 'weapon_naval_gun';
-    else if (def.category === 'infantry') id = w.targets.includes('air') || w.damage >= 40 ? 'weapon_rocket' : 'weapon_rifle';
-    else if (w.splashTiles >= 1 || w.rangeTiles >= 8) id = 'weapon_artillery';
-    else if (w.cooldownTicks <= 16) id = 'weapon_vehicle_mg';
-    else id = 'weapon_tank_cannon';
-    const air = e.layer === 'air';
-    this.playAt(id, e.x, e.y, air);
+    const target = e.lastFireTargetId === null ? undefined : this.sim.getEntity(e.lastFireTargetId);
+    const fired = firedOf(this.sim, e, at);
+    // A drone let go: the scream that follows is its own (audio/running.ts).
+    if (w.sends) this.playAt('thunk', e.x, e.y, 0, { gain: 0.5, rate: 1.5 });
+    if (!fired) return;
+    if (fired.heard) this.report(fired.heard, e.x, e.y, this.upOf(e));
     // Splash weapons: impact at the target (in 3D, game3d/soundstage.ts plays every impact as its shell lands).
     if (w.splashTiles >= 1 && !this.audio.placed) {
-      const t = e.lastFireTargetId === null ? undefined : this.sim.getEntity(e.lastFireTargetId);
-      const c = t ? entityCenter(t) : e.lastFireAim;
+      const c = target ? entityCenter(target) : e.lastFireAim;
       if (c) {
-        this.later(IMPACT_DELAY_MS, () => this.playAt('explosion_small', c.x, c.y, false, 0.8));
+        this.later(IMPACT_DELAY_MS, () => this.playAt('explosion_small', c.x, c.y, 0, { gain: 0.8 }));
       }
     }
   }

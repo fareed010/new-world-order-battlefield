@@ -44,6 +44,9 @@ export class Launches {
       fan: (b, m, t) => this.fan(b, m, t),
       flares: (b, m, t) => this.flares(b, m, t),
       canisters: (b, m, t) => this.canisters(b, m, t),
+      signal: (b, m, t) => this.signal(b, m, t),
+      pairs: rockets,
+      drones: rockets,
     };
   }
 
@@ -69,10 +72,11 @@ export class Launches {
       this.ty = b.y + FLOOR + SEAT.cells.y + SEAT.cells.half + way.up - Math.cos(way.lean) * SEAT.cells.half;
       return;
     }
-    const x = sx + (drill === 'rack' ? SEAT.rack.x : 0) + way.along;
+    const seat = drill === 'rack' || drill === 'drones' ? SEAT[drill] : null;
+    const x = sx + (seat?.x ?? 0) + way.along;
     this.tx = b.x + x * c - sz * k;
     this.tz = b.z + x * k + sz * c;
-    this.ty = b.y + FLOOR + sy + (drill === 'rack' ? SEAT.rack.y : 0) + way.up;
+    this.ty = b.y + FLOOR + sy + (seat?.y ?? 0) + way.up;
   }
 
   private rockets(b: Post, m: Mechanism, t: number): void {
@@ -80,7 +84,7 @@ export class Launches {
     const { lights, smoke } = this;
     const { windX, windZ } = this.ctx.env;
     const heavy = drill === 'rocket';
-    const big = heavy ? 1 : drill === 'rack' ? 0.42 : 0.36;
+    const big = heavy ? 1 : drill === 'pairs' ? 0.6 : drill === 'rack' ? 0.42 : 0.36;
     const n = Math.round(smoke.puffs * (heavy ? 3 : 2.6));
     const hang = m.lasts - m.shots[m.shots.length - 1].at - FLIGHT_S;
     let blaze = 0;
@@ -196,6 +200,27 @@ export class Launches {
     }
     lights.glow(b.x, top, b.z, 0.8, 1.2 * k, 3.4 * k, 5 * k);
     lights.pool(b.x, b.z, 3.6, on * (0.3 + 4 * lights.dark));
+  }
+
+  /** The dish calls: rings of light run up from the feed, two and a pause. No smoke, as nothing leaves, and no beam comes back. */
+  private signal(b: Post, m: Mechanism, t: number): void {
+    const { lights } = this;
+    const top = b.y + FLOOR + SEAT.uplink.y;
+    if (t >= m.fires) return;
+    const on = Math.min(1, t * 5) * Math.min(1, (m.fires - t) * 3);
+    const beat = fract(t / 0.75);
+    const k = on * Math.max(Math.exp(-beat * 9), 0.8 * Math.exp(-Math.abs(beat - 0.28) * 14));
+    lights.glow(b.x, top, b.z, 0.55, 1.2 * k, 3.4 * k, 5 * k);
+    for (let i = 0; i < 3; i++) {
+      const up = fract(t / 0.75 + i / 3);
+      const f = on * (1 - up) ** 2;
+      for (let j = 0; j < 16; j++) {
+        const a = (j / 16) * TAU;
+        const r = 0.12 + up * 0.5;
+        lights.glow(b.x + Math.cos(a) * r, top + 0.1 + up * 2.2, b.z + Math.sin(a) * r, 0.1, 0.5 * f, 1.8 * f, 2.8 * f);
+      }
+    }
+    lights.pool(b.x, b.z, 2.4, k * (0.1 + 2 * lights.dark));
   }
 
   /** A jagged line of light. */

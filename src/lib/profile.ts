@@ -10,7 +10,7 @@ import { isBaseUnitId } from '@/config/units';
 import { isAIDifficultyId, type AIDifficultyId, type CountryId } from '@/shared/types';
 import { generateCallSign, sanitizeCallSign } from './callSign';
 import { SKIRMISH_PARTNER_IDS, isSkirmishMode, type SkirmishMode } from './skirmish';
-import { isObject, localStore } from './localStore';
+import { isObject, localStore, validTime } from './localStore';
 
 export { generateCallSign, sanitizeCallSign } from './callSign';
 
@@ -42,6 +42,8 @@ export interface LastSkirmish extends Conditions {
   partners?: Array<{ countryId: CountryId | 'random'; difficulty: AIDifficultyId }>;
   /** Events on the map; absent = on. */
   mapEvents?: false;
+  /** FPV drones; absent = on. */
+  drones?: false;
 }
 
 export interface ProfilePrefs {
@@ -96,7 +98,7 @@ const nation = (v: unknown): CountryId | null => (typeof v === 'string' && isPla
 
 function validEmblem(raw: unknown): EmblemOverride {
   if (!isObject(raw)) return { seed: 0 };
-  const out: EmblemOverride = { seed: Number.isInteger(raw.seed) ? (raw.seed as number) : 0 };
+  const out: EmblemOverride = { seed: Number.isSafeInteger(raw.seed) ? (raw.seed as number) : 0 };
   if ((EMBLEM_FRAMES as readonly unknown[]).includes(raw.frame)) out.frame = raw.frame as EmblemFrame;
   if ((EMBLEM_DEVICES as readonly unknown[]).includes(raw.device)) out.device = raw.device as EmblemDevice;
   if (Number.isInteger(raw.tone) && (raw.tone as number) >= 0 && (raw.tone as number) < 16) out.tone = raw.tone as number;
@@ -132,6 +134,7 @@ function validSkirmish(raw: unknown): LastSkirmish | null {
     ...(isSkirmishMode(raw.mode) && raw.mode !== 'ffa' ? { mode: raw.mode } : {}),
     ...(partners.length ? { partners } : {}),
     ...(raw.mapEvents === false ? { mapEvents: false } : {}),
+    ...(raw.drones === false ? { drones: false } : {}),
     ...(isWeather(raw.weather) ? { weather: raw.weather } : {}),
     ...(isDayTime(raw.time) ? { time: raw.time } : {}),
   };
@@ -155,11 +158,11 @@ function validate(raw: unknown): Profile | null {
       skirmishSpeedPct: SPEEDS_PCT.includes(p.skirmishSpeedPct as number) ? (p.skirmishSpeedPct as number) : DEFAULT_PREFS.skirmishSpeedPct,
       letterShortcuts: typeof p.letterShortcuts === 'boolean' ? p.letterShortcuts : DEFAULT_PREFS.letterShortcuts,
     },
-    createdAt: Number.isFinite(raw.createdAt) ? (raw.createdAt as number) : 0,
+    createdAt: validTime(raw.createdAt),
   };
 }
 
-const store = localStore<Profile>(PROFILE_KEY, freshProfile, validate);
+export const profileStore = localStore<Profile>(PROFILE_KEY, freshProfile, validate);
 
 /** Whether a profile existed before this page load (the invite landing auto-joins only then, D8). */
 const existedAtLoad: boolean = (() => {
@@ -183,7 +186,7 @@ function writeLegacy(name: string) {
 
 /** The profile (generated and stored on first use). Safe in render: never notifies. */
 export function loadProfile(): Profile {
-  return store.get();
+  return profileStore.get();
 }
 
 export type ProfilePatch = Partial<Omit<Profile, 'v' | 'prefs' | 'emblem'>> & { prefs?: Partial<ProfilePrefs>; emblem?: Partial<EmblemOverride> };
@@ -200,9 +203,15 @@ export function saveProfile(patch: ProfilePatch): Profile {
     prefs: { ...prev.prefs, ...(patch.prefs ?? {}) },
     emblem: patch.emblem ? validEmblem({ ...prev.emblem, ...patch.emblem }) : prev.emblem,
   };
-  store.set(next);
+  profileStore.set(next);
   writeLegacy(next.callSign);
   return next;
+}
+
+/** Another whole profile, already validated (a restored record). */
+export function replaceProfile(next: Profile): void {
+  profileStore.set(next);
+  writeLegacy(next.callSign);
 }
 
 export function resetProfile() {
@@ -211,11 +220,11 @@ export function resetProfile() {
   } catch {
     /* ignore */
   }
-  store.reset();
+  profileStore.reset();
 }
 
-export const subscribeProfile = store.subscribe;
-export const getProfileSnapshot = (): Profile => store.get();
+export const subscribeProfile = profileStore.subscribe;
+export const getProfileSnapshot = (): Profile => profileStore.get();
 /** Server render / hydration value: a fixed placeholder (the real profile is device-local). */
 const SERVER_PROFILE: Profile = {
   v: 1,

@@ -1,7 +1,7 @@
 /** What a unit model is: how to build it, where its working parts are, and how it moves. Lengths in metres. */
 
 import type { DataTexture } from 'three';
-import type { Army } from '../armies';
+import { ARMIES, type Army } from '../armies';
 import type { UnitMotion } from '../../contract';
 import type { Kit, P3 } from '../kit';
 import type { UnitLook } from '../shader';
@@ -92,9 +92,15 @@ export interface UnitModel {
   /** The extent of the hull that others keep clear of, in metres: back, front, half the width. Without it the model is measured. */
   hull?: readonly [number, number, number];
   build(k: Kit): void;
-  /**
-   * How each army builds this type, where they differ. Only the shape can: everything the game goes by is in the
-   * fields above and the same for all.
-   */
-  armies?: Readonly<Record<Army, (k: Kit) => void>>;
 }
+
+/** One unit type as each army has it. An army's machine may differ in everything: shape, size, muzzle, eye, motion. */
+export type ByArmy = Readonly<Record<Army, UnitModel>>;
+
+const each = (of: (army: Army) => UnitModel): ByArmy => Object.fromEntries(ARMIES.map((army) => [army, of(army)])) as Record<Army, UnitModel>;
+
+/** Every army has the same one. */
+export const alike = (model: UnitModel): ByArmy => each(() => model);
+
+/** Every army builds its own on the same measures: size, gun, seat and motion are `base`'s. */
+export const builtBy = (base: Omit<UnitModel, 'build'>, builds: Readonly<Record<Army, UnitModel['build']>>): ByArmy => each((army) => ({ ...base, build: builds[army] }));

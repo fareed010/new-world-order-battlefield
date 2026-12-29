@@ -15,13 +15,15 @@
 import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, RepeatWrapping, Vector3, type Texture } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { COUNTRIES, COUNTRY_IDS } from '@/config/countries';
+import { AIR_GUARD } from '@/config/arsenal';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import { THEATRE_UNITS } from '@/config/theatre/forces';
 import type { DeathFx, Frame, ModuleContext, UnitPose, UnitVisuals, ViewState } from '../contract';
+import { flightUp } from '../drawnAt';
 import { lookTurn, pointOnUnit } from '../unitPoint';
-import { ARMIES } from './armies';
+import { ARMIES, armyOf } from './armies';
 import { Units } from './index';
-import { MODELS } from './models';
+import { MODELS, modelFor, shapesOf } from './models';
 import { noiseTexture } from './noise';
 
 const CENTRE = 64;
@@ -41,7 +43,7 @@ interface Extra {
   hp?: number;
 }
 
-const defs = new Map<string, UnitDefinition>([...Object.values(BASE_UNITS), ...Object.values(THEATRE_UNITS), ...Object.values(COUNTRIES).flatMap((c) => c.exclusiveUnits)].map((u) => [u.id, u]));
+const defs = new Map<string, UnitDefinition>([...Object.values(BASE_UNITS), AIR_GUARD, ...Object.values(THEATRE_UNITS), ...Object.values(COUNTRIES).flatMap((c) => c.exclusiveUnits)].map((u) => [u.id, u]));
 const categories = new Map<string, string>([...defs.values()].map((u) => [u.id, u.category]));
 const homes = new Map(COUNTRY_IDS.flatMap((id, i) => COUNTRIES[id].exclusiveUnits.map((u): [string, number] => [u.id, i])));
 
@@ -81,7 +83,7 @@ function lineup(only: string | null): Extra[] {
 
 /** One column per army: tanks behind, soldiers before them. */
 function armies(only: string | null, gap: number): Extra[] {
-  const own = Object.keys(MODELS).filter((t) => MODELS[t].armies && (!only || only.split(',').includes(t)));
+  const own = Object.keys(MODELS).filter((t) => shapesOf(t).length > 1 && (!only || only.split(',').includes(t)));
   const out: Extra[] = [];
   let z = 0;
   for (const types of [own.filter((t) => categories.get(t) === 'infantry'), ...own.filter((t) => categories.get(t) !== 'infantry').map((t) => [t])]) {
@@ -109,9 +111,9 @@ function formation(n: number): Extra[] {
 export function showcase(real: ModuleContext, name: string): UnitVisuals {
   const q = new URLSearchParams(window.location.search);
   const num = (key: string, or: number) => Number(q.get(key) ?? or);
-  const single = MODELS[name];
   const act = q.get('act') ?? (name === 'march' ? 'move' : 'idle');
   const nationParam = COUNTRY_IDS.findIndex((id) => id === q.get('nation'));
+  const single = modelFor(name, armyOf(COUNTRY_IDS[nationParam >= 0 ? nationParam : (homes.get(name) ?? COUNTRY_IDS.indexOf('iran'))]));
   const list: Extra[] = single && q.has('squad')
     ? Array.from({ length: num('squad', 6) }, (_, i) => ({ id: i + 1, typeId: name, x: (i % 3) * 0.02, z: 0, facing: 0, nation: nationParam >= 0 ? nationParam : COUNTRY_IDS.indexOf('iran') }))
     : single
@@ -172,7 +174,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   const step = () => {
     tick++;
     if (act === 'die' && (tick - START) % every === 40) {
-      for (const e of entities) deaths.push({ x: e.x, y: e.y, size: 'small', tileW: 1, tileH: 1, air: e.layer === 'air', bornMs: performance.now() });
+      for (const e of entities) deaths.push({ x: e.x, y: e.y, size: 'small', tileW: 1, tileH: 1, air: e.layer === 'air', up: flightUp(e), bornMs: performance.now() });
       shown = [];
     }
     if ((tick - START) % every === 0) {
@@ -220,7 +222,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   const gaze = new Vector3();
   /** As the camera module sits in a unit. */
   const sit = ({ camera, view: out }: Frame) => {
-    const a = units.anchors(name);
+    const a = units.anchors(entities[0]);
     if (!a || !units.pose(1, seat)) return;
     const look = seat.yaw + MathUtils.degToRad(num('aim', 0));
     eyes.lookYaw = look;
@@ -247,7 +249,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     const far = num('far', single ? r * (foot ? 3.7 : 3) : name === 'lineup' ? 13 : name === 'armies' ? 11 : 18);
     const turn = MathUtils.degToRad(num('turn', single ? 38 : 90));
     const tilt = MathUtils.degToRad(num('tilt', single ? 18 : 32));
-    const air = single && (single.motion === 'jet' || single.motion === 'helicopter') ? 1.6 : 0;
+    const air = single ? flightUp(first) : 0;
     const up = air + num('up', single ? r * (foot ? 0.8 : 0.28) : 0);
     const side = num('side', 0);
     const look = new Vector3(cx - Math.sin(turn) * side, up, cz + Math.cos(turn) * side);
@@ -265,13 +267,13 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     ready: units.ready.then(() => {
       for (const l of list) units.warm(l.typeId, COUNTRY_IDS[l.nation]);
     }),
-    anchors: (t) => units.anchors(t),
+    anchors: (u) => units.anchors(u),
     get aftermath() {
       return units.aftermath;
     },
     mourns: (d) => units.mourns(d),
     pose: (id, out) => units.pose(id, out),
-    sizeOf: (t) => units.sizeOf(t),
+    sizeOf: (u) => units.sizeOf(u),
     update(frame) {
       owed += frame.dt * TICKS_PER_SECOND;
       while (owed >= 1) {

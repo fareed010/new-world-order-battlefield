@@ -65,7 +65,8 @@ export interface DifficultyProfile {
   /**
    * Longest weapon range (tiles) of a combat unit the AI builds; 0 = no limit. Polish loop 34: Easy
    * fielded Artillery / Volna batteries (range 10-11, splash) that outranged the Gun Turret (range 6)
-   * Field Orders teach a newcomer to build.
+   * Field Orders teach a newcomer to build. With MatchConfig.nativeArms it holds only guns that fire in an arc: soldiers and
+   * helicopters of some nations reach further, and an AI without them has no answer to tanks.
    */
   maxUnitRangeTiles: number;
   /**
@@ -389,8 +390,11 @@ export const BIG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
 export const FINAL_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   easy: { ...BIG_AI_DIFFICULTIES.easy },
   medium: { ...BIG_AI_DIFFICULTIES.medium, starves: true, pressPct: 200, siege: { fromTick: MINUTE * 7, most: 8 } },
-  normal: { ...BIG_AI_DIFFICULTIES.normal, starves: true, pressPct: 200 },
-  hard: { ...BIG_AI_DIFFICULTIES.hard, starves: true, pressPct: 200, pressLeastPct: 200, extraHarvesters: 2, thinkIntervalTicks: 7 },
+  // Fewer, larger waves than Regular's: with ten every two minutes it won 58% of 100 matches against Regular, with these 67%. A larger
+  // army cap changed nothing. One more harvester: 76% of 100.
+  normal: { ...BIG_AI_DIFFICULTIES.normal, starves: true, pressPct: 200, firstWave: 14, waveIntervalTicks: (MINUTE * 5) / 2, extraHarvesters: 1 },
+  // The same two means against that Seasoned: 48% of 100 without them, 61% with the harvesters, 66% with the waves, 72% with both.
+  hard: { ...BIG_AI_DIFFICULTIES.hard, starves: true, pressPct: 200, pressLeastPct: 200, firstWave: 18, waveIntervalTicks: (MINUTE * 5) / 2, extraHarvesters: 4, thinkIntervalTicks: 7 },
 };
 
 /** A wave of at least AI_FORM_UP_LEAST gathers in a line this far (tiles) from its target, so many abreast, and attacks together. */
@@ -416,9 +420,43 @@ export const AI_PRESS_DEFENCE_UNITS = 2;
 /** DifficultyProfile.starves: a rival without a refinery or a harvester for so long is finished. */
 export const AI_STARVED_TICKS = MINUTE * 3;
 
+/**
+ * Where only computers play. Two Recruits sat behind full army caps with $10,000 banked, and 154 of 200 of their matches were undecided
+ * at 30 minutes; with an all-in attack they end. Against a person Recruit makes none: a slow beginner won 22% of 320 instead of 39%.
+ */
+const AMONG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
+  ...FINAL_AI_DIFFICULTIES,
+  easy: { ...FINAL_AI_DIFFICULTIES.easy, finishes: true, starves: true, pressPct: 200 },
+};
+
+/**
+ * Three sides or more (AIController.worthAttacking). A nation's strength is the price of its armed units and so much for each building;
+ * percentages are of the average over the nations still in the war.
+ */
+export const AI_BUILDING_STRENGTH = 100;
+/** Weaker than this it gets no new wave, and below the second number those at its base go home. */
+export const AI_SPARE_PCT = 80;
+export const AI_BREAK_OFF_PCT = 70;
+/** From this strength on the leader is everybody's first target... */
+export const AI_LEADER_PCT = 115;
+/** ...but nobody joins this many others: a party of so many units within so many tiles of the start counts. */
+export const AI_CROWD = 2;
+export const AI_SIEGE_UNITS = 4;
+export const AI_SIEGE_TILES = 18;
+/** The turn passes to the next rival this often. */
+export const AI_TURN_TICKS = MINUTE * 2;
+/** From here on the strongest may finish the weak, or the war would not end. */
+export const AI_FINISH_WEAK_TICK = MINUTE * 12;
+
 /** The profiles a match with these settings plays by. */
-export function aiProfiles(config: { steadyWar?: boolean; lastingOre?: boolean; bigFights?: boolean; finalRules?: boolean }): Record<AIDifficulty, DifficultyProfile> {
-  if (config.finalRules === true) return FINAL_AI_DIFFICULTIES;
+export function aiProfiles(config: {
+  steadyWar?: boolean;
+  lastingOre?: boolean;
+  bigFights?: boolean;
+  finalRules?: boolean;
+  players?: readonly { control?: 'human' | 'ai' }[];
+}): Record<AIDifficulty, DifficultyProfile> {
+  if (config.finalRules === true) return config.players?.every((p) => p.control === 'ai') ? AMONG_AI_DIFFICULTIES : FINAL_AI_DIFFICULTIES;
   if (config.bigFights === true) return BIG_AI_DIFFICULTIES;
   if (config.lastingOre === true) return LASTING_AI_DIFFICULTIES;
   return config.steadyWar === true ? STEADY_AI_DIFFICULTIES : AI_DIFFICULTIES;
@@ -500,3 +538,56 @@ export const AI_PARTNER_HOME_GUARD = 4;
 export const AI_PARTNER_JOIN_INTERVAL_TICKS = TICK_RATE_HZ * 20;
 /** ...and only with at least this many spare units. */
 export const AI_PARTNER_JOIN_MIN_UNITS = 3;
+
+/** With `nativeArms`, once an enemy aircraft has been in sight: one air defence vehicle for so many other armed units, or part of so many. */
+export const AI_UNITS_PER_AIR_GUARD = 10;
+/** With `drones`, not before so many ticks after the last one: it cannot fire at the ground, and whoever lost one for every cheap drone in sight had no money left for an army. */
+export const AI_AIR_GUARD_AGAIN_TICKS = TICK_RATE_HZ * 120;
+/** With `nativeArms`, an army cap (maxArmy, capArmyAtWave) counts so much money as one unit: about what one costs on average over the nations. */
+export const AI_ARMY_UNIT_PRICE = 270;
+/** One that has nothing to fire at stays this near to a unit of its wave. */
+export const AI_ESCORT_TILES = 4;
+
+/**
+ * FPV drones (MatchConfig.drones, src/engine/ai/DroneForce.ts), by level: the most Drone Teams it keeps, and whether it sends drones at
+ * harvesters as well as at armed vehicles. Null = it has none. The simulation allows one with the Radar, three with the Tech Center.
+ */
+export const AI_DRONES: Readonly<Record<AIDifficulty, { readonly teams: number; readonly harvesters: boolean } | null>> = {
+  easy: null,
+  medium: { teams: 1, harvesters: false },
+  normal: { teams: 2, harvesters: true },
+  hard: { teams: 3, harvesters: true },
+};
+/** The army comes first: so many other armed units for each team. */
+export const AI_DRONE_ARMY = 14;
+/**
+ * A launch leaves this much in the bank. An AI spends its money as it comes, so it keeps the price of a launch from other units while there
+ * is something worth it, as it does for an air defence vehicle.
+ */
+export const AI_DRONE_BANK = 150;
+/** The next launch of an order has to be paid for by so long before the team is ready. */
+export const AI_DRONE_SOON_TICKS = TICK_RATE_HZ * 2;
+/** A launch goes only where so many of a hundred would arrive, by the drone guns that its nation knows of. */
+export const AI_DRONE_LEAST_PCT = 45;
+/**
+ * Where a team waits: among those at home (AI_DRONE_HOME_TILES), or alone this far behind the middle of its base; while a wave of at least
+ * AI_DRONE_FRONT_UNITS is out, so far behind the middle of that instead, where its guns still cover it. It is sent there when it is further
+ * away than AI_DRONE_STRAY_TILES, and walks at most AI_DRONE_WALK_TILES further than it could reach from there.
+ */
+export const AI_DRONE_POST_TILES = 5;
+export const AI_DRONE_BEHIND_TILES = 10;
+export const AI_DRONE_FRONT_UNITS = 5;
+export const AI_DRONE_STRAY_TILES = 5;
+export const AI_DRONE_WALK_TILES = 6;
+/** It is found: a hostile gun in sight this near, or it was hit this recently. */
+export const AI_DRONE_FOUND_TILES = 10;
+export const AI_DRONE_FOUND_TICKS = TICK_RATE_HZ * 5;
+/** At home it waits with its nation's armed land units that stand so near to the base, so far behind them; with fewer than AI_DRONE_COMPANY behind the base. */
+export const AI_DRONE_HOME_TILES = 14;
+export const AI_DRONE_SHELTER_TILES = 2;
+/** So many armed friends so near, or one gun that is built: it stays with them when it is found, and goes on launching. */
+export const AI_DRONE_COMPANY = 3;
+export const AI_DRONE_COMPANY_TILES = 6;
+/** Below this share of its health and hit so recently, a target is somebody else's: it is destroyed before a drone is there. */
+export const AI_DRONE_FADING_PCT = 60;
+export const AI_DRONE_FADING_TICKS = TICK_RATE_HZ * 4;

@@ -1,24 +1,26 @@
 /** The picture over the third- and first-person views: crosshair, sight, target, hull, reload and compass. */
 
-import { MCV_UNIT_ID, mendsIn, type Entity, type Simulation } from '@/engine';
+import type { Protection } from '@/config/units';
+import { chargesLeft, mendsIn, refillLeft, type Entity, type Simulation } from '@/engine';
 import { FINAL_RULES } from '@/config/finalRules';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
-import { COMPASS_SPAN, offLook, placeNames, type PlacedName } from './compassNames';
+import { hpCondition } from './colors';
+import { STRIP_END, compassPlace, compassRow, markAt, placeNames, stripHeight, yields, type PlacedName } from './compassNames';
 import { PAD } from './gamepad';
 import { drawAimers, drawCover, drawDanger, drawKiller, drawIncoming, drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
-import { BONE, CTA, DARK, DIM, HOSTILE, INK, READY, SHADOW, WARN, figure, key, keyWidth, line, meter, plate, setFont, shadeBand, text } from './hudInk';
+import { BONE, CTA, DARK, DIM, HOSTILE, INK, PLATE, READY, SHADOW, WARN, figure, figureWidth, key, keyWidth, line, meter, plate, setFont, shadeBand, text } from './hudInk';
 import type { Box } from '../game3d/hudBoxes';
+import { meets } from './keepOut';
 import type { KeyLessons, Lesson } from './keyLessons';
 import type { Pilot } from './pilot';
+import { PLATE_LEFT, PLATE_RIGHT, platePlan } from './seatPlate';
+import { shortName, wayOf } from './seatWords';
 import { tacMapBox, tacMapPlace } from './tacMap';
 import type { SeatWatch } from './seatWatch';
 import type { UnitMarks } from './unitMarks';
 import type { CompassMark } from './viewControl';
+import { structureName } from './theatre/view';
 
-/** Room the compact view buttons take in the top right corner. */
-const SWITCH_W = 234;
-/** Room the full ones take. */
-const WIDE_SWITCH_W = 430;
 const POINTS: readonly (readonly [number, string])[] = [[0, 'N'], [45, 'NE'], [90, 'E'], [135, 'SE'], [180, 'S'], [225, 'SW'], [270, 'W'], [315, 'NW']];
 
 export interface DriveHudInput extends GunHudInput {
@@ -38,8 +40,8 @@ export interface DriveHudInput extends GunHudInput {
   /** What ended the ride, while the player chooses the next. */
   killer: Entity | null;
   nationId: PlayerId;
-  /** Units aboard. */
-  cargo: number;
+  /** What the unit does on the spot (ViewControl.deed). */
+  deed: { what: 'deploy' | 'unload'; count: number } | null;
   /** The unit E goes to. */
   nextName: string | null;
   /** Where the unit drives by itself (`on`), or would with R. */
@@ -99,23 +101,67 @@ function wayOut({ sim, pilot, touch, pad, mayDrive }: DriveHudInput): string {
   return a && a.wait <= 0 && a.def.speedPct > 0 ? `${touch ? 'Ability' : pad ? PAD.ability.name : 'Q'}: ${a.def.name}, then get clear: ${mends}` : sim.config.bigFights ? 'Break off: out of the fight the crew mends it' : 'Break off and get repaired at your base';
 }
 
-/** A pointer over a unit that asks to be ridden: its key on an amber plate, bobbing. */
-export function drawRideMarker(ctx: CanvasRenderingContext2D, dpr: number, x: number, y: number, key: string, nowMs: number): void {
+/** A pointer to a unit that asks to be ridden: where its tip is, the middle of its plate, and the room it takes with its bobbing. */
+export interface RideMarkerPlace {
+  readonly side: 'over' | 'left' | 'right';
+  readonly x: number;
+  readonly y: number;
+  readonly box: Box;
+}
+
+const MARKER_TIP = 9;
+const MARKER_BOB = 4;
+
+/** Half the width of its plate. */
+export function rideMarkerHalf(ctx: CanvasRenderingContext2D, key: string): number {
+  setFont(ctx, 'label', 22);
+  return Math.max(17, ctx.measureText(key).width / 2 + 14);
+}
+
+/** Over the unit at (x, y); where the HUD stands there, on its freer side with the tip towards it; null = it would cover something. */
+export function rideMarkerPlace(x: number, y: number, zoom: number, half: number, view: { w: number; h: number }, taken: readonly Box[]): RideMarkerPlace | null {
+  const top = y - 34 * zoom;
+  const beside = (d: -1 | 1): RideMarkerPlace => {
+    const cx = x + d * (30 * zoom + MARKER_TIP + MARKER_BOB + half);
+    const cy = y - 8 * zoom;
+    const wide = half + MARKER_TIP + MARKER_BOB;
+    return { side: d < 0 ? 'left' : 'right', x: cx, y: cy, box: { x0: cx - wide, y0: cy - 17, x1: cx + wide, y1: cy + 16 } };
+  };
+  const over: RideMarkerPlace = { side: 'over', x, y: top - 30, box: { x0: x - half - 2, y0: top - 51, x1: x + half + 2, y1: top } };
+  const free = x > view.w / 2 ? [beside(-1), beside(1)] : [beside(1), beside(-1)];
+  return [over, ...free].find(({ box: b }) => b.x0 >= 0 && b.y0 >= 0 && b.x1 <= view.w && b.y1 <= view.h && !taken.some((t) => meets(t, b))) ?? null;
+}
+
+/** Its key on an amber plate, bobbing towards the unit. */
+export function drawRideMarker(ctx: CanvasRenderingContext2D, dpr: number, at: RideMarkerPlace, key: string, nowMs: number): void {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const top = y - 30 + Math.sin(nowMs / 260) * 4;
-  setFont(ctx, 'label', 22);
+  const half = rideMarkerHalf(ctx, key);
+  const bob = Math.sin(nowMs / 260) * MARKER_BOB;
+  const x = at.x + (at.side === 'over' ? 0 : bob);
+  const y = at.y + (at.side === 'over' ? bob : 0);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const half = Math.max(17, ctx.measureText(key).width / 2 + 14);
   ctx.beginPath();
-  ctx.moveTo(x - half + 6, top - 15);
-  ctx.lineTo(x + half, top - 15);
-  ctx.lineTo(x + half - 6, top + 14);
-  ctx.lineTo(x + 7, top + 14);
-  ctx.lineTo(x, top + 23);
-  ctx.lineTo(x - 7, top + 14);
-  ctx.lineTo(x - half, top + 14);
+  ctx.moveTo(x - half + 6, y - 15);
+  ctx.lineTo(x + half, y - 15);
+  if (at.side === 'left') {
+    ctx.lineTo(x + half - 2, y - 7);
+    ctx.lineTo(x + half + MARKER_TIP, y);
+    ctx.lineTo(x + half - 4, y + 7);
+  }
+  ctx.lineTo(x + half - 6, y + 14);
+  if (at.side === 'over') {
+    ctx.lineTo(x + 7, y + 14);
+    ctx.lineTo(x, y + 14 + MARKER_TIP);
+    ctx.lineTo(x - 7, y + 14);
+  }
+  ctx.lineTo(x - half, y + 14);
+  if (at.side === 'right') {
+    ctx.lineTo(x - half + 2, y + 7);
+    ctx.lineTo(x - half - MARKER_TIP, y);
+    ctx.lineTo(x - half + 4, y - 7);
+  }
   ctx.closePath();
   ctx.lineWidth = 4;
   ctx.strokeStyle = SHADOW;
@@ -123,7 +169,27 @@ export function drawRideMarker(ctx: CanvasRenderingContext2D, dpr: number, x: nu
   ctx.fillStyle = CTA;
   ctx.fill();
   ctx.fillStyle = DARK;
-  ctx.fillText(key, x, top + 1);
+  ctx.fillText(key, x, y + 1);
+  ctx.restore();
+}
+
+/** What a gamepad points at over the battlefield: the middle of the free screen. */
+export function drawPadCursor(ctx: CanvasRenderingContext2D, dpr: number, x: number, y: number): void {
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.beginPath();
+  ctx.arc(x, y, 15, 0, Math.PI * 2);
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    ctx.moveTo(x + dx * 10, y + dy * 10);
+    ctx.lineTo(x + dx * 22, y + dy * 22);
+  }
+  for (const [width, colour] of [[5, SHADOW], [2.5, INK]] as const) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = colour;
+    ctx.stroke();
+  }
+  ctx.fillStyle = INK;
+  ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
   ctx.restore();
 }
 
@@ -156,7 +222,7 @@ function feel({ pilot, nowMs, reducedMotion }: DriveHudInput, unit: Entity): Fel
 function drawTarget({ ctx, w, h, sim, pilot, colorOf }: DriveHudInput): void {
   const e = pilot.sighted.entity;
   if (!e) return;
-  const name = (e.kind === 'structure' ? sim.getStructureDef(e)?.name : sim.getUnitDef(e)?.name) ?? e.typeId;
+  const name = (e.kind === 'structure' ? structureName(sim, e) : sim.getUnitDef(e)?.name) ?? e.typeId;
   const y = h / 2 - 66;
   const width = 136;
   const x = w / 2 - width / 2;
@@ -164,84 +230,106 @@ function drawTarget({ ctx, w, h, sim, pilot, colorOf }: DriveHudInput): void {
   ctx.fillStyle = SHADOW;
   ctx.fillRect(x - 11, y + 11, width + 15, 11);
   meter(ctx, x, y + 13, width, 7, e.hp / e.maxHp, HOSTILE);
+  const guards = e.kind === 'unit' ? sim.getUnitDef(e)?.guards : undefined;
+  if (guards) lamps(ctx, x + width + 12, y + 16.5, guards, e, sim.tick, 9, HOSTILE);
   // Whose it is.
   ctx.fillStyle = colorOf(e.ownerId);
   ctx.fillRect(x - 9, y + 13, 5, 7);
 }
 
-const PLACE_PX = 17;
+/** One square for each charge of active protection, filled while it is there; the empty ones fill as they come back. Returns the width. */
+function lamps(ctx: CanvasRenderingContext2D, x: number, y: number, guards: Protection, e: Entity, tick: number, size: number, color: string): number {
+  const left = chargesLeft(e, guards, tick);
+  const back = 1 - refillLeft(e, guards, tick) / guards.refillTicks;
+  for (let i = 0; i < guards.charges; i++) {
+    const at = x + i * (size + 5);
+    ctx.fillStyle = SHADOW;
+    ctx.fillRect(at - 3, y - size / 2 - 3, size + 6, size + 6);
+    ctx.fillStyle = i < left ? color : DIM;
+    const tall = i < left ? size : size * back;
+    ctx.fillRect(at, y + size / 2 - tall, size, tall);
+    ctx.strokeStyle = i < left ? color : DIM;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(at, y - size / 2, size, size);
+  }
+  return guards.charges * (size + 5) - 5;
+}
 
-function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
-  // Small windows: beside the view buttons in the corner, not under them.
+const PLACE_PX = 17;
+/** The strip from its top: the middle of the letters, the foot of the scale, the middle of the names; and the size of the letters. */
+const STRIP = { small: { letters: 9, scale: 21, names: 36, main: 17, between: 15 }, wide: { letters: 11, scale: 30, names: 45, main: 21, between: 16 } } as const;
+
+function drawCompass({ ctx, w, h, touch, sim, pilot, marks }: DriveHudInput): void {
   const small = w < 1024;
-  const width = small ? w - SWITCH_W - 16 : Math.max(180, Math.min(420, w - 2 * WIDE_SWITCH_W));
-  const cx = small ? 8 + width / 2 : w / 2;
-  const x0 = cx - width / 2;
-  const y = 14;
-  const height = 30;
+  const { x0, width, y } = compassPlace(w, h, touch, !!sim.config.theatre);
+  const at = small ? STRIP.small : STRIP.wide;
+  const cx = x0 + width / 2;
+  const foot = y + at.scale;
   const heading = bearingOf(pilot.lookYaw);
-  const at = (bearing: number): number | null => {
-    const d = offLook(bearing, heading);
-    return Math.abs(d) <= COMPASS_SPAN ? cx + (d / COMPASS_SPAN) * (width / 2) : null;
-  };
-  shadeBand(ctx, x0 - 24, y - 4, width + 48, height + 5);
+  const spot = (bearing: number) => markAt(bearing, heading, x0, width);
+  ctx.fillStyle = PLATE;
+  ctx.fillRect(x0 - STRIP_END, y, width + 2 * STRIP_END, stripHeight(w));
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x0, y - 4, width, height + 48);
+  ctx.rect(x0, y, width, stripHeight(w));
   ctx.clip();
   ctx.strokeStyle = DIM;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   for (let b = 0; b < 360; b += 5) {
-    const x = at(b);
+    const x = spot(b);
     if (x === null) continue;
-    ctx.moveTo(x, y + height);
-    ctx.lineTo(x, y + height - (b % 15 === 0 ? 8 : 4));
+    ctx.moveTo(x, foot);
+    ctx.lineTo(x, foot - (b % 15 === 0 ? 8 : 4) * (small ? 0.6 : 1));
   }
   ctx.stroke();
   for (const [b, label] of POINTS) {
-    const x = at(b);
+    const x = spot(b);
     if (x === null) continue;
     // Gone before the end of the strip cuts it.
     ctx.globalAlpha = Math.max(0, Math.min(1, (width / 2 - Math.abs(x - cx) - 8) / 18));
-    text(ctx, label, x, y + 9, b % 90 === 0 ? INK : DIM, b % 90 === 0 ? 21 : 16, 'center', b % 90 === 0 ? 'label' : 'fact');
+    text(ctx, label, x, y + at.letters, b % 90 === 0 ? INK : DIM, b % 90 === 0 ? at.main : at.between, 'center', b % 90 === 0 ? 'label' : 'fact');
   }
   ctx.globalAlpha = 1;
+  setFont(ctx, 'label', PLACE_PX);
+  const names = placeNames(marks, heading, x0, width, (s) => ctx.measureText(s).width);
   for (const m of marks) {
-    const x = at(m.bearing);
-    if (x === null) continue;
+    const x = spot(m.bearing);
+    if (x === null || yields(m, x, names)) continue;
     ctx.fillStyle = m.color;
+    // An enemy in sight has no name: a stroke on the scale, so that the name of a place is never read under it.
+    if (!m.label) {
+      ctx.fillRect(x - 1.5, foot - 8, 3, 8);
+      continue;
+    }
     ctx.beginPath();
-    ctx.moveTo(x, y + height + 1);
-    ctx.lineTo(x - 5, y + height + 9);
-    ctx.lineTo(x + 5, y + height + 9);
+    ctx.moveTo(x, foot + 1);
+    ctx.lineTo(x - 5, foot + 8);
+    ctx.lineTo(x + 5, foot + 8);
     ctx.fill();
   }
   ctx.restore();
   ctx.fillStyle = BONE;
-  ctx.fillRect(cx - 1, y + height - 12, 2, 12);
-  setFont(ctx, 'label', PLACE_PX);
-  // On a small window the notices begin where a second row would stand.
-  drawPlaces(ctx, placeNames(marks, heading, x0, width, small ? 1 : 2, (s) => ctx.measureText(s).width), y + height + (small ? 18 : 21));
+  ctx.fillRect(cx - 1, foot - (small ? 7 : 12), 2, small ? 7 : 12);
+  drawPlaces(ctx, names, y + at.names);
 }
 
-/** Names under the strip, with an arrow the way to turn for what lies off it. */
+/** Names under the scale, with an arrow the way to turn for what lies off it. */
 function drawPlaces(ctx: CanvasRenderingContext2D, names: readonly PlacedName[], y: number): void {
-  for (const { mark, text: name, left, right, row, side } of names) {
-    const top = y + row * 18;
+  for (const { mark, text: name, left, right, side } of names) {
     if (!side) {
-      text(ctx, name, (left + right) / 2, top, mark.color, PLACE_PX);
+      text(ctx, name, (left + right) / 2, y, mark.color, PLACE_PX);
       continue;
     }
     const from = side === 'left' ? left : right;
     const d = side === 'left' ? 1 : -1;
     ctx.fillStyle = mark.color;
     ctx.beginPath();
-    ctx.moveTo(from, top);
-    ctx.lineTo(from + 8 * d, top - 5);
-    ctx.lineTo(from + 8 * d, top + 5);
+    ctx.moveTo(from, y);
+    ctx.lineTo(from + 8 * d, y - 5);
+    ctx.lineTo(from + 8 * d, y + 5);
     ctx.fill();
-    text(ctx, name, from + 13 * d, top, mark.color, PLACE_PX, side);
+    text(ctx, name, from + 13 * d, y, mark.color, PLACE_PX, side);
   }
 }
 
@@ -265,15 +353,18 @@ function drawBlocked({ ctx, w, h, touch, pilot, nowMs, reducedMotion }: DriveHud
 /** Held sideways, a phone has the round map beside it. */
 const panelOf = (w: number, h: number) => (w < 640 ? { x: w - 178, width: 170 } : h < 500 ? { x: w - 224, width: 216 } : { x: w - 276, width: 260 });
 const VITALS_H = 66;
+/** On a touch screen the panel is at the top, under the view buttons. */
+const vitalsTop = (w: number, h: number, touch: boolean) => (touch ? 66 + compassRow(w, h) : h - VITALS_H - 16);
 const ABILITY_H = 42;
 
 /** Where this HUD writes, for whoever else would write over the battlefield. */
 export function driveBoxes(w: number, h: number, touch: boolean): Box[] {
   const { x, width } = panelOf(w, h);
   const map = tacMapPlace(w, h, touch);
-  const [top, bottom] = touch ? [66, 66 + VITALS_H] : [h - VITALS_H - ABILITY_H - 20, h];
+  const top0 = vitalsTop(w, h, touch);
+  const [top, bottom] = touch ? [top0, top0 + VITALS_H] : [h - VITALS_H - ABILITY_H - 20, h];
   return [
-    { x0: 0, y0: 0, x1: w, y1: 88 },
+    { x0: 0, y0: 0, x1: w, y1: compassPlace(w, h, touch, false).y + stripHeight(w) },
     { x0: x, y0: top, x1: x + width, y1: bottom },
     touch ? tacMapBox(w, h) : { x0: map.x - map.r, y0: map.y - map.r, x1: map.x + map.r, y1: map.y + map.r },
     // The crosshair, the name over it and the range beside it.
@@ -281,35 +372,57 @@ export function driveBoxes(w: number, h: number, touch: boolean): Box[] {
   ];
 }
 
-const hullColor = (share: number) => (share > 0.6 ? READY : share > 0.3 ? WARN : HOSTILE);
+const HULL_COLOR = { healthy: READY, damaged: WARN, critical: HOSTILE } as const;
+/** As on the bars over the units. */
+export const hullColor = (share: number) => HULL_COLOR[hpCondition(share)];
 
-/** The hull in large figures, whose it is, and what its next rank takes. */
-function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simulation, felt: Felt): void {
+/** A charge of active protection beside the hull, and how long the panel says that one was used. */
+const LAMP_PX = 12;
+const SAVED_MS = 2600;
+
+/** Whose hull it is, how much of it is left in large figures, and what is happening to it. */
+function drawVitals({ ctx, h, w, touch, pilot, nowMs }: DriveHudInput, unit: Entity, sim: Simulation, felt: Felt): void {
   const def = sim.getUnitDef(unit);
   const { x, width } = panelOf(w, h);
-  const small = width < 200;
-  const y = touch ? 66 : h - VITALS_H - 16;
+  const y = vitalsTop(w, h, touch);
   const share = Math.max(0, unit.hp / unit.maxHp);
   const color = hullColor(share);
   plate(ctx, x, y, width, VITALS_H, color);
-  const [left, right] = [x + 24, x + width - 16];
-  const wide = figure(ctx, `${Math.ceil(unit.hp)}`, left, y + 24, color === READY ? INK : color, small ? 28 : 36);
-  if (!small) text(ctx, `/ ${unit.maxHp}`, left + wide + 6, y + 30, DIM, 17, 'left', 'fact');
-  const name = (def?.name ?? unit.typeId).toUpperCase();
-  setFont(ctx, 'label', 19);
-  // A long name gives way to the figures.
-  const room = right - left - wide - (small ? 8 : 64);
-  const long = ctx.measureText(name).width;
-  text(ctx, name, right, y + (small || !def?.weapon ? 25 : 16), INK, long > room ? Math.max(12, Math.floor((19 * room) / long)) : 19, 'right');
+  const [left, right] = [x + PLATE_LEFT, x + width - PLATE_RIGHT];
+  const hp = Math.ceil(unit.hp);
+  const guards = def?.guards;
+  const { texts, tone } = seatNote(unit, sim, pilot, nowMs);
+  const plan = platePlan(width, { hp, maxHp: unit.maxHp }, (def ? [def.name, shortName(def)] : [unit.typeId]).map((s) => s.toUpperCase()), texts, (s, px, face) => {
+    if (face === 'figure') return figureWidth(ctx, s, px);
+    setFont(ctx, face, px);
+    return ctx.measureText(s).width;
+  });
+  text(ctx, plan.name.text, left, y + 14, INK, plan.name.px, 'left');
+  figure(ctx, `${hp}`, left, y + 35, color === READY ? INK : color, plan.figurePx);
+  if (plan.max) text(ctx, plan.max.text, x + plan.max.x, y + 38, DIM, plan.max.px, 'left', 'fact');
+  if (plan.note) text(ctx, plan.note.text, right, y + 36, tone, plan.note.px, 'right');
+  const beside = guards ? guards.charges * (LAMP_PX + 5) + 7 : 0;
+  meter(ctx, left - 4, y + VITALS_H - 18, width - 36 - beside, 10, share, color, felt.hull);
+  if (guards) lamps(ctx, left - 4 + width - 36 - beside + 12, y + VITALS_H - 13, guards, unit, sim.tick, LAMP_PX, READY);
+}
+
+/** What is happening to the unit, in one colour and in wordings from long to short; its kills when nothing is. */
+function seatNote(unit: Entity, sim: Simulation, pilot: Pilot, nowMs: number): { texts: readonly string[]; tone: string } {
+  const def = sim.getUnitDef(unit);
+  const saved = nowMs - pilot.gunnery.savedMs;
+  if (def?.guards && saved >= 0 && saved < SAVED_MS) {
+    const left = chargesLeft(unit, def.guards, sim.tick);
+    return left ? { texts: [`ROCKET STOPPED, ${left} LEFT`, `STOPPED, ${left} LEFT`], tone: READY } : { texts: ['STOPPED, NONE LEFT', 'NONE LEFT'], tone: HOSTILE };
+  }
   const mends = sim.config.bigFights ? mendsIn(unit, sim.tick) : null;
-  const repair = mends === null ? null : mends > 0 ? `MENDS IN ${Math.ceil(mends / sim.config.tickRateHz)}` : 'MENDING';
   const ranged = unit.drive?.ranged ?? 0;
-  if (ranged > 0 && (!repair || sim.tick - unit.lastHitTick <= FINAL_RULES.ranging.underFireTicks)) {
-    text(ctx, `${small ? 'RANGED' : 'THEY RANGE IN'} ${Math.floor((ranged * 100) / FINAL_RULES.ranging.fullTicks)}%`, right - 2, y + (small ? 40 : 35), HOSTILE, small ? 13 : 16, 'right');
-  } else if (unit.drive?.road && !repair) text(ctx, 'ROAD SPEED', right - 2, y + (small ? 40 : 35), READY, small ? 13 : 16, 'right');
-  else if (repair) text(ctx, repair, right - 2, y + (small ? 40 : 35), mends ? WARN : READY, small ? 14 : 17, 'right');
-  else if (!small && def?.weapon) text(ctx, recordText(unit), right - 2, y + 35, unit.kills ? CTA : DIM, 16, 'right', 'fact');
-  meter(ctx, left - 4, y + VITALS_H - 18, width - 36, 10, share, color, felt.hull);
+  if (ranged > 0 && (mends === null || sim.tick - unit.lastHitTick <= FINAL_RULES.ranging.underFireTicks)) {
+    const share = Math.floor((ranged * 100) / FINAL_RULES.ranging.fullTicks);
+    return { texts: [`THEY RANGE IN ${share}%`, `RANGED ${share}%`], tone: HOSTILE };
+  }
+  if (mends !== null) return mends > 0 ? { texts: [`MENDS IN ${Math.ceil(mends / sim.config.tickRateHz)}`], tone: WARN } : { texts: ['MENDING'], tone: READY };
+  if (unit.drive?.road) return { texts: [def?.category === 'infantry' ? 'FASTER ON ROAD' : 'ROAD SPEED', 'ON ROAD'], tone: READY };
+  return { texts: def?.weapon ? [recordText(unit)] : [], tone: unit.kills ? CTA : DIM };
 }
 
 /** The unit's ability over its hull: ready, working (time left) or on its way back. */
@@ -340,21 +453,23 @@ const HINT_PX = 17;
 const HINTS_CLEAR = 620;
 
 /** The keys the player has yet to learn; each fades once it has been used, and the line with the last. */
-function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pad, lessons, nowMs }: DriveHudInput, unit: Entity): void {
-  const armed = !!sim.getUnitDef(unit)?.weapon;
+function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, deed, pad, lessons, nowMs }: DriveHudInput, unit: Entity): void {
+  const weapon = sim.getUnitDef(unit)?.weapon;
+  const armed = !!weapon;
+  const shoot = weapon?.sends ? 'launch' : 'fire';
   const k = pad
-    ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to fire`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, course: PAD.course.name, next: PAD.next.name, out: PAD.command.name }
-    : { drive: 'WASD', look: 'Mouse', fire: 'aim, click to fire', sight: 'Right button', ability: 'Q', view: 'V', course: 'R', next: 'E', out: 'Esc' };
+    ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to ${shoot}`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, course: PAD.course.name, next: PAD.next.name, out: PAD.command.name, deploy: PAD.deploy.name, unload: PAD.deploy.name }
+    : { drive: 'WASD', look: 'Mouse', fire: `aim, click to ${shoot}`, sight: 'Right button', ability: 'Q', view: 'V', course: 'R', next: 'E', out: 'Esc', deploy: 'F', unload: 'U' };
   const ability = mayDrive ? pilot.ability() : null;
+  const way = wayOf(sim.getUnitDef(unit));
   const all: (readonly [Lesson, string, string] | null)[] = [
-    mayDrive ? ['drive', k.drive, 'drive'] : null,
+    mayDrive ? ['drive', k.drive, way.go] : null,
     mayDrive ? (armed ? ['fire', k.look, k.fire] : ['drive', k.look, 'look']) : null,
     mayDrive && armed ? ['sight', k.sight, 'sight'] : null,
     ability ? ['ability', k.ability, ability.def.hint] : null,
     ['view', k.view, pilot.mode === 'third' ? 'first person' : 'third person'],
-    unit.typeId === MCV_UNIT_ID ? ['deploy', 'F', 'deploy'] : null,
-    cargo ? ['unload', 'U', `unload ${cargo}`] : null,
-    mayDrive && course ? ['course', k.course, course.on ? 'take the wheel' : `drive to ${course.label}`] : null,
+    deed ? [deed.what, k[deed.what], deed.what === 'unload' ? `unload ${deed.count}` : 'deploy'] : null,
+    mayDrive && course ? ['course', k.course, course.on ? way.take : `${way.go} to ${course.label}`] : null,
     nextName ? ['next', k.next, `next: ${nextName}`] : null,
     ['command', k.out, 'command'],
   ];

@@ -122,7 +122,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
             <p style={{ margin: '16px 0 0', color: C.muted, lineHeight: 1.5 }}>
               {chunk
                 ? 'A new version of the game was deployed, or the connection dropped while loading this screen. Reload to pick it up.'
-                : 'This screen could not load. Try again, reload the page, or head back to HQ.'}
+                : 'This screen could not load. Try again, reload the page, or go back to the main menu.'}
             </p>
             <div style={{ marginTop: 24, display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
               {!chunk && (
@@ -135,7 +135,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
               </button>
               {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
               <a href="/" style={OUTLINE}>
-                Back to HQ
+                Main menu
               </a>
             </div>
           </section>

@@ -8,7 +8,7 @@ import { Group, MathUtils, Vector3, type Object3D, type PerspectiveCamera } from
 import { getMapDefinition } from '@/config/maps';
 import { THEATRE_MAP_IDS, isEarthMapId, type EarthMapId } from '@/config/maps/catalog';
 import { GEOREF, tileToLonLat, unmagnify } from '@/config/maps/georef';
-import type { EarthSeat, Frame, Globe, ModuleContext, ModuleFactory, ModuleName } from '../contract';
+import type { EarthSeat, Frame, Globe, GlobeMark, ModuleContext, ModuleFactory, ModuleName } from '../contract';
 import { Earth } from './earth';
 import { blendAt, handoverRange, stagesAt, swellAt, theatreDistance, wholeEarthDistance, type AltitudeRange, type Stages } from './handover';
 import { homeOf } from './nations';
@@ -33,6 +33,9 @@ function crossingsOf(map: EarthMapId | null): PlaceName[] {
   });
 }
 
+/** A battle falls through the globe in less. */
+const FALL_S = 2;
+
 class EarthGlobe implements Globe {
   readonly object = new Group();
   readonly ready: Promise<void>;
@@ -45,6 +48,11 @@ class EarthGlobe implements Globe {
   private readonly hidden: Object3D[] = [];
   private readonly nightSun = new Vector3();
   private shown = false;
+  /** It has only its small pictures, which do for the fall a battle opens with. The sharp ones come when the camera first climbs, and a phone keeps the small ones. */
+  private small: boolean;
+  /** How much of it was seen in the last frame, and how long it has been in the picture, in seconds. */
+  private blend = 0;
+  private seenFor = 0;
   readonly theatre: boolean;
   readonly tilesAround: number;
   swell = 1;
@@ -58,6 +66,7 @@ class EarthGlobe implements Globe {
     this.tilesAround = spansEarth(this.place) ? this.place.tilesPerRadian * Math.PI * 2 : 0;
     this.war = new War(ctx.renderer.domElement.parentElement, ctx.width, ctx.height, crossingsOf(country), WAR_ORDER);
     this.projector = new Projector(this.place, { plain: (x, y) => (country ? unmagnify(country, x, y) : [x, y]) });
+    this.small = ctx.quality !== 'low';
     this.earth = new Earth(ctx.renderer, {
       place: this.place,
       mapId: country,
@@ -94,6 +103,15 @@ class EarthGlobe implements Globe {
   update(frame: Frame): void {
     const { view, camera } = frame;
     const visible = view.globeBlend > 0;
+    if (this.small) {
+      if (visible) this.seenFor += frame.dt;
+      // World Crisis is run from the globe: there they come as soon as all that the battle waits for is here.
+      if (this.theatre || (this.shown && view.globeBlend > this.blend) || this.seenFor > FALL_S) {
+        this.small = false;
+        this.earth.sharpen();
+      }
+    }
+    this.blend = view.globeBlend;
     this.object.visible = visible;
     if (!visible) {
       this.swell = 1;
@@ -133,8 +151,16 @@ class EarthGlobe implements Globe {
     out.sun.copy(earth.sun);
   }
 
-  placeAt(sx: number, sy: number, out: { x: number; y: number }): boolean {
-    return this.shown && (this.war.markAt(sx, sy, out) || this.projector.tileAt(sx, sy, out));
+  placeAt(sx: number, sy: number, out: { x: number; y: number }, reach?: number): boolean {
+    return this.shown && (this.war.markAt(sx, sy, out, reach) || this.projector.tileAt(sx, sy, out));
+  }
+
+  markAt(sx: number, sy: number, reach?: number): GlobeMark | null {
+    return this.shown ? this.war.marked(sx, sy, reach) : null;
+  }
+
+  get written(): readonly number[] {
+    return this.shown ? this.war.written : [];
   }
 
   /** Mean height of the ground, where the flat picture parts least from it. */
@@ -188,6 +214,8 @@ const view: ModuleFactory<'globe'> = async (ctx) => {
     northAt: 0.8,
     wholeDistance: () => 1,
     placeAt: () => false,
+    markAt: () => null,
+    written: [],
     seat: () => {},
     radius: 1,
     tilesAround: 0,

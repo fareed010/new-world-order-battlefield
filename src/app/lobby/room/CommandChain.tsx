@@ -83,6 +83,13 @@ export default function CommandChain({ lobby, self, pending, canInvite }: { lobb
   const seats = nationSeats(lobby, id);
   const shared = seats.length > 1;
   const block = teamInviteBlock(lobby, self);
+  const jobs = (
+    <ul aria-label="Roles" className="menu-options">
+      {claimOptions(lobby, self).map((o) => (
+        <RoleCard key={o.bit} option={o} claimedMask={self.claimedRoles} shared={shared} standDown={self.ready} pending={pending} />
+      ))}
+    </ul>
+  );
   return (
     <section aria-labelledby="my-nation" className="lobby-plate" style={{ borderLeft: `6px solid ${nationAccent(id)}` }}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -99,39 +106,48 @@ export default function CommandChain({ lobby, self, pending, canInvite }: { lobb
         )}
       </div>
 
-      <ul aria-label="Commanders of your nation" className="flex flex-wrap gap-2">
+      <ul aria-label="Commanders of your nation" className="flex flex-col gap-2">
         {seats.map((p) => {
           const st = SEAT_STATE[seatStatus(p)];
           return (
-            <li key={p.id} className="flex min-w-0 flex-1 items-center gap-2.5 whitespace-nowrap text-[13px]">
+            <li key={p.id} className="flex min-w-0 items-center gap-2.5 text-[13px]">
               <Insignia callSign={p.name} emblem={p.id === self.id ? profile.emblem : null} size={32} />
-              <span className="menu-entry-name min-w-0 truncate">{p.name}</span>
-              {p.id === self.id && <span className="text-[var(--accent)]">You</span>}
-              {p.id === lobby.hostId && <span className="text-[var(--text-muted)]">Host</span>}
-              <span className={`whitespace-nowrap ${st.tone}`}>
-                <span aria-hidden>{st.glyph} </span>
-                {st.word}
-              </span>
+              {/* A long call sign takes the line for itself, and what is said about it goes below. */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5">
+                <span className="menu-entry-name min-w-0 [overflow-wrap:anywhere]">{p.name}</span>
+                {p.id === self.id && <span className="text-[var(--accent)]">You</span>}
+                {p.id === lobby.hostId && <span className="text-[var(--text-muted)]">Host</span>}
+                <span className={`whitespace-nowrap ${st.tone}`}>
+                  <span aria-hidden>{st.glyph} </span>
+                  {st.word}
+                </span>
+              </div>
             </li>
           );
         })}
       </ul>
 
       <div id="claim-roles" className="flex flex-col gap-2">
-        <p id="roles-help" className="text-[13px] text-[var(--text)]">
-          {!shared ? (
-            'You command it all. A teammate shares the jobs.'
-          ) : self.ready ? (
-            <span className="font-semibold text-[var(--text)]">Stand down to change jobs.</span>
-          ) : (
-            'Take the jobs you want; the rest are shared out.'
-          )}
-        </p>
-        <ul aria-label="Roles" className="menu-options">
-          {claimOptions(lobby, self).map((o) => (
-            <RoleCard key={o.bit} option={o} claimedMask={self.claimedRoles} shared={shared} standDown={self.ready} pending={pending} />
-          ))}
-        </ul>
+        {shared ? (
+          <>
+            <p id="roles-help" className="text-[13px] text-[var(--text)]">
+              {self.ready ? <span className="font-semibold">Stand down to change jobs.</span> : 'Take the jobs you want; the rest are shared out.'}
+            </p>
+            {jobs}
+          </>
+        ) : (
+          // There is nothing to choose: what matters now is who else is in the room.
+          <details className="group">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 text-[14px] text-[var(--text)] hover:text-white [&::-webkit-details-marker]:hidden">
+              You do all four jobs
+              <span aria-hidden className="shrink-0 text-[var(--accent)]">
+                <span className="group-open:hidden">Show +</span>
+                <span className="hidden group-open:inline">Hide −</span>
+              </span>
+            </summary>
+            {jobs}
+          </details>
+        )}
         {lightRoleWarning(lobby, self) && (
           <InlineError tone="warning" alert={false}>
             Mining Command alone is a quiet job. Take a second role if you want more to do.

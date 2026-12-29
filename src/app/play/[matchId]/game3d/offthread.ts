@@ -1,15 +1,36 @@
 /** Loading work that must not hold up the page: done in a worker, or in pieces with a pause between them. */
 
-const channel = typeof MessageChannel === 'undefined' ? null : new MessageChannel();
 const waiting: (() => void)[] = [];
-if (channel) channel.port1.onmessage = () => waiting.shift()?.();
+let channel: MessageChannel | null = null;
+
+/** Opened with the first pause: an open one keeps a check from ever ending. */
+function open(): MessageChannel | null {
+  if (channel || typeof MessageChannel === 'undefined') return channel;
+  channel = new MessageChannel();
+  channel.port1.onmessage = () => waiting.shift()?.();
+  return channel;
+}
 
 /** Lets the page draw and answer input before the next piece of work. Not slowed down in a hidden tab, as timers are. */
 export function breathe(): Promise<void> {
   return new Promise((resolve) => {
-    if (!channel) return void setTimeout(resolve);
+    const line = open();
+    if (!line) return void setTimeout(resolve);
     waiting.push(resolve);
-    channel.port2.postMessage(0);
+    line.port2.postMessage(0);
+  });
+}
+
+/** Once the page draws its next picture; in a hidden tab, which draws none, a moment later. */
+export function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    const go = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(late);
+      resolve();
+    };
+    const frame = requestAnimationFrame(go);
+    const late = setTimeout(go, 100);
   });
 }
 
@@ -24,18 +45,25 @@ export async function inSlices<T>(items: Iterable<T>, work: (item: T) => void, s
   }
 }
 
-/** One job for a worker of its own. Where workers are not to be had, `here` does the same work on the page. */
-export function offThread<Job, Result>(start: () => Worker, job: Job, here: (job: Job) => Result | Promise<Result>): Promise<Result> {
+/** One job for a worker of its own, which ends with it, or when it is called off. */
+export function inWorker<Job, Result>(start: () => Worker, job: Job, stop?: AbortSignal): Promise<Result> {
   return new Promise<Result>((resolve, reject) => {
     const worker = start();
     const done = (settle: () => void) => {
       worker.terminate();
       settle();
     };
+    stop?.addEventListener('abort', () => done(() => reject(stop.reason)), { once: true });
     worker.onmessage = (e: MessageEvent<{ result: Result } | { error: unknown }>) => done(() => ('error' in e.data ? reject(e.data.error) : resolve(e.data.result)));
     worker.onerror = (e) => done(() => reject(new Error(e.message || 'the worker did not start')));
     worker.postMessage(job);
-  }).catch((e) => {
+  });
+}
+
+/** The same, for work that has to be done: where workers are not to be had, `here` does it on the page. */
+export function offThread<Job, Result>(start: () => Worker, job: Job, here: (job: Job) => Result | Promise<Result>, stop?: AbortSignal): Promise<Result> {
+  return inWorker<Job, Result>(start, job, stop).catch((e) => {
+    if (stop?.aborted) throw e;
     console.error('[world3d] loading on the page instead of in a worker:', e);
     return here(job);
   });

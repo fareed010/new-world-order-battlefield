@@ -17,6 +17,7 @@ import { LEAVE_NOTICE, REJOIN_COOLDOWN, aiDiplomacyStance, type AIDiplomacyStanc
 import { BLOCS } from '@/config/blocs';
 import { ROLE_ORDER, ROLE_PRESIDENT, ROLE_TITLES, type RoleMask } from '@/shared/roles';
 import { TICK_RATE_HZ, type GameCommand, type PlayerId } from '@/shared/types';
+import { named, nationCalled, whoIs } from './whoIs';
 import { leavingSecondsLeft, relationOf, type Relation } from './relations';
 
 /** Whole seconds (rounded up) for a tick count. */
@@ -28,7 +29,7 @@ export function secondsOf(ticks: number): number {
 export function proposeReason(sim: Simulation, fromId: PlayerId, toId: PlayerId, block: DiplomacyBlock): string {
   switch (block) {
     case 'locked':
-      return 'Alliances are locked for this match';
+      return 'Alliances are locked for this battle';
     case 'unknown':
       return 'Unknown nation';
     case 'self':
@@ -79,7 +80,7 @@ export function proposeReason(sim: Simulation, fromId: PlayerId, toId: PlayerId,
 export function leaveReason(sim: Simulation, nationId: PlayerId, block: LeaveBlock): string {
   switch (block) {
     case 'locked':
-      return 'Alliances are locked for this match';
+      return 'Alliances are locked for this battle';
     case 'defeated':
       return 'Eliminated';
     case 'solo':
@@ -98,7 +99,7 @@ export const LEAVE_WARNING = `This cannot be undone. You stop sharing vision at 
 export const SUGGESTION_PREFIX = 'Suggestion: ';
 
 function nameOf(sim: Simulation, id: PlayerId): string {
-  return sim.findPlayer(id)?.name ?? id;
+  return whoIs(named(sim.state.players), id);
 }
 
 function blocName(blocId: string | null): string | null {
@@ -156,7 +157,7 @@ export interface PendingOffer {
 export function pendingOffers(nations: readonly DiplomacyNationRow[]): PendingOffer[] {
   const out: PendingOffer[] = [];
   for (const n of nations) {
-    const base = { nationId: n.id, countryName: n.countryName };
+    const base = { nationId: n.id, countryName: nationCalled(nations, n.id) };
     if (n.proposalInS !== null && n.respondTo === n.id) out.push({ kind: 'offer', ...base, secondsLeft: n.proposalInS });
     else if (n.vetoable && n.proposalOutS === null && n.negotiationS !== null) out.push({ kind: 'talks', ...base, secondsLeft: n.negotiationS });
   }
@@ -173,13 +174,13 @@ export interface BreakNotice {
 
 export function breakNotices(
   ownLeavingInS: number | null,
-  players: readonly { id: PlayerId; countryName: string; relation: Relation; leavingInS: number | null; defeated: boolean }[],
+  players: readonly { id: PlayerId; name: string; countryName: string; relation: Relation; leavingInS: number | null; defeated: boolean }[],
 ): BreakNotice[] {
   if (ownLeavingInS !== null)
     return [{ id: 'self', title: 'You are leaving your alliance', detail: 'Your allies may fire on you. You cannot fire back yet.', secondsLeft: ownLeavingInS }];
   return players
     .filter((p) => p.relation === 'leaving' && p.leavingInS !== null && !p.defeated)
-    .map((p) => ({ id: p.id, title: `${p.countryName} is leaving your alliance`, detail: 'You may fire on it now. It cannot fire back yet.', secondsLeft: p.leavingInS! }));
+    .map((p) => ({ id: p.id, title: `${nationCalled(players, p.id)} is leaving your alliance`, detail: 'You may fire on it now. It cannot fire back yet.', secondsLeft: p.leavingInS! }));
 }
 
 /** Row hint for an AI nation's fixed proposal policy, seen from the local nation. */
@@ -278,7 +279,7 @@ export function takeDiplomacySnapshot(sim: Simulation): DiplomacySnapshot {
   const st = sim.state;
   return {
     tick: st.tick,
-    nations: st.players.map((p) => ({ id: p.id, name: p.name, allianceId: p.allianceId, leaveAtTick: p.leaveAtTick, defeated: p.defeated })),
+    nations: st.players.map((p) => ({ id: p.id, name: nameOf(sim, p.id), allianceId: p.allianceId, leaveAtTick: p.leaveAtTick, defeated: p.defeated })),
     expiry: Int32Array.from(st.proposalExpiry),
     seats: st.seats.map((s) => ({ id: s.id, name: s.name, nationIndex: s.nationIndex, roles: s.roles, active: s.active })),
     maxAllianceSize: st.maxAllianceSize,
@@ -611,7 +612,7 @@ export function diplomacyEvents(
     out.push({
       kind: 'seat_left',
       key: `dip-seat-${s.id}`,
-      title: `${s.name} left the match`,
+      title: `${s.name} left the battle`,
       body: p.roles === 0 ? undefined : heir ? `${titlesOf(p.roles)} passed to ${heir.id === localSeatId ? 'you' : heir.name}.` : `${titlesOf(p.roles)} is vacant.`,
       tone: 'warning',
     });

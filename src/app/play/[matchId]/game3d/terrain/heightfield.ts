@@ -25,7 +25,7 @@ const FORDBED = -0.075;
 /** Share of rock where the rock of rock.ts ends. Drivable ground has less. */
 export const ROCK_RIM = 0.5;
 /** Tiles over which the ground round a building runs out into the open country. */
-const BANK = 3.2;
+export const BANK = 3.2;
 /** Yards this many tiles apart or less are laid out on one level, with no more earth than MOST_FILL moved up or down for it. */
 const YARD_GAP = 2;
 const MOST_FILL = 0.7;
@@ -65,7 +65,16 @@ const SPLINE = Array.from({ length: NODES_PER_TILE }, (_, i) => {
   return [0.5 * (1 - t) * (1 - t), 0.75 - (t - 0.5) * (t - 0.5), 0.5 * t * t] as const;
 });
 
+/** Height of a node of the ground mesh. Under the rock of rock.ts it stays down, or its slopes would stick out of their faces. */
+export function groundUnder({ heights, rock, mass, scree }: Pick<Heightfield, 'heights' | 'rock' | 'mass' | 'scree'>, node: number): number {
+  const h = heights[node];
+  return rock[node] > ROCK_RIM ? Math.min(h, Math.max(0.03, h - mass[node] + scree[node])) : h;
+}
+
 export class Heightfield {
+  /** The first node it holds, as in a Land (rock.ts) that was cut out of it. */
+  readonly i0 = 0;
+  readonly j0 = 0;
   /** Nodes per row and column. */
   readonly nx: number;
   readonly nz: number;
@@ -279,10 +288,11 @@ export class Heightfield {
 
   /**
    * Level the ground under a building, with banks round it. Shores stay as they are. Returns the nodes that moved,
-   * or null when the site needs no work.
+   * or null when the site needs no work, as one that was levelled before. On a draft of the heights nothing moves before take().
    */
-  level(x: number, z: number, w: number, d: number): NodeArea | null {
-    const { nx, nz, heights, shore } = this;
+  level(x: number, z: number, w: number, d: number, heights = this.heights): NodeArea | null {
+    if (this.isLevelled(x, z, w, d)) return null;
+    const { nx, nz, shore } = this;
     const at = (v: number) => (v + PAD) * NODES_PER_TILE;
     let sum = 0;
     let n = 0;
@@ -334,7 +344,7 @@ export class Heightfield {
         heights[p] = lerp(heights[p], level, off > 0 ? bank * smoothstep(0.05, 0.5, shore[p]) : 1);
       }
     claim();
-    this.raiseTops(area);
+    if (heights === this.heights) this.raiseTops(area);
     return area;
   }
 
@@ -342,8 +352,8 @@ export class Heightfield {
    * Blow a crater: a bowl with a raised, ragged lip. Ground under buildings and the shore stay as they are, and
    * no crater reaches down to the water. Returns the nodes that moved.
    */
-  crater(x: number, z: number, radius: number, depth: number): NodeArea {
-    const { nx, nz, heights, shore, seed } = this;
+  crater(x: number, z: number, radius: number, depth: number, heights = this.heights): NodeArea {
+    const { nx, nz, shore, seed } = this;
     const { width, height } = this.grid;
     const reach = radius * 1.7;
     const node = (v: number, most: number) => Math.min(most, Math.max(0, Math.round((v + PAD) * NODES_PER_TILE)));
@@ -364,8 +374,21 @@ export class Heightfield {
         const h = heights[p];
         heights[p] = Math.max(Math.min(h, 0.12), h + (bowl + lip) * depth * clear);
       }
-    this.raiseTops(area);
+    if (heights === this.heights) this.raiseTops(area);
     return area;
+  }
+
+  /** The ground in an area gets the heights of a draft. */
+  take(area: NodeArea, draft: Float32Array): void {
+    const { nx, heights } = this;
+    for (let j = area.j0; j <= area.j1; j++) heights.set(draft.subarray(j * nx + area.i0, j * nx + area.i1 + 1), j * nx + area.i0);
+    this.raiseTops(area);
+  }
+
+  private isLevelled(x: number, z: number, w: number, d: number): boolean {
+    const { width } = this.grid;
+    for (let tz = z; tz < z + d; tz++) if (this.built.subarray(tz * width + x, tz * width + x + w).includes(0)) return false;
+    return true;
   }
 
   /** Whether a node lies in or on the edge of a tile levelled before. */
@@ -376,10 +399,8 @@ export class Heightfield {
     return false;
   }
 
-  /** Height of a node of the ground mesh. Under the rock of rock.ts it stays down, or its slopes would stick out of their faces. */
   groundUnder(node: number): number {
-    const h = this.heights[node];
-    return this.rock[node] > ROCK_RIM ? Math.min(h, Math.max(0.03, h - this.mass[node] + this.scree[node])) : h;
+    return groundUnder(this, node);
   }
 
   /** 0 where the walls come down to the open ground, 1 where they are buried in what fell off them. */

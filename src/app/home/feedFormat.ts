@@ -4,7 +4,7 @@
  * parseFeedMessage normalised them (docs/feed-schema.md): schema 2 sides carry `commanders`,
  * schema 1 sides (an older relay) only a name.
  */
-import { getCountry, isCountryId } from '@/config/countries';
+import { getCountry, isCountryId, playedTree } from '@/config/countries';
 import { BASE_STRUCTURES, isBaseStructureId } from '@/config/structures';
 import { RANDOM_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
 import { withArticle } from '@/lib/article';
@@ -89,8 +89,8 @@ export function describe(e: FeedEvent): { lead: string; rest: string; color: str
     case 'structure_captured':
       return { lead: who(e.actor), rest: `captured ${aStructure(e.structureType)}`, color };
     case 'superweapon_fired': {
-      const c = e.actor?.countryId && isCountryId(e.actor.countryId) ? getCountry(e.actor.countryId) : null;
-      return { lead: who(e.actor), rest: `fired ${c ? c.superweapon.name : 'a superweapon'}`, color };
+      const id = e.actor?.countryId;
+      return { lead: who(e.actor), rest: `fired ${id && isCountryId(id) ? playedTree(id).superweapon.name : 'a superweapon'}`, color };
     }
     case 'player_defeated':
       return { lead: who(e.target), rest: 'was defeated', color };

@@ -95,8 +95,8 @@ Sources for each claim (agreements are named by their published titles; no signa
 |---|---|
 | Air Dominance (aircraft cost -25%, damage +30%) | Largest aerospace industry; major aircraft and engine exporter. |
 | Rapid Construction (structures build 15% faster, cost -12%) | Large construction and prefab and logistics capacity (loose fit). |
-| Talon VTOL (unique unit) | Aerospace / VTOL R&D. |
-| Orbital Lance (superweapon) | Large space-launch sector (fictionalised). |
+| F-35B (unique unit) | A real type: a jet that takes off from a short deck and lands upright. |
+| B-2 Strike (superweapon) | A real type of long-range bomber; its effect in the game is invented. |
 | Airstrike, Recon Drone (support) | Air and UAV industry. |
 
 **Suggested tweaks**
@@ -116,8 +116,8 @@ Sources for each claim (agreements are named by their published titles; no signa
 |---|---|
 | Manufacturing Scale (infantry -12% cost, train 20% faster) | High-volume manufacturing base. Framed as production capacity, not troop numbers (reworded in M4.3). |
 | Standardised Kit (rifleman HP 140, structures -3%) | Large construction and materials industry; standard-issue protective equipment (reworded in M4.3). |
-| Jade Guard (unique infantry) | Fictional. |
-| Rally Call (superweapon) | Fictional. |
+| QLU-11 Grenadier (unique infantry) | A real type of shoulder-fired grenade launcher. |
+| Y-20 Airborne Drop (superweapon) | A real type of transport aircraft. |
 | Paratrooper Drop, Recon Drone (support) | Recon Drone fits China's large UAV manufacturing sector. |
 
 **Suggested tweaks**
@@ -137,8 +137,8 @@ Sources for each claim (agreements are named by their published titles; no signa
 |---|---|
 | Naval Tradition (naval HP +20%, build 15% faster) | Island geography and a long naval history. |
 | Intelligence Network (all units sight +1, damage +13%) | Fictionalised. |
-| Highland Ranger (marksman infantry) | Upland terrain of Scotland and Wales. |
-| Tempest Salvo (cruise missiles) | Aerospace and missile engineering (fictionalised). |
+| L115A3 Sniper (marksman infantry) | A real type of long-range rifle, made in the country. |
+| Storm Shadow Salvo (superweapon) | A real type of cruise missile; its effect in the game is invented. |
 | Airstrike, Paratrooper Drop (support) | — |
 
 **Suggested tweaks**
@@ -158,8 +158,8 @@ Sources for each claim (agreements are named by their published titles; no signa
 |---|---|
 | Winter Hardened (infantry HP +6%, vehicle armor +5) | Harsh continental and subarctic climate. |
 | Heavy Industry (power +25%, structures -11% cost, +10% build time) | Energy exporter with a metals and heavy-industry base. |
-| Volna Rocket Battery (replaces Artillery) | Fictional. |
-| Northern Bombardment (superweapon) | Fictional. |
+| Tornado-S Rocket Battery (replaces Artillery) | A real type of rocket launcher. |
+| Iskander Salvo (superweapon) | A real type of missile; its effect in the game is invented. |
 | Airstrike, Paratrooper Drop (support) | — |
 
 **Suggested tweaks**
@@ -179,8 +179,8 @@ Sources for each claim (agreements are named by their published titles; no signa
 |---|---|
 | Energy Reserves (power output +15%, aircraft cost -10%, ore yield +1%) | Very large proved oil and gas reserves (EIA). |
 | Steel and Vehicle Industry (vehicle cost -9%) | Top-ten steel producer (worldsteel 2024); vehicles are the largest manufacturing industry outside hydrocarbons. |
-| Zagros Rocket Battery (replaces Artillery) | Fictional; named after the mountain range. |
-| Plateau Dust Front (superweapon) | Dust storms over the arid plateau, framed as a fictional weather and terrain effect. |
+| Fajr-5 Rocket Launcher (replaces Artillery) | A real type of rocket launcher. |
+| Shahed Wave (superweapon) | A real type of drone; its effect in the game is invented. |
 | Airstrike, Emergency Repair (support) | — |
 
 **Notes**

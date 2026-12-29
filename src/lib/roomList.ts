@@ -19,11 +19,10 @@ const POLL_MS = 5000;
 const BACKOFF_MS = 10_000;
 /**
  * Relay unreachable: each poll is a reconnect attempt (and a "WebSocket connection failed" line in the
- * console), so back off from 20 s, doubling up to a minute, until a list arrives again. The first
+ * console), so not at every poll, but soon enough that whoever waits on the page sees it come back. The first
  * poll does not re-dial a relay the match socket has just found closed.
  */
-const OFFLINE_MIN_MS = 20_000;
-const OFFLINE_MAX_MS = 60_000;
+const OFFLINE_POLL_MS = 8000;
 const EMPTY: RoomListSnapshot = { status: 'loading', matches: [], at: null };
 
 let snap: RoomListSnapshot = EMPTY;
@@ -63,7 +62,7 @@ async function tick() {
     if (listeners.size === 0) return;
     if (!ok) {
       set({ status: 'offline' });
-      offlineMs = offlineMs === 0 ? OFFLINE_MIN_MS : Math.min(OFFLINE_MAX_MS, offlineMs * 2);
+      offlineMs = OFFLINE_POLL_MS;
     } else {
       offlineMs = 0;
       lastAsk = Date.now();

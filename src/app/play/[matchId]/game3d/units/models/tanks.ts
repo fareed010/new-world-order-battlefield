@@ -1,10 +1,10 @@
-/** The twin-gun siege tank and the self-propelled gun. Battle tanks: mainTanks.ts, lightTanks.ts. */
+/** The twin-gun siege tank. Battle tanks: mainTanks.ts, lightTanks.ts. */
 
 import type { P2 } from '../kit';
-import { TANK_LOOK, VEHICLE_SCALE, cannon, hull, roofGun, turretMarks, type HullPlan } from './armour';
+import { TANK_LOOK, cannon, hull, roofGun, turretMarks, type HullPlan } from './armour';
 import { openHatch, roofWear } from './cabins';
 import type { UnitModel } from './model';
-import { aerial, backpack, basket, beacon, cable, grille, hatch, machineGun, roll, runningGear, sight, smokeTubes, tools } from './parts';
+import { aerial, backpack, basket, beacon, cable, grille, hatch, roll, runningGear, sight, smokeTubes } from './parts';
 
 const BASTION: HullPlan = {
   length: 8.3,
@@ -103,90 +103,3 @@ export const bastionTank: UnitModel = {
 };
 
 // ---------------------------------------------------------------------------
-
-const GUN: HullPlan = {
-  length: 6.9,
-  width: 3.3,
-  belly: 0.45,
-  fender: 1.0,
-  deck: 1.62,
-  glacis: 1.9,
-  gear: { idler: [-2.75, 0.68, 0.26], sprocket: [2.75, 0.74, 0.29], road: [2.05, -2.1, 7, 0.31], z: 1.32, width: 0.46 },
-};
-
-export const artillery: UnitModel = {
-  scale: VEHICLE_SCALE,
-  motion: 'tracked',
-  turret: [-1.35, 1.62, 0],
-  trunnion: [0.1, 2.25, 0],
-  elevation: [-3, 62],
-  lob: 42,
-  recoil: 0.75,
-  kick: 2.6,
-  muzzles: [[6.6, 2.25, 0]],
-  eye: [-0.45, 3.45, 0.45],
-  boom: [2.3, 0.95],
-  stance: [2.2, 1.3],
-  swayY: 0.8,
-  radius: 6.2,
-  look: TANK_LOOK,
-  build(k) {
-    runningGear(k, { ...GUN.gear });
-    hull(k, GUN, 0.3);
-    const deck = GUN.deck;
-    grille(k, [1.15, deck + 0.005, 0.8], 1.1, 0.9, 10);
-    hatch(k.paint('camo'), 1.15, deck, -0.8, 0.3, 3);
-    k.mid(() => {
-      // Travel lock folded on the glacis, recoil spades at the back.
-      k.paint('base').bar([[2.6, deck - 0.22, 0.45], [2.05, deck + 0.12, 0.1], [2.05, deck + 0.12, -0.1], [2.6, deck - 0.22, -0.45]], 0.045, 8);
-      k.both((s) => k.at([-3.5, 0.95, s * 0.95], () => k.paint('camo').box(0.12, 0.7, 0.75, 0.03), 0, 0, 0.25));
-      k.paint('camo').both((s) => k.box(1.6, 0.34, 0.18, 0.03, [0.6, deck - 0.22, s * 1.6]));
-    });
-    tools(k, [0.6, deck + 0.04, 1.4], 1);
-    k.on('turret', [-1.35, deck, 0], () => {
-      k.paint('dark').cyl(1.15, 0.1, 'y', 26, [-1.35, deck + 0.02, 0]);
-      k.paint('camo');
-      const low: P2[] = [[0.55, 1.15], [0.55, -1.15], [0.1, -1.52], [-3.0, -1.52], [-3.15, -1.35], [-3.15, 1.35], [-3.0, 1.52], [0.1, 1.52]];
-      const top: P2[] = [[0.02, 0.95], [0.02, -0.95], [-0.25, -1.28], [-3.0, -1.32], [-3.1, -1.2], [-3.1, 1.2], [-3.0, 1.32], [-0.25, 1.28]];
-      k.stack([{ y: deck + 0.07, ring: low }, { y: deck + 0.75, ring: low }, { y: deck + 1.42, ring: top }], 0.04);
-      k.mid(() => {
-        // Side doors, rear ammunition door, ventilator.
-        k.both((s) => {
-          k.box(0.72, 0.86, 0.05, 0.02, [-1.2, deck + 0.62, s * 1.53]);
-          k.at([-2.35, deck + 0.42, s * 1.58], () => k.box(0.95, 0.5, 0.14, 0.03));
-          k.fine(() => k.paint('gun').box(0.16, 0.04, 0.05, 0.01, [-1.0, deck + 0.7, s * 1.57]));
-          k.paint('camo');
-        });
-        k.box(0.06, 0.8, 1.5, 0.03, [-3.17, deck + 0.6, 0]);
-        k.cyl(0.24, 0.16, 'y', 16, [-2.4, deck + 1.48, -0.7]);
-      });
-      k.outside(() => {
-        hatch(k.paint('camo'), -1.1, deck + 1.42, 0.65, 0.33, 7);
-        hatch(k.paint('camo'), -1.1, deck + 1.42, -0.55, 0.3, 0);
-        sight(k, [-0.45, deck + 1.38, 0.95], 0.4, 0.3, 0.3);
-        machineGun(k, [-0.75, deck + 1.78, 0.65], 1.5);
-        smokeTubes(k, [0.2, deck + 1.0, 1.35], 1, 4);
-        smokeTubes(k, [0.2, deck + 1.0, -1.35], -1, 4);
-      });
-      openHatch(k, artillery.eye, artillery.scale, { extra: true });
-      roofWear(k, -1.0, -0.05, deck + 1.42, 0.95);
-      basket(k, [[-3.15, deck + 1.0, 1.1], [-3.6, deck + 1.0, 1.1], [-3.6, deck + 1.0, -1.1], [-3.15, deck + 1.0, -1.1]], 0.3);
-      k.loss(1, () => {
-        roll(k, [-3.38, deck + 1.13, 0], 1.7, 0.15);
-        k.mid(() => k.paint('canvas').box(0.9, 0.2, 0.6, 0.07, [-2.3, deck + 1.5, 0.75]));
-      });
-      k.loss(2, () => aerial(k, [-2.9, deck + 1.42, 1.0], 2.6));
-      aerial(k, [-2.9, deck + 1.42, -1.0], 2.3);
-      beacon(k, [-2.75, deck + 1.44, 0], 1.7);
-      turretMarks(k, { x: -2.35, y: deck + 1.02, z: 1.45, len: 0.9, tilt: 0.3 }, [-1.75, deck + 1.427, 0], [0.6, 2.2]);
-    });
-    k.on('mount', [0, 0, 0], () => {
-      k.paint('camo').box(0.95, 0.72, 1.0, 0.12, [0.5, 2.25, 0]);
-      k.mid(() => {
-        k.cyl(0.27, 0.9, 'x', 18, [1.2, 2.25, 0], 0.22);
-        k.paint('base').cyl(0.075, 1.0, 'x', 12, [1.25, 2.53, 0.16]).cyl(0.075, 1.0, 'x', 12, [1.25, 2.53, -0.16]);
-      });
-    });
-    cannon(k, 0.9, 2.25, 0, 5.7, 0.115, { brake: true });
-  },
-};

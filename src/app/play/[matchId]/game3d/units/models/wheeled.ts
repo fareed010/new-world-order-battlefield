@@ -1,14 +1,14 @@
-/** Wheeled vehicles: scout buggy, armoured raider, rocket trucks, ore hauler and construction vehicle. */
+/** Wheeled vehicles: armoured raider, ore hauler and construction vehicle, and the parts that the trucks and scouts are built from. */
 
 import type { Kit, P2, P3 } from '../kit';
-import { openHatch, ringGun, truckCab } from './cabins';
+import { openHatch, truckCab } from './cabins';
 import type { UnitModel } from './model';
-import { aerial, ammoBox, backpack, basket, beacon, cable, grille, hatch, headLamp, jerryCan, machineGun, roll, sight, smokeTubes, tailLamp, tyre } from './parts';
+import { aerial, ammoBox, basket, beacon, cable, grille, hatch, headLamp, roll, sight, smokeTubes, tailLamp, tyre } from './parts';
 
 const LOOK = { blotch: 0.75, panel: 1.1, panelStrength: 0.35, dust: 1.0 };
 
 /** Suspension arms and damper of one wheel. */
-function strut(k: Kit, x: number, y: number, inner: number, outer: number, top: number): void {
+export function strut(k: Kit, x: number, y: number, inner: number, outer: number, top: number): void {
   k.mid(() =>
     k.on('chassis', [0, 0, 0], () => {
       k.paint('dark').bar([[x - 0.18, y + 0.06, inner], [x, y, outer]], 0.03).bar([[x + 0.18, y + 0.06, inner], [x, y, outer]], 0.03);
@@ -24,7 +24,7 @@ function strut(k: Kit, x: number, y: number, inner: number, outer: number, top: 
   );
 }
 
-function seat(k: Kit, p: P3): void {
+export function seat(k: Kit, p: P3): void {
   k.mid(() =>
     k.at(p, () => {
       k.paint('canvas').box(0.48, 0.12, 0.48, 0.05, [0, 0.06, 0]);
@@ -59,105 +59,13 @@ export function crewman(k: Kit, p: P3, reach = 0.5): void {
   );
 }
 
-export const reconBuggy: UnitModel = {
-  scale: 0.122,
-  motion: 'wheeled',
-  turret: [-0.75, 1.75, 0],
-  trunnion: [-0.55, 2.12, 0],
-  elevation: [-12, 45],
-  lob: 0,
-  recoil: 0.05,
-  kick: 0.25,
-  muzzles: [[0.85, 2.14, 0]],
-  eye: [-1.2, 2.5, 0],
-  boom: [1.5, 0.55],
-  stance: [1.4, 0.85],
-  swayY: 0.5,
-  radius: 2.6,
-  look: { ...LOOK, blotch: 0.55, panelStrength: 0.15, dust: 0.9 },
-  build(k) {
-    const [wf, wr, r] = [1.5, -1.45, 0.47];
-    k.both((s) => {
-      tyre(k, wf, s * 0.86, r, 0.32, s, true);
-      tyre(k, wr, s * 0.86, r, 0.34, s);
-      strut(k, wf, r, s * 0.35, s * 0.74, 1.0);
-      strut(k, wr, r, s * 0.35, s * 0.74, 1.05);
-    });
-    k.paint('camo');
-    // Tub, bonnet, engine bay, skid plate.
-    k.side([[2.0, 0.62], [1.9, 0.5], [1.1, 0.42], [-1.6, 0.42], [-2.0, 0.6], [-2.0, 0.78], [2.0, 0.78]], 0.62, 0.03);
-    k.side([[2.08, 0.72], [2.02, 0.95], [0.95, 1.14], [0.75, 1.14], [0.75, 0.74]], 0.56, 0.05);
-    k.side([[-1.05, 0.76], [-1.05, 1.12], [-2.0, 1.08], [-2.08, 0.8]], 0.58, 0.04);
-    k.mid(() => {
-      k.both((s) => {
-        // Door sills and flared guards over the wheels.
-        k.box(1.7, 0.22, 0.09, 0.03, [-0.1, 0.82, s * 0.62]);
-        for (const x of [wf, wr]) k.arch(x, r, r + 0.1, s * 0.66, s * 1.04, 25, 155);
-      });
-      k.paint('dark').box(0.03, 0.18, 0.7, 0.01, [2.06, 0.84, 0]);
-      // Bull bar and winch.
-      k.paint('gun').bar([[2.05, 0.55, -0.45], [2.24, 0.62, -0.45], [2.2, 1.02, -0.4], [2.2, 1.02, 0.4], [2.24, 0.62, 0.45], [2.05, 0.55, 0.45]], 0.03, 8);
-      k.fine(() => k.paint('gun').cyl(0.08, 0.36, 'z', 12, [2.13, 0.62, 0]));
-    });
-    k.both((s) => headLamp(k, [2.1, 0.92, s * 0.46], 0.085));
-    k.both((s) => tailLamp(k, [-2.09, 0.96, s * 0.46]));
-    // Roll cage.
-    k.paint('gun');
-    k.both((s) => {
-      k.bar([[0.85, 1.1, s * 0.58], [0.4, 1.78, s * 0.52], [-1.15, 1.8, s * 0.52], [-1.9, 1.08, s * 0.54]], 0.033, 8);
-      k.mid(() => {
-        k.bar([[-1.12, 0.8, s * 0.6], [-1.12, 1.8, s * 0.52]], 0.033, 8);
-        k.bar([[-0.35, 0.8, s * 0.62], [-0.35, 1.79, s * 0.52]], 0.028, 8);
-      });
-    });
-    k.mid(() => {
-      for (const [x, y] of [[0.4, 1.78], [-0.35, 1.79], [-1.15, 1.8]]) k.bar([[x, y, -0.52], [x, y, 0.52]], 0.03, 8);
-      k.paint('dark').box(0.14, 0.24, 1.0, 0.04, [0.72, 1.1, 0]);
-    });
-    k.fine(() => k.paint('dark').torus(0.17, 0.018, 'x', [0.46, 1.2, -0.3], 16));
-    seat(k, [0.0, 0.72, -0.3]);
-    seat(k, [0.0, 0.72, 0.3]);
-    crewman(k, [0.0, 0.82, -0.3], 0.44);
-    crewman(k, [0.0, 0.82, 0.3], 0.3);
-    // Cargo.
-    k.loss(1, () => {
-      roll(k, [-1.75, 1.2, 0], 0.95, 0.13);
-      backpack(k, [-1.42, 1.1, 0.38], Math.PI);
-      ammoBox(k, [-1.4, 1.12, -0.32]);
-      k.paint('canvas');
-      jerryCan(k, [-2.16, 0.72, 0.36]);
-      k.paint('canvas');
-      jerryCan(k, [-2.16, 0.72, -0.36]);
-    });
-    k.paint('team').box(0.62, 0.012, 0.5, 0, [1.42, 1.065, 0]);
-    k.both((s) => k.paint('team').box(0.7, 0.15, 0.012, 0, [-0.1, 0.83, s * 0.67]));
-    beacon(k, [-1.15, 1.82, 0.4], 1.1);
-    aerial(k, [-1.95, 1.08, -0.5], 1.9);
-    k.on('turret', [-0.75, 1.8, 0], () => {
-      k.paint('gun').torus(0.38, 0.03, 'y', [-0.75, 1.84, 0], 22);
-      k.mid(() => {
-        k.bar([[-0.42, 1.86, 0], [-0.55, 2.02, 0]], 0.03, 8);
-        k.outside(() => crewman(k, [-0.98, 1.42, 0], 0.32));
-      });
-    });
-    k.on('mount', [0, 0, 0], () => {
-      k.paint('camo');
-      const shield = (top: number) => k.both((s) => k.plate([[-0.32, 1.92, s * 0.07], [-0.4, 1.92, s * 0.4], [-0.42, top, s * 0.34], [-0.34, top, s * 0.07]], 0.02));
-      k.outside(() => shield(2.4));
-      // The gunner sees over a lower one, past his own hands and a panel on the gun.
-      k.within(() => shield(2.17));
-      ringGun(k, reconBuggy.eye, reconBuggy.scale);
-    });
-    k.on('barrel', [0, 0, 0], () => machineGun(k, [-0.5, 2.12, 0], 1.7));
-  },
-};
-
 export const dingoRaider: UnitModel = {
-  ...reconBuggy,
   scale: 0.115,
+  motion: 'wheeled',
   turret: [-0.7, 2.18, 0],
   trunnion: [-0.65, 2.52, 0],
   elevation: [-8, 55],
+  lob: 0,
   recoil: 0.04,
   kick: 0.7,
   muzzles: [[0.12, 2.58, 0.36], [0.12, 2.58, -0.36]],
@@ -307,160 +215,6 @@ export function cab(k: Kit, x: number, floor: number, length: number, half: numb
     k.both((s) => headLamp(k, [x + 0.21, floor - 0.2, s * (half - 0.24)], 0.1));
   });
 }
-
-/** Launcher tubes: a block of `cols` by `rows`, muzzles at `x1`. */
-function tubes(k: Kit, x0: number, x1: number, y: number, cols: number, rows: number, pitch: number, r: number): void {
-  if (k.lod === 2) return void k.paint('base').box(x1 - x0, rows * pitch, cols * pitch, 0, [(x0 + x1) / 2, y, 0]);
-  for (let c = 0; c < cols; c++)
-    for (let i = 0; i < rows; i++) {
-      const p: P3 = [(x0 + x1) / 2, y + (i - (rows - 1) / 2) * pitch, (c - (cols - 1) / 2) * pitch];
-      k.paint('base');
-      if (k.lod === 0) {
-        k.pipe(r, r * 0.86, x1 - x0, 'x', 14, p);
-        k.paint('rust').lathe([[r * 0.8, -0.12], [r * 0.7, 0.02], [r * 0.4, 0.16], [0.01, 0.24]], 'x', 12, [x1 - 0.32, p[1], p[2]]);
-      } else {
-        k.cyl(r, x1 - x0, 'x', 12, p);
-        k.paint('dark').cyl(r * 0.8, 0.02, 'x', 12, [x1, p[1], p[2]]);
-      }
-    }
-}
-
-export const volnaBattery: UnitModel = {
-  scale: 0.108,
-  motion: 'wheeled',
-  turret: [-2.6, 1.7, 0],
-  trunnion: [-4.0, 2.25, 0],
-  elevation: [0, 55],
-  lob: 38,
-  recoil: 0.0,
-  kick: 1.4,
-  muzzles: [[1.35, 2.75, 0.5], [1.35, 2.75, -0.5]],
-  eye: [3.9, 2.75, -0.6],
-  eyeOn: 'hull',
-  boom: [2.2, 0.85],
-  stance: [3.4, 1.1],
-  swayY: 1.2,
-  radius: 5.6,
-  look: { ...LOOK, blotch: 1.0, panel: 1.4, dust: 1.35 },
-  build(k) {
-    chassis(k, 4.6, -5.1, [3.55, 1.75, -2.2, -3.9], 0.66, 1.22, 2);
-    k.outside(() => {
-      cab(k, 5.1, 1.18, 2.2, 1.42, 1.7);
-      hatch(k.paint('camo'), 3.7, 2.87, 0.55, 0.3, 0);
-    });
-    truckCab(k, volnaBattery.eye, volnaBattery.scale, { right: 1.85 });
-    k.mid(() => {
-      // Engine cover behind the cab, tanks, stabilisers, mudguards.
-      k.paint('camo').box(1.5, 1.1, 2.5, 0.07, [2.05, 1.75, 0]);
-      k.both((s) => {
-        k.paint('base').cyl(0.34, 1.3, 'x', 18, [-0.2, 0.98, s * 1.12]);
-        k.paint('dark').box(0.9, 0.14, 0.4, 0.02, [-0.2, 1.02, s * 0.66]);
-        k.fine(() => k.paint('gun').torus(0.345, 0.02, 'x', [-0.55, 0.98, s * 1.12], 18).torus(0.345, 0.02, 'x', [0.15, 0.98, s * 1.12], 18));
-        k.paint('camo').box(3.6, 0.06, 0.56, 0.02, [-3.05, 1.45, s * 1.2]);
-        k.paint('gun').box(0.2, 0.95, 0.2, 0.03, [-5.05, 0.95, s * 1.05]);
-        k.fine(() => k.paint('gun').cyl(0.22, 0.05, 'y', 14, [-5.05, 0.45, s * 1.05]));
-      });
-      // What carries the launcher, and the beams that carry mudguards and jacks.
-      k.paint('dark').box(1.9, 0.34, 1.0, 0.03, [-2.6, 1.34, 0]).box(0.14, 0.06, 2.0, 0.01, [-3.05, 1.45, 0]).box(0.18, 0.18, 2.0, 0.02, [-5.0, 1.1, 0]);
-      grille(k, [2.05, 2.31, 0], 1.1, 1.8, 10);
-      k.paint('rust').cyl(0.09, 0.8, 'y', 12, [1.2, 2.2, 1.1]);
-    });
-    k.both((s) => tailLamp(k, [-5.17, 1.3, s * 0.9]));
-    k.outside(() => k.paint('team').box(0.8, 0.012, 1.9, 0, [3.6, 2.887, 0]));
-    k.both((s) => k.paint('team').box(1.0, 0.2, 0.012, 0, [2.05, 1.85, s * 1.257]));
-    k.outside(() => beacon(k, [4.35, 2.88, 0.9], 1.7));
-    aerial(k, [3.1, 2.88, -1.2], 2.4);
-    k.on('turret', [-2.6, 1.7, 0], () => {
-      k.paint('dark').cyl(0.85, 0.16, 'y', 26, [-2.6, 1.55, 0]);
-      k.paint('camo').box(3.0, 0.24, 1.7, 0.05, [-3.0, 1.72, 0]);
-      k.mid(() => k.both((s) => k.paint('camo').plate([[-4.4, 1.8, s * 0.78], [-3.4, 1.8, s * 0.78], [-3.85, 2.4, s * 0.78], [-4.15, 2.4, s * 0.78]], 0.08)));
-      k.paint('steel').both((s) => k.mid(() => k.bar([[-2.0, 1.84, s * 0.6], [-1.2, 2.2, s * 0.6]], 0.07, 10)));
-    });
-    k.on('mount', [0, 0, 0], () => {
-      tubes(k, -5.0, 1.3, 2.75, 5, 3, 0.4, 0.182);
-      k.paint('camo');
-      k.mid(() => {
-        for (const x of [-4.6, -2.6, -0.6, 0.9]) {
-          k.box(0.12, 1.3, 0.05, 0.01, [x, 2.75, 1.03]).box(0.12, 1.3, 0.05, 0.01, [x, 2.75, -1.03]);
-          k.box(0.12, 0.05, 2.1, 0.01, [x, 3.38, 0]).box(0.12, 0.05, 2.1, 0.01, [x, 2.12, 0]);
-        }
-        for (const x of [-4.6, -2.6, -0.6]) for (const y of [2.55, 2.95]) k.box(0.06, 0.05, 2.02, 0.005, [x, y, 0]);
-        k.box(4.2, 0.12, 0.24, 0.02, [-2.4, 2.1, 0.5]).box(4.2, 0.12, 0.24, 0.02, [-2.4, 2.1, -0.5]);
-      });
-      k.paint('team').box(0.5, 0.012, 1.95, 0, [-2.1, 3.36, 0]);
-    });
-  },
-};
-
-export const zagrosBattery: UnitModel = {
-  ...volnaBattery,
-  scale: 0.108,
-  turret: [-2.0, 1.6, 0],
-  trunnion: [-3.3, 1.95, 0],
-  elevation: [0, 60],
-  lob: 44,
-  kick: 2.0,
-  muzzles: [[1.2, 2.5, 0.62], [1.2, 2.5, -0.62]],
-  eye: [3.1, 2.65, -0.55],
-  eyeOn: 'hull',
-  boom: [2.0, 0.8],
-  stance: [2.9, 1.05],
-  radius: 4.9,
-  build(k) {
-    chassis(k, 3.8, -4.3, [2.85, -1.75, -3.2], 0.62, 1.16, 1);
-    k.outside(() => {
-      cab(k, 4.2, 1.12, 1.75, 1.34, 1.6);
-      hatch(k.paint('camo'), 3.1, 2.72, 0.5, 0.29, 0);
-    });
-    truckCab(k, zagrosBattery.eye, zagrosBattery.scale);
-    k.mid(() => {
-      k.paint('camo').box(0.75, 1.0, 2.3, 0.06, [1.95, 1.6, 0]);
-      // Spare wheel and tank between the axles.
-      k.paint('rubber').cyl(0.58, 0.36, 'x', 22, [1.35, 1.75, 0.55]);
-      k.paint('base').cyl(0.24, 0.4, 'x', 14, [1.35, 1.75, 0.55]);
-      k.both((s) => {
-        k.paint('base').box(1.5, 0.5, 0.5, 0.08, [0.35, 0.92, s * 1.02]);
-        k.paint('dark').box(1.0, 0.14, 0.36, 0.02, [0.35, 1.0, s * 0.63]);
-        k.fine(() => k.paint('gun').box(0.05, 0.53, 0.53, 0.01, [0.0, 0.92, s * 1.02]).box(0.05, 0.53, 0.53, 0.01, [0.7, 0.92, s * 1.02]));
-        k.paint('camo').box(3.0, 0.05, 0.54, 0.02, [-2.5, 1.36, s * 1.14]);
-        k.paint('gun').box(0.18, 0.85, 0.18, 0.03, [-4.2, 0.9, s * 1.0]);
-        k.fine(() => k.paint('gun').cyl(0.2, 0.05, 'y', 14, [-4.2, 0.46, s * 1.0]));
-      });
-      // What carries the launcher, and the beams that carry mudguards and jacks.
-      k.paint('dark').box(1.8, 0.3, 1.0, 0.03, [-2.0, 1.27, 0]).box(0.14, 0.06, 1.9, 0.01, [-2.5, 1.36, 0]).box(0.16, 0.16, 1.9, 0.02, [-4.16, 1.04, 0]);
-      k.paint('rust').cyl(0.08, 0.7, 'y', 12, [1.7, 2.35, -1.0]);
-    });
-    k.both((s) => tailLamp(k, [-4.32, 1.2, s * 0.85]));
-    k.outside(() => k.paint('team').box(0.7, 0.012, 1.8, 0, [3.0, 2.727, 0]));
-    k.both((s) => k.paint('team').box(0.62, 0.2, 0.012, 0, [1.95, 1.7, s * 1.157]));
-    k.outside(() => beacon(k, [3.65, 2.73, 0.85], 1.6));
-    aerial(k, [2.6, 2.73, -1.1], 2.3);
-    k.on('turret', [-2.0, 1.6, 0], () => {
-      k.paint('dark').cyl(0.8, 0.14, 'y', 26, [-2.0, 1.46, 0]);
-      k.paint('camo').box(2.6, 0.2, 1.6, 0.05, [-2.4, 1.6, 0]);
-      k.mid(() => k.paint('steel').both((s) => k.bar([[-1.6, 1.7, s * 0.4], [-0.8, 1.95, s * 0.4]], 0.07, 10)));
-    });
-    k.on('mount', [0, 0, 0], () => {
-      // Two sealed pods of large rockets.
-      k.paint('camo').box(4.6, 0.14, 2.3, 0.03, [-1.7, 1.93, 0]);
-      k.both((s) => {
-        k.paint('camo').box(4.9, 1.02, 1.12, 0.05, [-1.6, 2.52, s * 0.6]);
-        k.mid(() => {
-          k.paint('camo');
-          for (let i = 0; i < 7; i++) k.box(0.09, 1.09, 1.18, 0.015, [-3.75 + i * 0.7, 2.52, s * 0.6]);
-          for (let i = 0; i < 4; i++) {
-            const [y, z] = [2.28 + (i >> 1) * 0.48, s * 0.6 + ((i & 1) - 0.5) * 0.52];
-            k.paint('gun').torus(0.21, 0.025, 'x', [0.86, y, z], 18);
-            k.paint('dark').cyl(0.2, 0.02, 'x', 18, [0.86, y, z]);
-            k.fine(() => k.paint('white').lathe([[0.17, -0.08], [0.15, 0.04], [0.08, 0.16], [0.01, 0.22]], 'x', 14, [0.8, y, z]));
-          }
-        });
-        k.paint('team').box(0.5, 0.012, 1.02, 0, [-1.3, 3.036, s * 0.6]);
-      });
-      k.loss(1, () => k.fine(() => k.paint('canvas').box(1.4, 0.07, 2.36, 0.03, [-3.0, 3.09, 0])));
-    });
-  },
-};
 
 export const harvester: UnitModel = {
   scale: 0.094,

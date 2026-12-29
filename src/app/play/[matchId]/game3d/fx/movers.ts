@@ -2,7 +2,8 @@
 
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId } from '@/shared/types';
-import { facingYaw, type Frame, type UnitPose, type UnitVisuals } from '../contract';
+import type { Frame, UnitPose, UnitVisuals } from '../contract';
+import { bodyAt } from '../drawnAt';
 import { PUFF } from './particles';
 import { between, rand, spread } from './random';
 import type { Stage } from './stage';
@@ -91,16 +92,10 @@ export class Movers {
     for (let i = 0; i < frame.units.length; i++) {
       const e = frame.units[i];
       if (e.transportId !== null) continue;
-      if (!units?.pose(e.id, p)) {
-        p.x = (e.prevX + (e.x - e.prevX) * frame.alpha) / SUBTILES_PER_TILE;
-        p.z = (e.prevY + (e.y - e.prevY) * frame.alpha) / SUBTILES_PER_TILE;
-        p.y = st.ground(p.x, p.z) + (e.layer === 'air' ? 1.6 : 0);
-        p.yaw = facingYaw(e.facing);
-        p.scale = 1;
-      }
+      bodyAt(units, e, frame.alpha, st.groundAt, p);
       let m = this.movers.get(e.id);
       if (!m) {
-        m = { build: this.buildOf(frame, e), hull: units?.bodyOf?.(e.typeId) ?? PLAIN, x: p.x, y: p.y, z: p.z, yaw: p.yaw, speed: 0, markX: p.x, markZ: p.z, driven: 0, owed: 0, seenAt: now };
+        m = { build: this.buildOf(frame, e), hull: units?.bodyOf?.(e) ?? PLAIN, x: p.x, y: p.y, z: p.z, yaw: p.yaw, speed: 0, markX: p.x, markZ: p.z, driven: 0, owed: 0, seenAt: now };
         this.movers.set(e.id, m);
       }
       const run = Math.hypot(p.x - m.x, p.z - m.z);

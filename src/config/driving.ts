@@ -5,6 +5,7 @@
  * (src/engine/__checks__/duels.ts holds a well-driven unit to about 65-75% wins against its equal).
  */
 
+import { reachTo, withReach, type ReachTarget } from './reach';
 import { SUBTILES_PER_TILE, type UnitCategory, type UnitDefinition, type WarheadId, type WeaponDefinition } from './units';
 
 export const DRIVEN_BONUS = {
@@ -37,7 +38,7 @@ export const DRIVEN_BONUS = {
   duelTakenPct: 190,
 } as const;
 
-export type AbilityId = 'sprint' | 'dash' | 'smoke' | 'siege' | 'flares' | 'repair';
+export type AbilityId = 'sprint' | 'dash' | 'smoke' | 'siege' | 'flares' | 'repair' | 'boost';
 
 export interface AbilityDefinition {
   name: string;
@@ -71,6 +72,8 @@ export const ABILITIES: Readonly<Record<AbilityId, AbilityDefinition>> = {
   siege: ability({ name: 'Siege stance', hint: 'dig in: no driving, faster fire', durationTicks: 200, cooldownTicks: 500, speedPct: 0, reloadPct: 65 }),
   flares: ability({ name: 'Flares', hint: 'half the rockets lose you', durationTicks: 40, cooldownTicks: 360, damageTakenPct: 50, against: ['ap_rocket'] }),
   repair: ability({ name: 'Field repair', hint: 'mend yourself and what is near', durationTicks: 100, cooldownTicks: 600, heal: { everyTicks: 10, pctOfMax: 3, radiusTiles: 2 } }),
+  /** Of drones: how fast is in each one's Flight.boostSpeed. */
+  boost: ability({ name: 'Boost', hint: 'faster, but not once it dives at the target', durationTicks: 40, cooldownTicks: 120 }),
 };
 export const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 
@@ -78,7 +81,8 @@ export const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 const DASH_SPEED = 40;
 
 /** The ability of a unit, by what kind of unit it is: a new unit gets one without being named here. */
-export function abilityOf(u: Pick<UnitDefinition, 'category' | 'weapon' | 'speed'>): AbilityId {
+export function abilityOf(u: Pick<UnitDefinition, 'category' | 'weapon' | 'speed' | 'flight'>): AbilityId {
+  if (u.flight) return 'boost';
   if (!u.weapon) return 'repair';
   if (u.category === 'infantry') return 'sprint';
   if (u.category === 'aircraft') return 'flares';
@@ -104,21 +108,21 @@ export function crushes(u: Pick<UnitDefinition, 'category' | 'armorClass'>): boo
   return u.category === 'vehicle' && u.armorClass === 'heavy';
 }
 
-type Gun = Pick<WeaponDefinition, 'damage' | 'rangeTiles' | 'cooldownTicks' | 'aimedRangeTiles'>;
-/** A weapon in a player's hands: `fullRangeTiles` = how far it does all its damage. */
-type HandGun<W extends Gun> = W & { fullRangeTiles: number };
+export type Gun = Pick<WeaponDefinition, 'damage' | 'rangeTiles' | 'rangeVs' | 'cooldownTicks' | 'aimedRangeTiles'>;
+/** A weapon in a player's hands: its ranges are how far his aim carries, `full` how far it does all its damage. */
+export type HandGun<W extends Gun = Gun> = W & { full: Pick<Gun, 'rangeTiles' | 'rangeVs'> };
 const known = new WeakMap<Gun, HandGun<Gun>>();
 
 /** The weapon as it fires from a unit driven by a player (one object per weapon, reused). */
 export function drivenWeapon<W extends Gun>(w: W): HandGun<W> {
   let d = known.get(w);
   if (!d) {
-    const fullRangeTiles = Math.max(w.rangeTiles + 1, Math.floor((w.rangeTiles * DRIVEN_BONUS.rangePct + 50) / 100));
+    const full = (tiles: number) => Math.max(tiles + 1, Math.floor((tiles * DRIVEN_BONUS.rangePct + 50) / 100));
+    const further = w.aimedRangeTiles === undefined ? 0 : w.aimedRangeTiles - w.rangeTiles;
     d = {
-      ...w,
+      ...withReach<Gun>(w, (tiles) => Math.max(full(tiles), tiles + further)),
       damage: Math.max(1, Math.floor((w.damage * DRIVEN_BONUS.damagePct) / 100)),
-      rangeTiles: Math.max(fullRangeTiles, w.aimedRangeTiles ?? 0),
-      fullRangeTiles,
+      full: withReach({ rangeTiles: w.rangeTiles, rangeVs: w.rangeVs }, full),
       cooldownTicks: Math.max(1, Math.floor((w.cooldownTicks * DRIVEN_BONUS.cooldownPct) / 100)),
     };
     known.set(w, d);
@@ -126,11 +130,13 @@ export function drivenWeapon<W extends Gun>(w: W): HandGun<W> {
   return d as HandGun<W>;
 }
 
-/** Damage of a hand-aimed shot at this distance (subtiles), percent: 100 as far as `fullRangeTiles`. */
-export function aimedPct(w: { rangeTiles: number; fullRangeTiles: number }, distance: number, structure: boolean): number {
-  const past = distance - (w.fullRangeTiles * SUBTILES_PER_TILE + (SUBTILES_PER_TILE >> 1));
-  const over = (w.rangeTiles - w.fullRangeTiles) * SUBTILES_PER_TILE;
+/** Damage of a hand-aimed shot at this distance (subtiles), percent: 100 as far as `full`. Null = at the ground. */
+export function aimedPct(w: Pick<Gun, 'rangeTiles' | 'rangeVs'> & Partial<Pick<HandGun, 'full'>>, distance: number, target: ReachTarget | null): number {
+  if (!w.full) return 100;
+  const fullTiles = target ? reachTo(w.full, target) : w.full.rangeTiles;
+  const past = distance - (fullTiles * SUBTILES_PER_TILE + (SUBTILES_PER_TILE >> 1));
+  const over = ((target ? reachTo(w, target) : w.rangeTiles) - fullTiles) * SUBTILES_PER_TILE;
   if (past <= 0 || over <= 0) return 100;
-  const least = structure ? DRIVEN_BONUS.longShotStructurePct : DRIVEN_BONUS.longShotPct;
+  const least = target?.kind === 'structure' ? DRIVEN_BONUS.longShotStructurePct : DRIVEN_BONUS.longShotPct;
   return 100 - Math.floor(((100 - least) * Math.min(past, over)) / over);
 }

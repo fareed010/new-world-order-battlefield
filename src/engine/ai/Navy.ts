@@ -16,6 +16,7 @@ import {
   AI_NAVAL_MAPS,
   type DifficultyProfile,
 } from '@/config/ai';
+import { reachTo } from '@/config/reach';
 import type { TilePos } from '@/shared/types';
 import { MCV_UNIT_ID, TRANSPORT_REACH_TILES } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
@@ -104,7 +105,10 @@ export class Navy {
     if (warships >= this.profile.fleetSize) return null;
     // The biggest guns on offer outrange a Gun Turret but cannot shoot at aircraft: every second ship is an escort that can.
     const armed = ships.filter((d) => d.weapon).sort((a, b) => a.cost - b.cost || (a.id < b.id ? -1 : 1));
-    const want = warships % 2 === 1 ? armed.find((d) => d.weapon?.targets.includes('air')) : armed[armed.length - 1];
+    const biggest = armed[armed.length - 1];
+    const hitsAir = (d: BuildableUnitInfo['def']) => !!d.weapon?.targets.includes('air');
+    // Where the biggest can (MatchConfig.nativeArms), the escort is whatever is cheapest.
+    const want = warships % 2 === 1 ? armed.find((d) => hitsAir(d) || hitsAir(biggest)) : biggest;
     return want && affordable(want) ? want : null;
   }
 
@@ -173,8 +177,9 @@ export class Navy {
       }
       if (!best) continue;
       engaged = true;
-      const range = sim.getUnitDef(u)?.weapon?.rangeTiles ?? 0;
-      if (gapSq(from, tileOf(best)) <= range * range) {
+      const w = sim.getUnitDef(u)?.weapon;
+      const range = w ? reachTo(w, best) : 0;
+      if (gapSq(from, tileOf(best)) <= range * range && sim.canSee(u.ownerId, best)) {
         out.push({ type: 'ATTACK', unitIds: [u.id], targetId: best.id });
         continue;
       }

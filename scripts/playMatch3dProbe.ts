@@ -330,7 +330,7 @@ export function installPlay({ seed, old }: { seed: number | null; old: boolean }
       if (!away && share < 0.34) away = true;
       // Mended, or nothing has come of it for half a minute.
       if (away && (share > 0.75 || sim.tick - quietSince > 600)) away = false;
-      const target = foes.find((e) => far(e, u) <= range && weapon?.targets.includes(e.layer)) ?? buildings.find((e) => far(e, u) <= range - 1 && seen(e)) ?? null;
+      const target = foes.find((e) => far(e, u) <= range && !e.flight && weapon?.targets.includes(e.layer)) ?? buildings.find((e) => far(e, u) <= range - 1 && seen(e)) ?? null;
 
       /** Where the hull should go; null = stand. */
       let to: { x: number; y: number } | null = null;
@@ -399,7 +399,7 @@ export function installPlay({ seed, old }: { seed: number | null; old: boolean }
       for (const e of here) {
         const at = battle.toScreen(e.x / S, e.y / S);
         if (at.x > 0 && at.x < W && at.y > (insets?.top ?? 0) && at.y < H - (insets?.bottom ?? 0)) inView++;
-        const size = battle.unitSize(e.typeId);
+        const size = battle.unitSize(e);
         if (size) px[sim.getUnitDef(e)?.category === 'infantry' ? 'foot' : 'machine'].push(size.height * battle.pxPerTile(e.x / S, e.y / S));
       }
       const middle = (a: number[]) => Math.round(a.sort((x, y) => x - y)[a.length >> 1] ?? 0);

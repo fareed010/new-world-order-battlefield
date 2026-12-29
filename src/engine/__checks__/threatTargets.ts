@@ -17,6 +17,7 @@ import { AI_BASE_RADIUS_TILES } from '@/config/ai';
 import { applyPct } from '@/config/countries';
 import { REPAIR_COST_PCT } from '../constants';
 import { SUBTILES_PER_TILE as S, Terrain, type Entity, type PlayerState } from '../types';
+import { spotted } from './spotted';
 
 function fail(msg: string): never {
   console.error(`FAIL: threatTargets: ${msg}`);
@@ -216,7 +217,7 @@ function checkExplicitAttackAnswersFire(refusedMidFight = false): void {
     return u;
   });
   let seq = 0;
-  sim.step([{ type: 'ATTACK', playerId: 'n-0', seq: seq++, tick: sim.tick + 1, unitIds: ours.map((u) => u.id), targetId: yard.id } as GameCommand]);
+  sim.step([{ type: 'ATTACK', playerId: 'n-0', seq: seq++, tick: sim.tick + 1, unitIds: ours.map((u) => u.id), targetId: spotted(sim, 'n-0', yard.id) } as GameCommand]);
   let shots = 0;
   let resumed = false;
   // SIM_VERSION 65 (polish loop 57): an ATTACK the sim refuses (no such target) sent while they answer
@@ -244,7 +245,7 @@ function checkExplicitAttackAnswersFire(refusedMidFight = false): void {
   const other = priv.spawnUnitNear(b, lt(b), yard);
   put(other, yx - 3, yy - 2);
   const live = ours.filter((u) => u.hp > 0);
-  sim.step([{ type: 'ATTACK', playerId: 'n-0', seq: seq++, tick: sim.tick + 1, unitIds: live.map((u) => u.id), targetId: target.id } as GameCommand]);
+  sim.step([{ type: 'ATTACK', playerId: 'n-0', seq: seq++, tick: sim.tick + 1, unitIds: live.map((u) => u.id), targetId: spotted(sim, 'n-0', target.id) } as GameCommand]);
   for (let t = 0; t < 60; t++) {
     sim.step([]);
     if (target.hp <= 0) break;
@@ -298,7 +299,7 @@ function checkRecallAnswersFire(): void {
   mine.y = mine.prevY = raider.y - dir.y * 2 * S;
   mine.order = 'idle';
   watch = mine.id;
-  step([{ type: 'ATTACK', unitIds: [raider.id], targetId: mine.id }]);
+  step([{ type: 'ATTACK', unitIds: [raider.id], targetId: spotted(sim, 'p1', mine.id) }]);
   let shots = 0;
   for (let t = 0; t < 20 * 40 && mine.hp > 0 && raider.hp > 0; t++) {
     step();

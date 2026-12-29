@@ -5,7 +5,9 @@ import type { MapCrossing } from '@/config/maps/types';
 import type { SimState } from '@/engine';
 import { clearRect, focusOffset, gridToScreen, worldToGrid, type Camera, type Point } from './iso';
 import { setFont } from './hudInk';
-import { minimapLayout } from './renderer';
+import type { Box } from '../game3d/hudBoxes';
+import { meets, roomFor, wordRoom } from './keepOut';
+import { minimapLayout, minimapPoint } from './renderer';
 
 const COLOR = '#ffe2a8';
 const HALO = 'rgba(4,9,16,0.75)';
@@ -15,6 +17,8 @@ const RIDER_REACH = 34;
 const RIDER_ARRIVED = 3;
 /** Height of a name over the water, in tiles, for a rider. */
 const RIDER_UP = 1.3;
+/** Seen from above a name may stand this far from its place, in px; a rider's would jump about. */
+const ASIDE = 60;
 /** More would hide the map they are written on. */
 const MINIMAP_NAMES = 4;
 
@@ -54,6 +58,7 @@ export function drawCrossingNames(
   crossings: readonly MapCrossing[],
   alpha: number,
   rider: { x: number; y: number; markAt: MarkAt } | null,
+  taken: Box[],
 ): void {
   if (!crossings.length || alpha <= 0) return;
   const { x0, y0, x1, y1 } = clearRect(cam);
@@ -71,8 +76,14 @@ export function drawCrossingNames(
       shown *= Math.min(1, (RIDER_REACH - d) / 8, (d - RIDER_ARRIVED) / 3);
     } else Object.assign(at, gridToScreen(cam, c.x + 0.5, c.y + 0.5));
     if (at.x < x0 || at.x > x1 || at.y < y0 || at.y > y1) continue;
+    const mark: Box = { x0: at.x - 12, y0: at.y - 2, x1: at.x + 12, y1: at.y + 8 };
+    if (taken.some((b) => meets(b, mark))) continue;
+    const half = ctx.measureText(c.name).width / 2 + 2;
+    const name = roomFor({ x0: at.x - half, y0: at.y - 21, x1: at.x + half, y1: at.y - 2 }, [...taken, mark], wordRoom(cam), rider ? 0 : ASIDE);
+    if (!name) continue;
+    taken.push(mark, name);
     ctx.globalAlpha = shown;
-    letter(ctx, c.name, at.x, at.y - 11, 3.5);
+    letter(ctx, c.name, (name.x0 + name.x1) / 2, name.y0 + 10, 3.5);
     for (const [style, wide] of [[HALO, 4], [COLOR, 1.6]] as const) {
       ford(ctx, at.x, at.y + 3, 7);
       ctx.strokeStyle = style;
@@ -93,7 +104,7 @@ export function drawMinimapCrossings(canvas: HTMLCanvasElement, st: SimState, ca
   setFont(ctx, 'label', 14);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const spots = crossings.map((c) => ({ name: c.name, x: ((c.x - c.y) * 32 - L.minX) * L.k, y: (c.x + c.y + 1) * 16 * L.k }));
+  const spots = crossings.map((c) => ({ name: c.name, ...minimapPoint(L, c.x + 0.5, c.y + 0.5) }));
   ctx.fillStyle = COLOR;
   ctx.strokeStyle = HALO;
   ctx.lineWidth = 1;

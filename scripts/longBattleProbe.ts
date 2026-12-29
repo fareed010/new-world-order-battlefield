@@ -10,7 +10,10 @@ import type { World3D } from '../src/app/play/[matchId]/game3d/World3D';
 export type Change = [string, () => void, () => void];
 
 export interface LongBattle {
+  /** Asked at every frame until it is true. */
   landed(): boolean;
+  /** Drawing programs built after the loading screen, by the name of their material's shader: each may stop the picture. */
+  late(): string[];
   /** Hand the nation to an AI as well, always at the same tick; the quality the picture is drawn at. */
   begin(): Promise<string>;
   state(): { tick: number; units: number; finished: boolean };
@@ -47,6 +50,10 @@ export function installLongBattle(seed: number): void {
   /** Later than the slowest landing. An AI that starts a few ticks sooner or later plays another match, up to two minutes shorter. */
   const BEGIN_TICK = 200;
   let seat = { x: 0, y: 0 };
+  /** The newest drawing program while the loading screen was up. */
+  let ready = -1;
+  type Programs = { id: number; type: string; name: string; cacheKey: string }[];
+  const programsOf = (world: World3D | null | undefined) => ((world as unknown as { renderer?: { info: { programs: Programs | null } } } | null | undefined)?.renderer?.info.programs ?? []);
 
   const state = () => {
     const { sim } = need();
@@ -56,8 +63,12 @@ export function installLongBattle(seed: number): void {
   const api: LongBattle = {
     landed: () => {
       const g = (window as { __game?: GameController }).__game;
-      return (g?.views.battle?.world as unknown as { stage?: string } | undefined)?.stage === 'drawing';
+      const world = g?.views.battle?.world;
+      if ((world as unknown as { stage?: string } | undefined)?.stage === 'drawing') return true;
+      for (const { id } of programsOf(world)) ready = Math.max(ready, id);
+      return false;
     },
+    late: () => programsOf(worldOf(need())).filter((p) => p.id > ready).map((p) => p.name || /(?:structures|terrain|units|fx)-[\w-]+/.exec(p.cacheKey)?.[0] || p.type),
     begin: async () => {
       const g = need();
       if (g.sim.tick > BEGIN_TICK) throw new Error(`landed at tick ${g.sim.tick}, after the AI should have taken over`);

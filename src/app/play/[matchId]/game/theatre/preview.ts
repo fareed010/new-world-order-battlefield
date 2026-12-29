@@ -1,7 +1,12 @@
 /** What an attack would mean before it is ordered: the way, whose sky it crosses, how long it takes and what waits there. Pure. */
-import { FLIGHTS, OFFENCE, type FlightKind } from '@/config/theatre';
+import { FLIGHTS, HIT_CLASSES, OFFENCE, OPS, RAID_SOURCES, type FlightKind, type OpId, type StockId } from '@/config/theatre';
+import { SUBTILES_PER_TILE } from '@/config/units';
+import type { LocalCommand } from '@/engine';
+import { entityCenter, type Entity } from '@/engine/types';
+import { batteries, leak } from '@/engine/ai/cabinet/strike';
+import { pathLength, ticksFor } from '@/engine/theatre/flights';
 import type { EntityId, TilePos } from '@/shared/types';
-import { FLIES_ABOVE, batteriesOf, defendersAt, distance, flightTicks, groundAt, launchers, middleOf, placeName, readyOn, secondsOf, sourcesFor, withThe, type Crisis } from './view';
+import { FLIES_ABOVE, batteriesOf, defendersAt, distance, groundAt, inReach, isDown, launchers, middleOf, placeName, readyOn, secondsOf, sourcesFor, tileOf, withThe, type Crisis } from './view';
 
 export interface AttackPlan {
   kind: FlightKind;
@@ -20,6 +25,8 @@ export interface AttackPlan {
   costs: number;
   /** Known batteries whose reach the way or the target touches. */
   batteries: number;
+  /** How many should get past them, or null for what does not strike. */
+  through: number | null;
 }
 
 /** The tiles a straight line passes, ends included. */
@@ -64,7 +71,29 @@ function deal(ready: readonly number[], count: number): number[] {
   return out;
 }
 
-export function planAttack(c: Crisis, kind: FlightKind, to: TilePos, count: number): AttackPlan | null {
+/** Seconds until all of a salvo is there: the last to arrive sets the time, or the own flight they arrive with. */
+function arrival(c: Crisis, kind: FlightKind, from: readonly Entity[], to: TilePos, withId?: number | null): number {
+  const other = withId == null ? undefined : c.view.flights.find((f) => f.id === withId && f.side === c.side && (f.phase === 'ready' || f.phase === 'out'));
+  const ticks = FLIGHTS[kind].prepareTicks + Math.max(...from.map((e) => ticksFor(pathLength(entityCenter(e), null, to), kind)));
+  return secondsOf(Math.max(ticks, other ? other.arriveAt - c.view.tick : 0));
+}
+
+/** What a LAUNCH that is given now sends, and when it is there; null when nothing of it can go. */
+export function launchOf(c: Crisis, o: Extract<LocalCommand, { type: 'LAUNCH' }>): { count: number; seconds: number } | null {
+  const seen = o.targetId === undefined ? undefined : c.view.contacts.find((q) => q.id === o.targetId);
+  const to = seen ?? o.target;
+  const able = c.own.filter((e) => o.sourceIds.includes(e.id) && readyOn(e, o.weapon) > 0 && inReach(e, o.weapon, to)).sort((a, b) => a.id - b.id);
+  const dealt = deal(able.map((e) => readyOn(e, o.weapon)), o.count);
+  const count = dealt.reduce((n, k) => n + k, 0);
+  return count ? { count, seconds: arrival(c, o.weapon, able.filter((_, i) => dealt[i] > 0), to, o.withId) } : null;
+}
+
+/** What is slow meets patrols, batteries on alert and some nobody knew of: of the drones and cruise missiles that pass the known ones so many percent arrive (16 matches). */
+const SLOW_PCT = 62;
+export const slowed = (kind: FlightKind, passed: number): number => (passed * (kind === 'drone' || kind === 'cruise' ? SLOW_PCT : 100)) / 100;
+
+/** `withId`: the own flight they arrive with. */
+export function planAttack(c: Crisis, kind: FlightKind, to: TilePos, count: number, withId?: number | null): AttackPlan | null {
   const all = sourcesFor(c, kind, to);
   if (!all.length) return null;
   const most = Math.min(24, all.reduce((n, s) => n + s.ready, 0));
@@ -73,9 +102,11 @@ export function planAttack(c: Crisis, kind: FlightKind, to: TilePos, count: numb
   let n = 0;
   let sum = 0;
   while (n < all.length && sum < want) sum += all[n++].ready;
-  const used = all.slice(0, n);
+  // Dealt in the order of the simulation.
+  const used = all.slice(0, n).sort((a, b) => a.e.id - b.e.id);
   const dealt = deal(used.map((s) => s.ready), want);
-  const from = used.filter((_, i) => dealt[i] > 0).map((s) => middleOf(s.e));
+  const going = used.flatMap(({ e }, i) => (dealt[i] > 0 ? [{ e, count: dealt[i] }] : []));
+  const from = going.map((s) => middleOf(s.e));
   const way = from.flatMap((f) => lineTiles(f, to));
   const crosses = new Set<string>();
   if (!FLIES_ABOVE.includes(kind))
@@ -91,11 +122,40 @@ export function planAttack(c: Crisis, kind: FlightKind, to: TilePos, count: numb
     from,
     count: want,
     most,
-    seconds: secondsOf(flightTicks(kind, Math.max(...used.map((s) => s.tiles)))),
+    seconds: arrival(c, kind, going.map((s) => s.e), to, withId),
     crosses: [...crosses],
     costs: crosses.size ? Math.min(OFFENCE.mostAMinute, OFFENCE.overflown.here * from.length) : 0,
     batteries: batteriesOf(c).filter((b) => way.some((t) => distance(middleOf(b.e), t) <= b.reach)).length,
+    through: FLIGHTS[kind].damage > 0 ? Math.round(slowed(kind, leak(going.map((s) => ({ kind: kind as StockId, count: s.count, from: tileOf(s.e) })), to, batteries(c)).reduce((a, k) => a + k, 0)) / 100) : null,
   };
+}
+
+/** The way of a raid helicopter to a place, from the base it would start from: the known batteries that reach it, the worst first, and how likely it comes through, percent. */
+export function raidWay(c: Crisis, op: OpId, to: TilePos): { batteries: { at: TilePos; volleys: number }[]; pct: number } {
+  const from = c.own.filter((e) => RAID_SOURCES.includes(e.typeId) && e.complete && !isDown(e)).map(middleOf).sort((a, b) => distance(a, to) - distance(b, to))[0];
+  if (!from) return { batteries: [], pct: 100 };
+  const way = lineTiles(from, to);
+  const speed = FLIGHTS.raid_helo.speed / SUBTILES_PER_TILE;
+  let pct = 100;
+  const on = batteries(c).flatMap(({ x, y, spec }) => {
+    const chance = spec.chances[HIT_CLASSES.indexOf('helicopter')];
+    const near = chance > 0 ? way.filter((t) => distance({ x, y }, t) <= spec.rangeTiles) : [];
+    if (!near.length) return [];
+    // Over the place it waits for the team.
+    const ticks = near.length / speed + (distance({ x, y }, to) <= spec.rangeTiles ? OPS[op].ticks : 0);
+    const volleys = Math.min(spec.magazine, 1 + Math.floor(ticks / spec.volleyTicks));
+    pct *= (1 - chance / 100) ** volleys;
+    return [{ at: { x, y }, volleys }];
+  });
+  return { batteries: on.sort((a, b) => b.volleys - a.volleys), pct };
+}
+
+/** What the known batteries leave out: some nobody knew of stand on a clear way, and some known ones never see what flies so low. Of 100 teams that should have come through so many did, and so many of those that should not (479 flights in 10 wars; said and happened agree in 10 others). */
+const MET = { clear: 82, guarded: 12 } as const;
+/** How many times in 100 such a team does its work, the batteries on its way counted. */
+export function raidOdds(c: Crisis, op: OpId, to: TilePos): number {
+  const { pct } = raidWay(c, op, to);
+  return Math.round((OPS[op].chancePct * (MET.guarded + ((MET.clear - MET.guarded) * pct) / 100)) / 100);
 }
 
 /** What striking the enemy there costs with the neighbour who lets him in, or null. */
@@ -110,6 +170,7 @@ export function planLines(p: AttackPlan): { text: string; bad?: boolean }[] {
   return [
     { text: `${p.seconds} s to ${p.place}` },
     { text: p.batteries === 0 ? 'No known air defence' : `${p.batteries} known ${p.batteries === 1 ? 'battery' : 'batteries'} on the way`, bad: p.batteries > 1 },
+    ...(p.through === null ? [] : [{ text: p.through === 0 ? 'Hardly any will get through' : p.through >= p.count ? (p.count === 1 ? 'It should get through' : 'All should get through') : `About ${p.through} of ${p.count} get${p.through === 1 ? 's' : ''} through`, bad: p.through * 3 < p.count }]),
     ...(p.crosses.length ? [{ text: `Crosses ${p.crosses.join(', ')}: standing -${p.costs}`, bad: true }] : []),
   ];
 }

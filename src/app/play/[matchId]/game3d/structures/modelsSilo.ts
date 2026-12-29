@@ -2,7 +2,7 @@
 
 import type { Kit, P3 } from './kit';
 import { PAD, PAINT as P } from './props';
-import { BARREL_UP, RACK_UP, RISE, SEAT, type Drill, type Mechanism } from './silo';
+import { BARREL_UP, DRONES_UP, RACK_UP, RISE, SEAT, type Drill, type Mechanism } from './silo';
 
 const Y = PAD;
 /** The floor of the works while they are down. */
@@ -256,7 +256,59 @@ const canisters: Build = (k, m) => {
   });
 };
 
-export const BUILDS: Readonly<Record<Drill, Build>> = { rocket, battery, cells, rack, uplink, coil, fan, flares, canisters };
+const pairs: Build = (k, m) => {
+  for (const s of m.shots) {
+    k.moving('leave', [0, 0, 0], [s.at, RISE, Math.PI / 2, START], () => {
+      const y = L + s.y;
+      k.lathe(s.x, s.z, [[0.05, y - 0.03], [0.068, y + 0.02], [0.068, y + 0.76], [0.052, y + 0.98], [0.022, y + 1.16], [0, y + 1.19]], P.olive, 14);
+      k.lathe(s.x, s.z, [[0.071, y + 0.68], [0.071, y + 0.74]], P.team, 14);
+      k.lathe(s.x, s.z, [[0.07, y + 0.4], [0.07, y + 0.42]], P.black, 14);
+      for (let i = 0; i < 4; i++) k.at(s.x, y, s.z, (i * Math.PI) / 2 + 0.78, () => k.extrudeAt(0.066, 0, 0, [[-0.01, 0.02], [0.05, 0.02], [0.05, 0.07], [-0.01, 0.16]], 0.01, P.dark));
+    });
+  }
+  lifted(k, () => {
+    platform(k);
+    // A stand between every two, and the arm that holds them.
+    k.cylinder(0, L, 0, 0.1, 0.12, P.dark, 12);
+    k.bar([0, L, 0], [0, L + 1.0, 0], 0.045, P.bare, 10);
+    for (let i = 0; i < 6; i++) k.at(0, 0, 0, (i * TAU) / 6, () => {
+      k.cylinder(SEAT.pairs.r, L, 0, 0.085, 0.045, P.grey, 12);
+      for (const y of [0.34, 0.8]) k.bar([0.03, L + y, 0], [SEAT.pairs.r - 0.07, L + y, 0], 0.014, P.yellow);
+    });
+  });
+};
+
+const drones: Build = (k, m) => {
+  const [c, s] = [Math.cos(DRONES_UP), Math.sin(DRONES_UP)];
+  for (const shot of m.shots) {
+    k.moving('leave', [0, 0, 0], [shot.at, RISE, DRONES_UP, START], () => {
+      const [x, y] = [SEAT.drones.x, L + SEAT.drones.y + shot.y];
+      const at = (d: number, off: number, z: number): P3 => [x + c * d - s * off, y + s * d + c * off, z];
+      // A flat triangle with a round body along it, and a fin at each tip.
+      const [nose, left, right] = [[0.42, 0], [0.04, -0.25], [0.04, 0.25]] as const;
+      const face = (off: number) => [nose, left, right].map(([d, z]) => at(d, off, z));
+      k.poly(face(0.009).reverse(), P.sand);
+      k.poly(face(-0.009), P.sand);
+      for (const [[d0, z0], [d1, z1]] of [[nose, right], [right, left], [left, nose]] as const) k.poly([at(d0, -0.009, z0), at(d1, -0.009, z1), at(d1, 0.009, z1), at(d0, 0.009, z0)].reverse(), P.sand);
+      k.bar(at(0, 0, 0), at(0.42, 0, 0), 0.032, P.sand, 8);
+      k.bar(at(0.42, 0, 0), at(0.5, 0, 0), 0.032, P.pale, 8, 0.006);
+      k.bar(at(-0.03, 0, 0), at(0, 0, 0), 0.02, P.black, 6, 0.032);
+      for (const z of [-0.245, 0.245]) k.bar(at(0.04, -0.03, z), at(0.1, 0.04, z), 0.012, P.team);
+    });
+  }
+  // The rack turns with them.
+  k.moving('kick', [0, 0, 0], [0, RISE, 0, START], () => {
+    platform(k);
+    for (const z of [-0.29, 0.29]) {
+      k.bar([-0.2, L, z], [-0.2, L + 1.06, z], 0.016, P.dark);
+      k.bar([0.16, L, z], [0.16, L + 1.24, z], 0.016, P.dark);
+      for (const shot of m.shots) k.bar([-0.22, L + SEAT.drones.y + shot.y - 0.025, z], [0.18, L + SEAT.drones.y + shot.y + 0.4 * Math.tan(DRONES_UP) - 0.025, z], 0.009, P.team);
+    }
+    for (const [x, y] of [[-0.2, 1.06], [0.16, 1.24]] as const) k.bar([x, L + y, -0.29], [x, L + y, 0.29], 0.016, P.dark);
+  });
+};
+
+export const BUILDS: Readonly<Record<Drill, Build>> = { rocket, battery, cells, rack, uplink, coil, fan, flares, canisters, signal: uplink, pairs, drones };
 
 export function siloWorks(k: Kit, m: Mechanism): void {
   BUILDS[m.drill](k, m);

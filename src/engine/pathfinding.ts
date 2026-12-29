@@ -72,6 +72,8 @@ export class Pathfinder {
   private readonly seen: Uint32Array;
   private readonly closed: Uint32Array;
   private stamp = 0;
+  /** How many tiles the last findPath looked at. */
+  expanded = 0;
   // heap entries (parallel arrays)
   private hf: number[] = [];
   private hh: number[] = [];
@@ -129,6 +131,7 @@ export class Pathfinder {
       const alt = this.nearestPassable(goal, passable);
       if (alt !== -1) goal = alt;
     }
+    this.expanded = 0;
     if (start === goal) return [];
 
     this.stamp = (this.stamp + 1) >>> 0;
@@ -199,6 +202,7 @@ export class Pathfinder {
       }
     }
 
+    this.expanded = expansions;
     const end = reached ? goal : best;
     if (end === start) return [];
     const out: number[] = [];

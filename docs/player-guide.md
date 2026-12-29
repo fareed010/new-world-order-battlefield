@@ -6,50 +6,55 @@ can take the wheel of any of your units. This guide describes the game
 as it plays today. Numbers come from the game's data (`src/config`, `src/engine/constants.ts`), and
 `npm run test:relay` checks that this guide still matches them (`scripts/checkDocs.ts`).
 
-## 1. Getting into a match
+## 1. Getting into a battle
 
-- **The main menu** opens on your nation's forward base. **PLAY** starts a battle at once, and the line under it says
-  which. Every other page lies over the same scene. Mouse, touch, arrow keys with Enter and Esc, or a gamepad all work.
+- **The main menu** opens on your nation's forward base. **Quick battle** starts a battle at once, and the words beside it say
+  against whom. Every other page lies over the same scene. Mouse, touch, arrow keys with Enter and Esc, or a gamepad all work.
 - **World Crisis** (the first entry): the United States against Iran over the Gulf, an invented war run by a small cabinet. Pick a
   side and one of eight chairs; bots sit in all the others. **Play** starts at once, **Play with people** joins a crisis that runs or opens one,
   **Friends** makes a room with a code. It has rules of its own: see [section 8](#8-world-crisis).
 - **Choose your nation** (**Nation**): it is remembered, the base behind the menu becomes its own, and every way to play uses it.
 - **Choose a battlefield** (**Nation**, **Battlefield** tab): the camera lifts to the Earth. Click a country there or its name
   in the panel. Until you pick another it is your nation's homeland. The panel shows terrain, climate and rivals.
-- **PLAY** (or press P): one press into an offline battle there, your nation against one AI nation, a different one after each
-  battle. On World War you face the other four. The AI starts at Recruit.
-- **Quick match** (**Multiplayer**): online. It finds an open room or starts one and takes you to the
+- **Quick battle** (or press P): one press into an offline battle there, your nation against one AI nation, a different one after each
+  battle. On World War you face the other four. The AI starts at Recruit and
+  gets harder as you win; under **Level** in the **Battlefield** tab you can choose one level for every quick battle.
+- **Find players** (**Multiplayer**): online. It finds an open room or starts one and takes you to the
   room with your nation. If another commander already leads that nation you get the next free one.
 - **Custom battle**: pick the nation, the map, the weather and how strong the
-  opponents are. Alliances, more AI nations and partner nations unfold below. It remembers your last setup.
+  opponents are. **Enemies and allies** opens alliances, more AI nations and partner nations. It remembers your last setup.
 - **Daily operation** (the card at the lower right): a one-click battle that changes every UTC day: a superpower against an AI
   superpower from the other starting bloc. After a battle the card also offers a rematch.
 - **Campaign**: eight linked operations around the Earth, from a first landing in Australia to a
-  world war, led by whichever nation you have chosen. Each has its own map, weather, hour, start and objective. Winning
-  one opens the next, at any difficulty: after a defeat you can take the same operation on with an easier AI. A quick
-  win earns a star. The globe shows the route and how far you are. Progress is kept on this device.
+  world war, led by whichever nation you have chosen. Each has its own map, weather, hour, start and objective. Under
+  **Level** you choose how strong the rivals are: Recruit to begin with, Regular or Seasoned. Winning at any level opens the next
+  operation, and the campaign shows your best time and the hardest level you won. After a defeat above Recruit the report offers the
+  same operation one level easier. A quick
+  win earns a star; where the goal is to survive, that takes defeating every rival. The operation panel shows how long the star can still be earned. The globe shows the route and how far you are. Once the last operation is won, the
+  report leads to the first star still open. Your profile counts operations and stars. Progress is kept on this device.
 - **Play with friends / Join with a code** (**Multiplayer**): a private room. When you
   invite, choose **Same team** (friends join your nation and share its roles; an AI opponent joins with them if
   there is no other nation yet) or **Versus** (they lead their own nation). Friends who type the code lead their own nation.
   The code stands large at the top of the room. The host can open the room to everyone in Multiplayer.
-- In a room you see your nation with its four roles, the other nations and the chat. Press **Ready up**; the match
+- In a room you see your nation with its four roles, the other nations and the chat. Press **Ready up**; the battle
   starts when everyone is ready and enough nations have joined (AI nations count). If something changes after you
   were ready, the room says what and the button reads **Ready again**.
 - Reloading the page or losing the connection is not fatal: you can rejoin your seat for about 15 s
   ("Reconnecting to your battle…"). If a teammate is still playing, the battle then goes on without you
   but your seat is kept for another 45 s, so a sleeping laptop can still come back. Choosing **Leave** in
-  a match surrenders your seat. (In World Crisis bots take over instead: section 8.)
+  a battle surrenders your seat. (In World Crisis bots take over instead: section 8.)
 - If another commander stops responding, the battle waits for them. After 10 s a **Continue without them**
   button appears on the waiting banner: the battle goes on at once, and they can still rejoin their seat for a while.
 
 ### Your first ten minutes
 
-1. **Start.** Press **PLAY**. The camera comes down from space to your base. The line at the top says what wins the
-   match and where the enemy headquarters is.
+1. **Start.** Press **Quick battle**. The camera comes down from space to your base. The line at the top says what wins the
+   battle and where the enemy headquarters is.
 2. **Follow Field orders** (bottom left). It names one building at a time: Power Plant, Ore Refinery, Barracks, Gun Turret,
    War Factory. Press its **Build** button and it goes up on a good spot. To pick the ground yourself, use its build card:
-   a red outline means it cannot stand there.
-3. **Drive something.** From the start a prompt offers you a unit: press **V**. **WASD** drives, the mouse
+   a red outline means it cannot stand there. A click on a Barracks, a War Factory or any other
+   building that makes something opens the cards with what it makes; a click on the ground folds them.
+3. **Drive something.** At the start, and at two more quiet moments, a prompt offers you a unit; **V** takes you into one at any time. **WASD** drives, the mouse
    aims, a click fires, **Q** is the unit's ability. **E** moves you to the next unit and **Esc** takes you back above.
 4. **Keep the base growing from the driver's seat.** **B** puts up the building your base needs next, **Z** opens all the
    build cards, and your income carries on.
@@ -58,16 +63,16 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
    While it grows, **Send 7 units** (or as many as it says) sends part of it to the event on the map; they do the job and come home by themselves.
 6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army moves up from line to line,
    the last one outside the enemy's reach, then goes in together. Units you train while it gathers follow it. Before your army is
-   strong enough the line says about how many units are missing, and the button says **Attack early**. How many depends on the level: about 20 light tanks to begin with against Recruit,
+   strong enough the line says how ready it is, in percent, and the button says **Attack early**. How many depends on the level: about 20 tanks of $500 to begin with against Recruit,
    34 against Regular, 44 against Seasoned and 52 against Ruthless; a rifleman counts for less than a tenth of one. His defences and every army of his you have
    seen raise it; what he has just lost lowers it, and so does time from minute 9 on. **Scout** sends one
-   fast unit to look first. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
+   fast unit to look first. Train tanks first, then the missile troops and long-range guns the orders ask for. Ride
    along with **V**. "An even fight" means that this level has about as much as you: go, but keep training. While it fights, a
    ready support power that helps it gets a button of its own: Airstrike on what stands in its way, Emergency Repair, Paratrooper Drop.
 7. **Defend.** When the base is under fire and your army stands elsewhere, Field orders shows **Defend**: one press calls every
    fighting unit home. It does the same for a harvester under fire. Units caught in a fight without orders get **Attack** and
    **Pull back**. After pulling back, **Attack** stays quiet until the army is home or clearly stronger.
-8. **Win** by destroying every enemy building and MCV. After a defeat, or a battle given up, the card gives one tip from what happened and
+8. **Win** by destroying every enemy building, and the truck that can set up a new base (the MCV). After a defeat, or a battle given up, the card gives one tip from what happened and
    offers the same battle against an easier AI.
 
 ### Four ways to look at the war
@@ -79,35 +84,75 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 | Third person | **V**, or zoom in on a selected unit | Drive a unit from over its shoulder |
 | First person | **V** again, or zoom in once more | See through its eyes; **V** goes back over its shoulder, **Esc** to the command view |
 
-**Graphics** (in **Menu** during a match): Auto, High, Med, Low or 2D. Auto suits most machines and draws less when frames come
+**Graphics** (in **Menu** during a battle): Auto, High, Med, Low or 2D. Auto suits most machines and draws less when frames come
 slowly. 2D is the flat map; it has no globe and no driving. The game uses it by itself in a browser without WebGL2.
 
 ## 2. Nations
 
-Five superpowers are playable. Each has two passive traits, one unique unit, one superweapon and two
-support powers. Traits rest on geography, economy and industry only (background in
+Five superpowers are playable. Each builds its own real weapons and has two passive traits,
+one unique unit, one superweapon and two support powers. Traits rest on geography, economy and industry only (background in
 [country-facts.md](country-facts.md)).
 
 | Nation | Traits | Unique unit | Superweapon | Support powers |
 |---|---|---|---|---|
-| United States | Air Dominance (aircraft cost -25%, damage +30%); Rapid Construction (structures build 15% faster, cost -12%) | Talon VTOL (jet that hits ground and air) | Orbital Lance (heavy strike on a small area) | Airstrike, Recon Drone |
-| China | Manufacturing Scale (infantry cost -12%, train 20% faster); Standardised Kit (Rifleman HP 140, structure cost -3%) | Jade Guard (armoured shock infantry) | Rally Call (airdrops an infantry company) | Paratrooper Drop, Recon Drone |
-| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +13%) | Highland Ranger (long-range marksman, good against vehicles too) | Tempest Salvo (cruise-missile strike on a wide zone) | Airstrike, Paratrooper Drop |
-| Russia | Winter Hardened (infantry HP +6%, vehicle armour +5); Heavy Industry (power +25%, structure cost -11%, build time +10%) | Volna Rocket Battery (replaces Artillery) | Northern Bombardment (the heaviest strike, long charge) | Airstrike, Paratrooper Drop |
-| Iran | Energy Reserves (power +15%, aircraft cost -10%, ore yield +1%); Steel and Vehicle Industry (vehicle cost -9%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Airstrike, Emergency Repair |
+| United States | Air Dominance (aircraft cost -25%, damage +30%); Rapid Construction (structures build 15% faster, cost -12%) | F-35B (jet that hits ground and air) | B-2 Strike (a row of heavy bombs on a small area) | Airstrike, Recon Drone |
+| China | Manufacturing Scale (infantry cost -12%, train 20% faster); Standardised Kit (tougher riflemen, structure cost -3%) | QLU-11 Grenadier (body armour and quick grenades) | Y-20 Airborne Drop (an infantry company by parachute) | Paratrooper Drop, Recon Drone |
+| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +13%) | L115A3 Sniper (long-range marksman, good against vehicles too) | Storm Shadow Salvo (cruise missiles on a wide area) | Airstrike, Paratrooper Drop |
+| Russia | Winter Hardened (infantry HP +6%, vehicle armour +5); Heavy Industry (power +25%, structure cost -11%, build time +10%) | Tornado-S Rocket Battery (twelve rockets with a wide splash) | Iskander Salvo (steep missiles on the widest area, long charge) | Airstrike, Paratrooper Drop |
+| Iran | Energy Reserves (power +15%, aircraft cost -10%, ore yield +1%); Steel and Vehicle Industry (vehicle cost -9%) | Fajr-5 Rocket Launcher (four very big rockets) | Shahed Wave (drones fall for 12 s and wear down whoever stays inside) | Airstrike, Emergency Repair |
 
-**How each nation wins.** The Nation panel shows this plan, and Field orders trains the army for it:
+**How to play each nation.** The Nation panel shows the first three; Field orders trains the army for the plan:
 
-| Nation | Plan |
-|---|---|
-| United States | Build an Airfield early and lead every attack with helicopters. |
-| China | Tanks in front take the fire, and Jade Guard beside them break the line. |
-| United Kingdom | Highland Rangers outrange most tanks. Send many, with a few tanks to take the fire. |
-| Russia | Hold with thick armour in front, and let Volna Batteries break the base from afar. |
-| Iran | Keep Zagros Batteries behind your tanks and shell every defence before you close in. |
+| Nation | Strong at | Weak spot | Try first | Plan |
+|---|---|---|---|---|
+| United States | Rifles that outrange all others, helicopters, heavy single hits. | Costly units: every loss hurts. | Riflemen at full reach, then an Airfield for Apaches. | Build an Airfield early and lead every attack with Apache helicopters. |
+| China | Squads that train fastest, tanks that open fire first, wide salvos. | Thin helicopters and boats. | Many riflemen early, then quick Type 15 tanks. | Tanks in front take the fire, and QLU-11 Grenadiers beside them break up squads. |
+| United Kingdom | Seeing first, thick armour, hunting aircraft. | Slow tanks, and guns with a short reach on land. | A Jackal to find the enemy, Challengers to break him. | L115A3 Snipers outrange most tanks. Send many, with a few Challengers to take the fire. |
+| Russia | Cheap riflemen, tanks in numbers, missiles that reach far. | Each unit alone is outgunned. | Two squads and a BMP-3, then T-90M tanks together. | Send T-90M tanks in numbers, and let Tornado-S batteries break the base from afar. |
+| Iran | Low prices, and jeeps and boats with rockets. | Thin armour: what is hit falls quickly. | Safir jeeps at a lone tank, from behind. | Keep Fajr-5 launchers behind your tanks and shell every defence before you close in. |
 
-Tanks, riflemen, rocket troopers and engineers look different in every nation, and so do the fittings of its scout buggies,
-harvesters and artillery.
+**Each nation's own weapons.** The kinds are the same for everybody, so what you learn with one nation helps with the next. The
+card shows the kind large, the real name under it, and what is special about it:
+
+| Kind | United States | China | United Kingdom | Russia | Iran |
+|---|---|---|---|---|---|
+| Rifle squad | M7 Rifleman (longest reach) | QBZ-191 Rifleman (trains fastest) | L85A3 Rifleman (sees furthest) | AK-12 Rifleman (cheapest rifle) | Masaf-2 Rifleman (hardest hit) |
+| Missile troops | Javelin and Stinger Trooper (hits the roof) | HJ-12 Missile Trooper (quick top attack) | NLAW and Starstreak Trooper (aircraft hunter) | Kornet and Verba Trooper (outranges tanks) | Toophan and Misagh Trooper (cheap long reach) |
+| Scout | JLTV (toughest scout) | Mengshi CSK-181 (shoots from afar) | Jackal 2 (fastest scout) | Tigr-M (quick gun) | Safir Jeep (hunts tanks) |
+| Light armour | M2A4 Bradley (missile for tanks) | Type 15 Light Tank (quickest tank) | Warrior (toughest) | BMP-3 (breaks buildings) | Makran (cheapest armour) |
+| Main tank | M1A2 Abrams (stops two rockets) | Type 99A Tank (longest reach) | Challenger 2 (thickest armour) | T-90M (comes in numbers) | Karrar (cheapest tank) |
+| Artillery | M142 HIMARS (fastest launcher) | PHL-16 Rocket Artillery (far and wide) | Archer 155 mm Gun (fires and leaves) | Tornado-S Rocket Battery (wide splash) | Fajr-5 Rocket Launcher (heavy rockets) |
+| Air defence | Sgt Stout (rapid missiles) | PGZ-09 (also hits ground) | Stormer HVM (longest reach) | Pantsir-S1 (heavy missiles) | Majid (cheapest guard) |
+| Attack helicopter | AH-64E Apache (heavy missiles) | Z-10 Attack Helicopter (narrow and fast) | Wildcat with Martlet (hits aircraft too) | Ka-52 (longest reach) | Toufan (cheapest gunship) |
+| Patrol boat | Mark VI Patrol Boat (rapid guns) | Type 022 Missile Boat (hardest hit) | River-class Patrol Ship (slow but tough) | Raptor Patrol Boat (armoured cabin) | Seraj Speedboat (fastest boat) |
+| Warship | Arleigh Burke Destroyer (guns and missiles) | Type 055 Destroyer (toughest ship) | Type 45 Destroyer (guards the sky) | Admiral Gorshkov Frigate (longest reach) | Moudge Frigate (cheapest warship) |
+| Drone team | Archer FPV Team (deep into jamming) | FPV Flight Team (sends three) | Strike FPV Team (fastest drones) | KVN Drone Team (nothing jams it) | Army FPV Team (cheapest to send) |
+| Its drone | Archer FPV (deep into jamming) | Flight FPV (comes in threes) | Strike FPV (fastest drone) | KVN "Prince Vandal" (nothing jams it) | Army FPV (cheap to lose) |
+| Missile battery | Patriot Battery | Hongqi-9 Battery | Sky Sabre Battery | S-400 Battery | 3rd Khordad Battery |
+
+The names are of real types, the numbers are the game's own. In a World Crisis each side has the names and the looks of its own
+weapons. Both fight with the same common numbers, but for four pairs ([section 8](#8-world-crisis)), and so do partner countries. Engineers, harvesters and construction vehicles do the same work for everybody.
+
+**Active protection.** The M1A2 Abrams shoots the first two rockets or missiles fired at it out of the air: two lamps on its turret show
+what is left. Both come back once nothing has hit it for 20 s. Tank shells and artillery get through, so
+answer it with tanks, or with many missile troops at once. An M2A4 Bradley fires its gun at soldiers and
+light vehicles and a missile at main tanks; that missile an Abrams stops too.
+
+**Air defence vehicles** (War Factory, after the Radar Dome) shoot at aircraft from further away than most helicopters can fire. Two among your tanks
+are enough. Only China's PGZ-09 also fires at soldiers on the ground; the others need tanks beside them, and Field orders does not
+count them for an attack. AI nations build some once they have seen your aircraft.
+
+**FPV drones.** The Barracks trains a drone team after the Radar Dome: one, and with the Tech Center three (China two). Each launch
+costs money, about $85, and somebody on your side has to see the target.
+- **From above:** press **I** or the **Drones** button and click an enemy, or select a team and right-click him. The nearest ready team
+  answers. The words at the cursor say beforehand how it will go, from what you know: "Gets through", "Will be jammed" or how far too
+  far it is. After three launches at one target the team waits for your word. It never sends a drone by itself.
+- **By hand:** ride the team (**V**) and fire. The drone goes where you look and always flies on; **Q** is a boost. Close to the target
+  fire again to strike: from then on nothing can jam it and the side it hits counts, the rear most, but it hardly turns any more. **Esc** lets it fly on alone.
+- **Against drones:** an air defence vehicle shoots them down, and Sgt Stout, PGZ-09 and Pantsir-S1 also jam them close by. A Radar Dome jams in
+  a wide circle, riflemen, scouts and gun turrets fire at them, and an Abrams stops one as it stops a rocket. The Russian drone flies on a thread of glass, which no
+  jammer stops. Best of all, find the crew: it is slow and weak.
+- Recruit AIs have no drones. A custom battle can be fought without: **FPV drones** in its settings.
 
 **Partner countries.** Germany, Japan, Australia and Brazil are not playable, but they take part in two ways:
 - **Partner grant** (online rooms with "Partners" on): your nation's President picks one small bonus in the
@@ -115,7 +160,7 @@ harvesters and artillery.
   Resource Partnership (Australia, ore yield +8%) are open to the Atlantic–Pacific bloc; Riverine Logistics
   (Brazil, naval cost -10% and speed +10%) and Domestic Supply Chains (structure cost -5%, the default) are open
   to everyone. Several nations may pick the same partner.
-- **Partner nation** (skirmish alliance modes): "+ Partner nation" adds one of them as a whole AI nation with
+- **Partner nation** (custom battles with alliances): "+ Partner nation" adds one of them as a whole AI nation with
   its own traits. It joins the side with fewer nations.
 
 **Support powers** need a structure and recharge on a timer: Recon Drone (Radar Dome; reveals a wide area for
@@ -124,9 +169,9 @@ onto ground you can see), Emergency Repair (Construction Yard; restores 40% heal
 
 **Airlift** (every nation, Construction Yard, 300 credits, 75 s): flies one armed land unit from your own land to
 explored ground outside enemy borders. While you ride, **Y** takes you and your unit back to where your last one
-fell, or to the front. A unit under fire cannot fly, and nobody lands next to an enemy in view.
+fell, or to the front. A unit under fire cannot fly (the button says what it waits for), and nobody lands next to an enemy in view.
 
-**Superweapons** need a Superweapon Site and charge for 5 min (Northern Bombardment: 6 min 15 s). Strikes and damage fields hit everything in
+**Superweapons** need a Superweapon Site and charge for 5 min (Iskander Salvo: 6 min 15 s). Strikes and damage fields hit everything in
 the area except your allies, including your own units.
 
 **Base defences.** The Gun Turret (after the Barracks) and the Missile Emplacement (after the Radar Dome) shoot
@@ -151,7 +196,7 @@ treasury and one army, and split four roles:
   have claimed nothing, you may claim at most your share (4 divided by the seats in the nation, rounded up). "Mining
   Command alone is a light role."
 - Controls you cannot use stay visible but dimmed, with "Held by <name> (<role>)".
-- In the match the President can **Assign role** to a teammate. Any teammate can **Claim vacant role** when its
+- In the battle the President can **Assign role** to a teammate. Any teammate can **Claim vacant role** when its
   holder has left or has given no order for 3 min.
 - When a commander leaves, their roles pass to the next teammate. A nation with nobody left is defeated
   1 min later (at once if every remaining manned nation is already allied, or when the last commander
@@ -159,7 +204,7 @@ treasury and one army, and split four roles:
 
 ## 4. Diplomacy and alliances
 
-Alliances exist only in the alliance modes (online setting "Alliances", skirmish "Alliances" cards). Press
+Alliances exist only in the alliance modes (online setting "Alliances", "Alliances" cards of a custom battle). Press
 **B** to open Players: it shows your alliance, every nation and what you can do about each. Only the President
 acts; others see the same drawer and can send the President a suggestion, which arrives in chat with an
 **Open Players** button.
@@ -173,7 +218,7 @@ acts; others see the same drawer and can send the President a suggestion, which 
 - **Cancel** your own offer (10 s cooldown before you can offer the same nation again). A decline, or a
   **Veto** by any member of either alliance, blocks the pair for 1 min.
 - Alliances grow one nation at a time (two alliances never merge), up to half the nations, rounded up
-  (2 of 3 or 4, 3 of 5). At least one nation must always stay outside any alliance, so a match is never won by
+  (2 of 3 or 4, 3 of 5). At least one nation must always stay outside any alliance, so a battle is never won by
   signing a treaty.
 - **Leave** an alliance after at least 1 min in it: press and hold the button (with a keyboard, press it twice).
   This cannot be undone. You leave after a 30 s notice, counted down on screen for both sides. During the notice shared
@@ -188,15 +233,15 @@ acts; others see the same drawer and can send the President a suggestion, which 
 
 ### Alliance modes
 
-| Skirmish mode | Online setting | What happens |
+| Custom battle | Online setting | What happens |
 |---|---|---|
-| Free-for-all | Free-for-all | Every nation for itself. No alliances. The classic skirmish. The default. |
-| Open diplomacy | Open diplomacy | Everyone starts alone. Propose alliances in the match; AIs court their bloc mates. |
-| Balanced blocs | (skirmish only) | Start in your bloc with even sides; extra bloc members start alone. |
+| Free-for-all | Free-for-all | Every nation for itself. No alliances. The default. |
+| Open diplomacy | Open diplomacy | Everyone starts alone. Propose alliances in the battle; AIs court their bloc mates. |
+| Balanced blocs | (custom battle only) | Start in your bloc with even sides; extra bloc members start alone. |
 | Starting blocs | Starting blocs | Start allied with your real-world bloc, even if the sides are uneven. Alliances can change. |
 | Locked blocs | Locked blocs | Start in your bloc; alliances can never change. |
 
-In skirmish, Starting blocs and Locked blocs are greyed out when there are more nations than the map has
+In a custom battle, Starting blocs and Locked blocs are greyed out when there are more nations than the map has
 spawns, and play as Balanced blocs.
 
 ## 5. AI difficulties
@@ -207,18 +252,21 @@ Expect company about three minutes in: the nearest AI enemy sends a small raid (
 Seasoned, four on Ruthless), even across the oceans of World War. Your starting units can meet a Recruit raid. Later raids
 may come from the others in turn.
 
+With three sides or more the AI nations take turns: each goes for another rival, two at most for whoever leads by far, and they let a
+beaten AI nation recover for the first twelve minutes. You get no such mercy.
+
 On World War, Japan and the United Kingdom the war is at sea too. From Regular up, AI nations build a Naval Yard and a small
 fleet (up to two warships on Regular, five on Seasoned, eight on Ruthless) and shell bases near the coast. Seasoned and
 Ruthless also land soldiers by transport while their army attacks over land. When warships lie off your base, Field orders say
-so and offer what stops them. Their Destroyers outrange a Gun Turret; aircraft and Rocket Troopers sink them,
-and Gunboats escort them against aircraft. Your own ships are cheaper and stronger than the lobby's base figures on every map:
+so and offer what stops them. Their warships outrange a Gun Turret; aircraft and missile troops sink them,
+and patrol boats escort them against aircraft. Your own ships are cheaper and stronger than the lobby's base figures on every map:
 40% cheaper, 30% faster to build, 40% more health and 30% more damage.
 
 | Level | How it plays |
 |---|---|
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves and one big attack at about 9 minutes, no support powers. Keeps a modest army and builds one Gun Turret. The place to learn: following Field orders wins. |
-| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 7 minutes up to eight artillery pieces come with them. A gentle level: a script that only follows Field orders wins about nine battles in ten. Scout, keep Gun Turrets up, mix tanks with artillery, and attack when your army is the stronger one. |
-| Seasoned | A real step up from Regular. First attack around 4 minutes, then bigger waves every 2 minutes, uses support powers, superweapon strikes from about 12 minutes. |
+| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 7 minutes up to eight artillery pieces come with them. A gentle level: a script that presses every Field order as soon as it lights up won 96 of 100 battles against one nation, 20 with each nation. Another, which takes ten seconds over each step, won 16 of 240: speed counts here. Scout, keep Gun Turrets up, mix tanks with artillery, and attack when your army is the stronger one. |
+| Seasoned | A real step up from Regular. First attack around 4 minutes, then bigger waves every 2½ minutes, uses support powers, superweapon strikes from about 12 minutes. |
 | Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and its superweapon from the start. Goes all in only with twice your army. |
 
 Before a larger attack the AI's units gather in a line some way short of you, tanks in front and artillery behind, and then
@@ -236,12 +284,12 @@ An AI on your side helps defend allied bases near its own and sends its waves at
 
 ## 6. Maps
 
-The host (or your skirmish setup) picks the theatre. A map needs one spawn per nation, AI nations included.
+The host (or you, in a custom battle) picks the theatre. A map needs one spawn per nation, AI nations included.
 World Crisis has a map of its own, the Gulf from Iraq to Pakistan.
 
 | Map | Size | Spawns | Character |
 |---|---|---|---|
-| Random map (random) | 64×64 | 8 | Rocks, ponds and central ore; new every match. |
+| Random map (random) | 64×64 | 8 | Rocks, ponds and central ore; new every battle. |
 | Australia | 128×128 | 4 | Vast outback, long coastlines, ore far apart. |
 | Japan | 128×128 | 4 | Narrow island chain, tight fronts and beaches. |
 | Germany | 128×128 | 4 | Compact heartland split by river fords. |
@@ -251,16 +299,16 @@ World Crisis has a map of its own, the Gulf from Iraq to Pakistan.
 | Russia | 160×160 | 6 | Long east–west steppe belt, northern coasts and river lines. |
 | China | 128×128 | 6 | Broad plateau west, river plains and a long eastern coast. |
 | Iran | 128×128 | 6 | Rugged plateau ringed by ranges, gulf coast to the south. |
-| World War | 224×128 | 8 | The whole Earth. Nations start at home; armies cross at the real straits. |
+| World War | 224×128 | 8 | The whole Earth. Nations start at home, some elsewhere in a war of three or more; armies cross at the real straits. |
 
 Two nations of equal strength win about equally often from either of the first two starting places. In an online room the first nation's side is drawn, and
-two rivals who meet again in a new room after the match change sides.
+two rivals who meet again in a new room after the battle change sides.
 
-A five-nation match needs World War, Russia, China, Iran or the random map. Every map has neutral tech buildings
+A five-nation battle needs World War, Russia, China, Iran or the random map. Every map has neutral tech buildings
 (Oil Derrick, Field Hospital, Radar Tower) that engineers capture, and Border Checkpoints that widen your
 territory while your ground units hold them.
 
-**Weather and time.** Every match has its own start hour and its own weather, which changes every five minutes or so:
+**Weather and time.** Every battle has its own start hour and its own weather, which changes every five minutes or so:
 clear, overcast, rain, snow or blown dust, as the country's climate allows. All players see the same. It changes the
 picture only, never speed, sight or damage. At night bases light their yards, vehicles drive with headlights, and flares
 go up over fighting you can see. The Low graphics setting leaves out the night lamps, puddles and lying snow.
@@ -276,7 +324,7 @@ on the battlefield, the minimap and the compass of a unit you drive:
 | Supply corridor | Be the only side inside the ring | $40 a second while you hold it |
 
 Do it from inside a unit and it pays half as much again, and a satellite is taken twice as fast. AI nations go for the same
-prizes. New skirmishes have these events; online the host can switch **Map events** off.
+prizes. New battles against the AI have these events; online the host can switch **Map events** off.
 
 ## 7. Winning and losing
 
@@ -289,15 +337,16 @@ prizes. New skirmishes have these events; online the host can switch **Map event
   harvester has lost its base too, even if a power plant still stands: the same 45 s run.
 - **A long war:** from minute 14 on every weapon does 15% more damage to buildings, and 15% more again each minute, up to
   150%. A message says so when it begins. It holds for every side: whoever wins a battle then can finish the war with it.
-- The match ends when every nation still alive is in one alliance. Every member of that alliance wins,
+- The battle ends when every nation still alive is in one alliance. Every member of that alliance wins,
   including members who were defeated earlier ("Allied victory"). A defeated member sees "Your nation has
-  fallen. Your alliance fights on." while the match continues.
-- If nobody is left, the match is a draw.
+  fallen. Your alliance fights on." while the battle continues.
+- If nobody is left, the battle is a draw.
 
 **Medals and driver rank.** The results card and your profile show what you have earned: twelve medals, a driver rank
 (Cadet to Ace) from the kills you make while driving, and mastery of each unit type (3, 10 and 25 driven kills). They
 come from what happened in your battles, never expire, change nothing in a battle, and stay on this device. Clearing
-the match history in Settings clears them too.
+the battle history in Settings clears them too. **Settings > Data** saves the whole record as a file (**Back up record**) and takes it back, here or
+in another browser (**Restore record**); it asks before it replaces what is there.
 
 ## 8. World Crisis
 
@@ -319,7 +368,7 @@ possible while the wills are at most 30% apart, and only a side under 30% can ac
 | A base is sabotaged | about -1% |
 | The war drags on, from minute 12 | a little, then more from minutes 17 and 21 |
 
-Every loss of forces and bases also gives the other side a third of it back, roughly. Click your will to see what it was lost to.
+Every loss of forces and bases also gives the other side a third of it back, roughly. What you lose stands in one red row: what it was, what it cost, and a press goes there. Click your will to see what it was lost to.
 
 **War aims.** The President chooses one and can change it after 90 seconds; what was done for it is kept. Time counts from
 minute 3, and at half way the enemy is told. The line at the top says what it still waits for.
@@ -333,8 +382,20 @@ minute 3, and at half way the enemy is told. The line at the top says what it st
 | Take a foothold (United States) | you hold a post on the strait for two minutes |
 | Push them out (Iran) | they have the bases of three neighbours at most for three minutes |
 
-**The eight chairs.** You see at most six cards of your chair, and one lit line with the best next step: **Z** or a press does it. A line in
-grey only says what you wait for. Whatever a chair does not hold, a bot does; you can take its chair or give yours back at any time (**B**).
+**The eight chairs.** You see at most six cards of your chair, and one lit line with the best next step: **Z** or a press does it, and
+your chair's name gives way for a moment to what was done and when it is there. A gold ring on the War map shows where the step goes. While you save up, it
+names something free that helps now: a base to look at, a unit to ride, troops to gather. A line in
+grey only says what you wait for, or what your war aim still takes, and **Look** opens its list. Whatever a chair does not hold, a bot does; you can take its chair or give yours back at any time (**B**).
+
+**Four weapons that differ.** Everything else is the same on both sides; these are of equal worth, but not alike. A card says it in a few words.
+
+| | United States | Iran |
+|---|---|---|
+| Scout (no card: the Ground Forces order it in their list of troops) | JLTV: takes many hits, a machine gun for soldiers | Safir Jeep: cheap and fast, its rockets hunt tanks and fear soldiers |
+| Drone team (no card: Order and Send in the same list) | Archer FPV Team | Army FPV Team, with the same numbers |
+| Main tank | M1A2 Abrams: stops two rockets, then needs 20 s of rest | Karrar: cheaper, so there are more of them |
+| Missile boat | Mark VI: slower, with thicker sides | Zolfaghar: fast, a little cheaper, with thin sides |
+| Point defence | Sgt Stout: many shots at once, best against a swarm of drones | Majid: fewer shots, but it reaches further out; helicopters pass it |
 
 | Chair | What it does | Cards |
 |---|---|---|
@@ -350,7 +411,10 @@ grey only says what you wait for. Whatever a chair does not hold, a bot does; yo
 **Money, store, ready.** The Finance Minister splits the income between six services. Each buys from its own purse into the **store**; bases,
 ships and launchers load from there, and what is **ready** can go now. Nothing in a purse helps anybody, so ask Finance if yours is empty.
 
-**Attacking.** Press a card, then the target: the strip shows the way, the time, the batteries that are known there and what it costs you
+**What is uncovered.** The Defence Minister's **Bases** say for each one when a strike arrives, how many batteries reach it and what they have left, or that it has
+no cover, the most urgent first. The button beside it mends that: **Alert**, **Cover** (a battery next to it), **Engineers** or **Repair**.
+
+**Attacking.** Press a card, then the target: the strip shows the time, the known batteries, about how many get through for the number you chose, and what it costs you
 with a neighbour. What is sent together arrives together, and with another strike if you choose so.
 
 | Weapon | Price | What it is good for |
@@ -365,6 +429,8 @@ with a neighbour. What is sent together arrives together, and with another strik
 - When its target is gone, a drone, cruise missile or jet goes on to the nearest other one your side knows.
 - Launchers and submarines are hidden until they fire or somebody comes close. Satellites, Trace, scout drones and teams find them; destroyers
   hunt submarines, and submarines hunt destroyers and carriers. See-through ships and launchers stand where they were last seen.
+- One battery on its way brings a raid helicopter down more often than not. Sabotage, Watch and Rescue say how likely they work, with the batteries you
+  know of counted; the lit step offers a rescue only where the way is open enough, and else asks the Air chair to strike what guards it.
 - Batteries run out of interceptors. They refill by themselves from money set aside for it, then from the Defence purse.
 - Iran has more missiles and drones, the United States more jets and a carrier that cannot be replaced. Both get weapons and ships from home during the war.
 
@@ -373,20 +439,24 @@ with a neighbour. What is sent together arrives together, and with another strik
 in their sea lane lower it. When it falls 15 below what a base needs, they close it after a minute's notice. Between minutes 4 and 11 of every war one firm friend of each
 side falls out with it: the first President to answer has it. Two of your units in a host's country make it feel safe.
 
-**With people.** Up to eight on a side. You can join a war that runs until minute 14. Bots answer when you ask a chair for something (**B**, or a mark on
-the map). Whoever loses the connection is replaced by bots after a few seconds and gets the chairs back on return; so is a page too slow to keep pace. Press a name in the talk, or open the
+**Nothing to order?** The bar turns grey and says what comes and when: the money for the next ship, weapons that are loaded, a strike to watch. Ships in port are
+mended from the Navy's money: **Sea lanes** lets you pay a new ship first. Troops you posted stay at their post for two minutes.
+A service that runs dry again soon after a gift is better served by a larger share of the income: the bar offers it to the Finance Minister. **Look** follows his convoy.
+
+**With people.** Up to eight on a side. You can join a war that runs until minute 14. Bots answer when you ask a chair for something (**B**, a phrase
+or a mark on the map). Each button of the Cabinet names the best place for it now ("Strike Shiraz"); press the name of the chair for other places and other requests. The talk board (**I**) says which place its words and marks go to, with a gold ring on the map: click or tap another one. "Let us talk peace", "Save interceptors" and "Wait for me" are answered with how things stand: a bot signs no truce for you. Whoever loses the connection is replaced by bots after a few seconds and gets the chairs back on return; so is a page too slow to keep pace. Press a name in the talk, or open the
 Cabinet, to **Mute** somebody: lines, marks and requests are gone. **Remove** asks the others to vote a person out;
 in a private room the host decides that alone for his own side.
 
-**Watching it.** The **War map** shows the whole theatre from space; the wheel brings you down to the battlefield. **Space** goes to a strike and shows the blow, your own first. **V** rides along with it. The results
-say why it ended, what each side lost its will to and the best number of every chair; **Again** and **Change sides** start the next war.
+**Watching it.** The **War map** shows the whole theatre from space; the wheel brings you down to the battlefield. Point at a mark to read its name and health; on a phone the first tap reads it, the second goes there. Upright, **View** beside the talk opens the four views, so that nothing lies on the sea. **Space** goes to a strike and shows the blow, your own first. **V** rides along with it. The results
+say why it ended, three things done in your own chair and one to try there next, what each side lost its will to and the best number of every other chair; **Again** and **Change sides** start the next war.
 
 What to expect: between bots both sides win about equally often and a war lasts about 18 to 20 minutes. No person has tested the balance yet.
 
 ## 9. Sound
 
 - Sound starts **muted**. The first key or click on the title screen turns it on, unless you choose **Start without sound**. After that use the
-  speaker button or **M** (in a match too). Your choice is saved.
+  speaker button or **M** (in a battle too). Your choice is saved.
 - In World Crisis the war is a far murmur on the War map and opens up as the camera comes down.
 - The mixer (speaker button or `/settings`) has Master, Music, Effects, Voice and Interface volumes. Defaults:
   master 80%, music 50%, effects 80%, voice 90%, interface 60%.
@@ -395,12 +465,21 @@ What to expect: between bots both sides win about equally often and a war lasts 
 
 ## 10. Controls
 
-Press **?** or **F1** in a match for the Controls card. It opens on the tab for what you are doing (Command, Build, Riding or Gamepad) with
+**Settings > Graphics** has **Reduced motion** (it stills the camera, the menus and the signs in battle; at first it follows your device) and
+**Map colours** (by side: you blue, allies teal, enemies red; or by player), which **C** also changes in a battle.
+
+**P** pauses a battle against bots on a unit too. With no fight to show, **Space** goes to an alert of the last half minute; with none it says so.
+
+Press **?** or **F1** in a battle for the Controls card. It opens on the tab for what you are doing (Command, Build, Riding or Gamepad) with
 the dozen keys you need; **Every key** there lists the rest. Touch devices get their own gestures (see *Touch* below). On desktop the setting
-"Simple controls" (on for newcomers; switch it in `/settings` or on the card) lets a left-click give orders: on the
-ground it is an attack-move (armed units fight what they meet on the way), on an enemy an attack; a right-click on
-the ground deselects. Tapping the ground on touch is an attack-move too. The tables below are the classic controls
+"Simple controls" (on for newcomers, that is until five battles are finished, World Crisis not counted; switch it in `/settings` or on the card) lets a left-click give orders: on the
+ground it is an attack-move (armed units fight what they meet on the way), on an enemy an attack. A right-click gives orders
+with or without the setting: on the ground and on the minimap a plain move, on an enemy an attack; **Esc** lets go of the selection. Tapping the ground on touch is an attack-move too. The tables below are the classic controls
 ("a build card" is the unit's card in the Build panel, bottom right; in a small window the **Build** button opens it), then what Simple controls change.
+
+How the view turns while you ride a unit is set under `/settings`, Controls: **Look speed** (25% to 300%) and **Invert look** (push forward
+to look down) hold for the mouse, a finger and a gamepad alike. Look speed is in the battle's
+menu too, and counts at once. **Full screen** is under Graphics in the settings and in the battle's menu, where the browser has it (an iPhone does not). In Chrome and Edge a short Esc still belongs to the battle; hold it to leave the full screen.
 
 | Key | Action |
 |---|---|
@@ -412,6 +491,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | J / K / L | Aim a support power, or the superweapon (L) |
 | Y | Airlift: a unit to a place you pick; riding: you, to the front or back to where you fell |
 | T | Aim the next ready power (superweapon first) (T again: the next one) |
+| I | Send a drone: then click an enemy (Esc or right-click: not after all) |
 | X | Stop: hold position |
 | Ctrl / Alt + 1-9 | Assign group |
 | 1-9 | Select group (twice: centre) |
@@ -426,11 +506,12 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | H | Centre on base |
 | Space | Show the largest fight, whole (none: go to the latest alert) |
 | WASD / arrows | Pan the map |
-| P | Pause (skirmish) |
-| [ / ] | Game speed (skirmish) |
+| Arrows / Enter (placing) | Move the outline of a building / build it there |
+| P | Pause (against the AI) |
+| [ / ] | Game speed (against the AI) |
 | M | Mute sound |
 | C | Colours: team / you-ally-enemy |
-| Esc | Cancel |
+| Esc | Cancel, deselect; with nothing left, the menu |
 | ? / F1 | This card |
 | WASD (riding) | Drive the way you look |
 | Q (riding) | Unit ability: smoke, sprint, dash, siege, flares or repair |
@@ -440,8 +521,10 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | G (riding) | Take over the unit under fire, or drive to the latest attack or event |
 | 1 / 2 / 3 (riding) | Squad: follow me (twice: call every idle unit) / attack my target / hold here |
 | Z (riding) | Build without leaving the unit: number keys pick |
+| Click as a drone team (riding) | Launch a drone and fly it; close to the target: strike |
 | Tab (riding) | Whole map or close up (needs radar) |
-| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start Airlift, D-pad squad, D-pad left build |
+| Gamepad | Left stick moves the map under the pointer, right stick zooms, A selects, sends, attacks and builds, B cancels, X army, Y drive a unit, LB show the fight, RB aim a power, R3 Airlift, Start menu, Back globe, D-pad left build, up base, right attack, down stop, L3 deploy |
+| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start menu, R3 Airlift, D-pad squad, D-pad left build |
 
 | Mouse | Action |
 |---|---|
@@ -453,7 +536,8 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Shift + right-click | Queue waypoints |
 | Right-click (factory selected) | Set its rally point |
 | Right-click derrick (Engineer selected) | Capture it: +$450/min |
-| Right-click minimap | Send selected units there (needs radar) |
+| Right-click minimap | Move there (needs radar) |
+| G, then click minimap | Attack-move there |
 | Shift + click | Keep placing structures |
 | Shift + click a build card | Queue 5 of that unit |
 | Ctrl / Cmd + click a build card, or its ↻ | Keep training it (repeat) |
@@ -472,14 +556,14 @@ With Simple controls on (units or a factory selected):
 | Click enemy | Attack it |
 | Click ground (factory selected) | Set its rally point |
 | Shift + click ground | Queue waypoints |
-| Right-click ground | Deselect |
+| Right-click ground | Move (retreat, no fighting) |
 
 How armies fight: units choose different targets, keep their distance and spread into a line, so two equal armies fight for
 half a minute or more. Telling several units to shoot at one target still wins the fight. A vehicle takes 20% less from
 a straight shot into its front and 40% more into its rear, whoever fires; artillery shells and warship guns make no difference.
 
-Watching a fight from above: **Space** flies to a view of the largest one your units are in, and a second press on an alert to that alert's own. A fight too wide for the screen is shown where most of it is. Your units stand on a green
-ring, allies between blue brackets and enemies on a red diamond with a red triangle over them. An army of more than eight on the attack
+Watching a fight from above: **Space** flies to a view of the largest one your units are in, and a second press on an alert to that alert's own. A fight too wide for the screen is shown where most of it is. Your units stand on a blue
+ring, allies between teal brackets and enemies on a red diamond with a red triangle over them. An army of more than eight on the attack
 is not left selected, so the fight is not hidden under its marks: **Q** selects it again. Trees duck around units and
 under the pointer. Black smoke over burning wrecks and distant thunder tell you from afar where a battle is.
 
@@ -521,13 +605,13 @@ way, your crew falls back behind the army and mends the hull; those who follow y
 You are still the general in there. Armed units within 9 tiles are your squad: **1** has them follow you, **2** attack
 what you aim at (or go where you point), after which they fall in again if they were following, and **3** hold here. Call the units of an attack under way with **1** and you lead it. Following, they also answer whoever shoots at you. The round map shows the
 ground around you, ahead always up; the squad under orders has a white ring. With radar, **Tab** shows the whole map.
-On both maps the green diamond is your base, a red one is where an enemy started, and a white ring marks who is being hit.
+On both maps the blue diamond is your base, a red one is where an enemy started, and a white ring marks who is being hit. Enemy units are triangles there, yours and your allies' are dots.
 **Z** opens the build cards and the number keys pick: buildings go up at a good spot in your base, units join the
 queue. **G** puts you in another of your units that is under fire. When yours is lost, the screen says what hit it and from where, how long you lasted
 and what you destroyed; choose one of up to three to go on with
 (**1-3**); after 6.5 seconds the first one is taken for you. **Esc** goes back to the command view.
 
-Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
+Online battles add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
 map for your side).
 
 ### World Crisis
@@ -541,7 +625,7 @@ On a phone tap a card, tap the place to see what it would mean, and tap again to
 |---|---|
 | 1-6 | Your cards: press one, then the place |
 | Z | Do the next step that is lit |
-| I | Talk to your side: 1-8 say a phrase, a mark goes under the pointer |
+| I | Talk to your side: 1-8 say a phrase, a mark goes to the named place with the gold ring |
 | B | Cabinet: ask a chair, or take one from a bot |
 | U | Neighbours (with a loaded transport: unload) |
 | 7-9 | Select group (twice: centre) |
@@ -563,22 +647,33 @@ On a phone tap a card, tap the place to see what it would mean, and tap again to
 | Hold | Clear selection |
 | Tap a structure card, then tap the map twice | Place a structure (the first tap shows where it goes, the second builds it) |
 | Tap power, tap target | Fire a support power |
+| Drones button, tap enemy | Send a drone |
 | Tap a unit card | Queue one of that unit |
 | Tap − on a unit card | Cancel one |
 | Tap ↻ on a unit card | Keep training it (repeat) |
 | Hold a build card | Read what it does |
 
+On a unit the thumbs do the rest:
+
+| Touch | Action |
+|---|---|
+| Hold Fire, then slide | Fire and aim with the same thumb |
+| Gold order at the top left | Do it: build or train what it says |
+| Build | The build cards; Close or a tap on the picture puts them away |
+| Squad (small upright phones) | Opens Follow, Attack and Hold |
+| Menu (three bars) | Stops a battle against the AI; closing it puts you back on your unit |
+
 The top row shows funds, power, the clock, **Players** (two figures and the number of nations left) and **Menu** (three bars). The bottom row holds the buttons below;
 what you have selected appears just above it, one tile for each kind with how many there are and their health (tap a tile to keep only that kind),
-beside what it can do. The view buttons (**Globe**, **Cmd**, **3rd**, **1st**) step aside while the minimap is open.
+beside what it can do. The view buttons (**Globe**, **Command**, **3rd**, **1st**) step aside while the minimap is open.
 
 | Button | Action |
 |---|---|
 | Army | Select all combat units |
 | Base | Centre on your base |
 | Map | Open or close the minimap (needs a Radar Dome): tap or drag it to move the camera |
-| Pause | Pause / resume (skirmish) |
+| Pause | Pause / resume (against the AI) |
 | Chat / Ping | Online only: open the chat (tap the channel to switch); ping a spot for your side |
 | Build | Opens the build cards over the lower half of the screen (the right half when the phone is sideways), with **Repair** and **Sell**. It closes when you pick a structure, so you can see where to place it |
 | Move / Attack / Stop / Deploy | Orders for the selected units: move without fighting, attack-move, hold position, unpack an MCV |
-| Menu | Sound, all controls, game speed (skirmish), graphics, damage numbers, which thumb fires (left-handed: the stick, the build button and the fire button change sides) and leaving the match |
+| Menu | Sound, all controls, game speed (against the AI), graphics, full screen, look speed, damage numbers, which thumb fires (left-handed: the stick, the build button and the fire button change sides) and leaving the match |

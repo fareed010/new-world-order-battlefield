@@ -13,8 +13,8 @@ import { pointOnUnit } from '../../unitPoint';
 import { Units } from '../index';
 import { buildModel } from '../batch';
 import { PART } from '../kit';
-import { ARMIES } from '../armies';
-import { MODELS, modelOf, shapeOf } from '../models';
+import { MODELS, modelOf } from '../models';
+import { kindsOf } from './kinds';
 
 const DT = 1 / 20;
 /** Whatever lies farther off than this is the end of a barrel or a bow, not something before the eye. In tiles. */
@@ -35,15 +35,16 @@ export function checkSightline(): void {
   (globalThis as { Worker?: unknown }).Worker ??= class { postMessage(): void {} terminate(): void {} };
   const found: string[] = [];
   let looks = 0;
-  for (const [typeId, model] of Object.entries(MODELS)) {
+  for (const typeId of Object.keys(MODELS)) for (const alike of kindsOf(typeId)) {
+    const model = modelOf(alike[0]);
     if (!model.turret || model.eyeOn) continue;
     const eye = new Vector3(...model.eye);
     const pivot = new Vector3(...model.turret);
     // The eye may go round the turret, so every face near its circle counts.
     const [ring, height] = [Math.hypot(eye.x - pivot.x, eye.z - pivot.z), eye.y];
     const reach = (NEAR + 0.1) / model.scale;
-    /** What is near the eye in the shape each army builds. They all move alike, so one look tries every one. */
-    const shapes = [...new Set(ARMIES.map((army) => shapeOf(typeId, army)))].map((shape) => {
+    /** What is near the eye in each of the shapes. They all move alike, so one look tries every one. */
+    const shapes = alike.map((shape) => {
       const faces: { turns: boolean; corners: [Vector3, Vector3, Vector3]; ball: Sphere }[] = [];
       const own = buildModel(modelOf(shape), 0, true);
       const [pos, info, index] = [own.getAttribute('position'), own.getAttribute('aInfo'), own.getIndex()!];
@@ -74,7 +75,7 @@ export function checkSightline(): void {
       const frame = {
         dt: DT, alpha: 0, nowMs: 0, drive: null as unknown, reducedMotion: true, state: { tick: 0, width: 32, height: 32, tiles: new Uint8Array(1024), structureGrid: new Int32Array(1024) }, units: [me], structures: [], remembered: [], viewH: 900, dpr: 1, camera, view, cam: { x: 0, y: 0, zoom: 1, viewW: 1600, viewH: 900 },
         fx: { shots: [], deaths: [], strikes: [], hits: new Map() }, sees: () => true, relationOf: (o: string) => (o === 'a' ? 'self' : 'enemy'), colorOf: () => '#ffffff', selection: new Set(),
-        sim: { getEntity: (id: number) => (id === 1 ? me : foe), findPlayer: () => undefined, isHostile: (a: string, b: string) => a !== b, getUnitDef: () => undefined },
+        sim: { getEntity: (id: number) => (id === 1 ? me : foe), findPlayer: (id: string) => (id === 'a' ? { countryId: alike[0].split('@')[1] } : undefined), isHostile: (a: string, b: string) => a !== b, getUnitDef: () => undefined },
       };
       const [ray, hit, inv] = [new Ray(), new Vector3(), new Quaternion()];
       const [o, ex, ey, ez, q] = [new Vector3(), new Vector3(), new Vector3(), new Vector3(), new Vector3()];

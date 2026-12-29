@@ -16,7 +16,7 @@
  */
 
 import { FINAL_AI_DIFFICULTIES } from '@/config/ai';
-import { COUNTRY_IDS, LONG_GUNS, getCountryTechTree } from '@/config/countries';
+import { COUNTRY_IDS, LONG_GUNS, OLD_MATCH_RULES, getCountryTechTree } from '@/config/countries';
 import { arcs } from '@/config/driving';
 import { BIG_FIGHTS } from '@/config/bigFights';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
@@ -36,7 +36,7 @@ const field = (bigFights = true) => new Field(undefined, { longGuns: true, spaci
 
 function checkTrees(): void {
   for (const id of COUNTRY_IDS) {
-    const [old, big] = [getCountryTechTree(id, null, true, true), getCountryTechTree(id, null, true, true, true)];
+    const [old, big] = [false, true].map((bigFights) => getCountryTechTree(id, null, { ...OLD_MATCH_RULES, navies: true, longGuns: true, bigFights }));
     for (const [type, u] of Object.entries(big.units)) {
       const was = old.units[type];
       const army = u.weapon && u.category !== 'naval';

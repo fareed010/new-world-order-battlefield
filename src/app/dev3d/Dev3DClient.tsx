@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import dynamic from 'next/dynamic';
+import { useEffect, useRef, useState } from 'react';
+import { parseParams, type Dev3DParams } from './params';
 import type { DevBattle } from './battle';
 import type { World3D, WorldStats } from '../play/[matchId]/game3d/World3D';
 
@@ -17,7 +19,10 @@ declare global {
   }
 }
 
+const CardSheet = dynamic(() => import('./CardSheet'), { ssr: false });
+
 export default function Dev3DClient() {
+  const [cards, setCards] = useState<Pick<Dev3DParams, 'countryId' | 'arms' | 'longestCards' | 'drones'> | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLPreElement>(null);
 
@@ -30,6 +35,8 @@ export default function Dev3DClient() {
     window.__ready = false;
     window.__error = undefined;
     const start = async () => {
+      const params = parseParams(window.location.search);
+      if (params.cards) return setCards(params);
       const { runWorkbench } = await import('./workbench');
       if (cancelled) return;
       const s = await runWorkbench(box.current!, window.location.search, say, () => cancelled);
@@ -48,6 +55,7 @@ export default function Dev3DClient() {
     };
   }, []);
 
+  if (cards) return <CardSheet nation={cards.countryId} arms={cards.longestCards ? 'longest' : cards.arms ? 'own' : null} drones={cards.drones} />;
   return (
     <>
       <div ref={box} className="absolute inset-0" />

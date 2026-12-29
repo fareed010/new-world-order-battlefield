@@ -3,13 +3,13 @@
 import assert from 'node:assert/strict';
 import { Ray, Vector3, type BufferGeometry } from 'three';
 import { COUNTRIES, type CountrySpec } from '@/config/countries';
+import { AIR_GUARD, DRONE_TEAM, FPV_DRONE } from '@/config/arsenal';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import { THEATRE_UNITS } from '@/config/theatre/forces';
 import type { UnitPose } from '../../contract';
 import { Kit, PART, type Lod, type P3 } from '../kit';
-import { ARMIES } from '../armies';
 import { buildModel, measured } from '../batch';
-import { MODELS, modelOf, shapeOf } from '../models';
+import { MODELS, modelOf, shapesOf } from '../models';
 import type { UnitModel } from '../models/model';
 import { standUp } from '../../unitPoint';
 import { adrift, describe, type Piece } from './adrift';
@@ -19,7 +19,9 @@ import { checkCrowd } from './crowd';
 import { checkFleet } from './fleet';
 import { checkFlight } from './flight';
 import { checkFormation } from './formation';
+import { kindsOf } from './kinds';
 import { checkFooting, checkMotion } from './motion';
+import { checkOutlines } from './outlines';
 import { checkRider } from './rider';
 import { checkSightline } from './sightline';
 import { checkStance } from './stance';
@@ -28,6 +30,8 @@ import { checkWreck } from './wrecks';
 
 /** Most triangles a model may use close up, at middle distance and far away. */
 const BUDGET: readonly number[] = [50_000, 6_000, 1_300];
+/** Of an FPV drone at any distance: nations have nine of them in the air at once. */
+const DRONE_BUDGET = 800;
 
 /** Share of the middle of the first-person picture (60% of its width and height, 58 degree lens, 16:9) that a machine may cover itself. */
 const MAX_COVERED = 0.04;
@@ -94,13 +98,14 @@ const RUNNING: ReadonlySet<number> = new Set([PART.wheel, PART.steer, PART.track
 
 const LEVEL: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
 
-/** The geometry of one shape: a type, as one army builds it where armies differ. */
+/** The geometry of one shape: a type, as one army has it. */
 function checkShape(shape: string, m: UnitModel): void {
   for (const lod of [0, 1, 2] as const satisfies readonly Lod[]) {
     const kit = new Kit(lod);
     m.build(kit);
     const g = kit.build();
-    assert.ok(kit.triangles <= BUDGET[lod], `${shape} LOD${lod}: ${kit.triangles} triangles, budget ${BUDGET[lod]}`);
+    const budget = shape.startsWith(FPV_DRONE.id) ? DRONE_BUDGET : BUDGET[lod];
+    assert.ok(kit.triangles <= budget, `${shape} LOD${lod}: ${kit.triangles} triangles, budget ${budget}`);
     const [pos, index] = [g.getAttribute('position'), g.getIndex()];
     const at = (i: number): P3 => {
       const v = index ? index.getX(i) : i;
@@ -151,7 +156,7 @@ function checkShape(shape: string, m: UnitModel): void {
   }
 }
 
-const types = new Map<string, UnitDefinition>([...Object.entries(BASE_UNITS), ...Object.entries(THEATRE_UNITS)]);
+const types = new Map<string, UnitDefinition>([...Object.entries(BASE_UNITS), ...[AIR_GUARD, DRONE_TEAM, FPV_DRONE].map((u) => [u.id, u] as const), ...Object.entries(THEATRE_UNITS)]);
 for (const c of Object.values(COUNTRIES) as readonly CountrySpec[]) for (const u of c.exclusiveUnits) types.set(u.id, u);
 
 const missing = [...types.keys()].filter((id) => !MODELS[id]);
@@ -160,19 +165,21 @@ const stale = Object.keys(MODELS).filter((id) => !types.has(id));
 assert.deepEqual(stale, [], `models for units that do not exist: ${stale.join(', ')}`);
 
 for (const [id, unit] of types) {
-  const m = MODELS[id];
-  checkMotion(id, unit, m);
-  checkFooting(id, unit, m);
-  checkStance(id, m);
-  checkWreck(id, m);
-  if (unit.weapon) assert.ok(m.muzzles.length > 0, `${id} has a weapon but no muzzle`);
-  const inside = (p: P3) => Math.hypot(...p) <= m.radius * 1.6;
-  for (const p of [...m.muzzles, m.eye, ...(m.wake ?? [])]) assert.ok(inside(p), `${id}: anchor ${p.join(', ')} is far outside the model`);
-  assert.ok(m.eye[1] > 0 && m.boom[0] > 0 && m.boom[1] > 0, `${id}: eye and camera boom must be above the ground`);
-  if (unit.category === 'naval') assert.ok(m.wake && m.wake.length >= 2, `${id}: a vessel needs bow and stern wake points`);
-
-  for (const shape of new Set(ARMIES.map((army) => shapeOf(id, army)))) checkShape(shape, modelOf(shape));
+  for (const [first] of kindsOf(id)) {
+    const m = modelOf(first);
+    checkMotion(first, unit, m);
+    checkFooting(first, unit, m);
+    checkStance(first, m);
+    checkWreck(first, m);
+    if (unit.weapon) assert.ok(m.muzzles.length > 0, `${first} has a weapon but no muzzle`);
+    const inside = (p: P3) => Math.hypot(...p) <= m.radius * 1.6;
+    for (const p of [...m.muzzles, m.eye, ...(m.wake ?? [])]) assert.ok(inside(p), `${first}: anchor ${p.join(', ')} is far outside the model`);
+    assert.ok(m.eye[1] > 0 && m.boom[0] > 0 && m.boom[1] > 0, `${first}: eye and camera boom must be above the ground`);
+    if (unit.category === 'naval') assert.ok(m.wake && m.wake.length >= 2, `${first}: a vessel needs bow and stern wake points`);
+  }
+  for (const shape of shapesOf(id)) checkShape(shape, modelOf(shape));
 }
+checkOutlines();
 checkFlight();
 checkCrowd();
 checkFleet();
@@ -182,6 +189,6 @@ checkFormation();
 checkRider();
 checkSightline();
 checkWayClear();
-console.log(`units: ${types.size} models sound, ${[...types.keys()].filter((id) => MODELS[id].armies).length} of them in ${ARMIES.length} national builds`);
+console.log(`units: ${types.size} models sound, ${[...types.keys()].filter((id) => shapesOf(id).length > 1).length} of them in national builds`);
 // The units module opens a message port of its own (offthread.ts), which would keep this process waiting.
 process.exit(0);

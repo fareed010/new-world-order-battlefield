@@ -3,12 +3,13 @@
 import { use, useEffect, useRef, useState, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { describePassive, getCountry, getCountryTechTree, isCountryId } from '@/config/countries';
+import { describePassive, getCountry, isCountryId, playedTree } from '@/config/countries';
 import type { CountryId } from '@/shared/types';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { MAP_CATALOG, WORLD_MAP_ID, getMapCatalogEntry, type MapId } from '@/config/maps/catalog';
 import { MAP_CLIMATE, homelandOf } from '@/config/maps/battlefields';
 import WarEarth from '@/app/earth/WarEarth';
+import { warmBattle } from '@/app/earth/warm';
 import type { AIDifficulty } from '@/engine';
 import { BLOCS } from '@/config/blocs';
 import {
@@ -36,7 +37,7 @@ import { leaveFor } from '@/app/menu/stage';
 import Screen from '@/app/shell/Screen';
 import MapThumb from '@/app/components/MapThumb';
 import NationRadios from '@/app/components/NationRadios';
-import { Choice, Order, Toggle } from '@/app/menu/controls';
+import { Choice, Fold, Order, Toggle } from '@/app/menu/controls';
 import { AI_ALLY_BRIEF, AI_ALLY_HINT, AI_DIFFICULTY_BRIEF, AI_DIFFICULTY_HINT, AI_DIFFICULTY_LABEL, difficultyLevels } from '@/config/aiLabels';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = (['easy', 'medium', 'normal', 'hard'] as const).map((id) => ({
@@ -50,9 +51,10 @@ const ALLY_HINTS: Readonly<Record<AIDifficulty, string>> = AI_ALLY_BRIEF;
 
 interface BattleConditions extends Conditions {
   mapEvents: boolean;
+  drones: boolean;
 }
 const AS_EVER = { value: null, label: 'As it comes' } as const;
-const AS_IT_COMES: BattleConditions = { mapEvents: true };
+const AS_IT_COMES: BattleConditions = { mapEvents: true, drones: true };
 /** Without the fields that are undefined, so they never overwrite others. */
 const given = <T extends object>(o: T): { [K in keyof T]?: NonNullable<T[K]> } => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: NonNullable<T[K]> };
 
@@ -72,7 +74,7 @@ function withQuery<T extends { countryId: string; mapId: string; opponents: Skir
     mode: q.mode ?? base.mode,
     partners: q.partners ?? (q.opponents ? [] : base.partners),
     // A roster is a whole setup: what it does not say is as it comes.
-    conditions: { ...(q.opponents ? AS_IT_COMES : base.conditions), ...given({ mapEvents: q.mapEvents, weather: q.weather, time: q.time }) },
+    conditions: { ...(q.opponents ? AS_IT_COMES : base.conditions), ...given({ mapEvents: q.mapEvents, drones: q.drones, weather: q.weather, time: q.time }) },
   };
 }
 
@@ -88,7 +90,7 @@ function defaults() {
     // Newcomers start in the plain free-for-all (backlog M4.5); a returning player keeps their mode.
     mode: (last?.mode ?? 'ffa') as SkirmishMode,
     partners: (last?.partners ?? []) as SkirmishOpponent[],
-    conditions: { mapEvents: last?.mapEvents ?? true, weather: last?.weather, time: last?.time } as BattleConditions,
+    conditions: { mapEvents: last?.mapEvents ?? true, drones: last?.drones ?? true, weather: last?.weather, time: last?.time } as BattleConditions,
   };
 }
 
@@ -169,7 +171,7 @@ const LEVELS = DIFFICULTIES.map((d) => ({ value: d.id, label: d.label }));
 function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, note, ally }: AIRowProps) {
   return (
     <li className="flex flex-col gap-[5px]">
-      <div className="flex min-h-11 items-center gap-3">
+      <div className="menu-army-head">
         <h3 className="menu-label">{label}</h3>
         {badge}
         {note && <span className="text-[13px] text-[var(--text-muted)]">{note}</span>}
@@ -188,7 +190,7 @@ function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, 
 /** Single-player setup: country, map and up to (map seats - 1) AI opponents. Runs fully offline. */
 export default function SkirmishClient() {
   // Defaults come from localStorage: render only in the browser.
-  use(browser('The skirmish setup reads the local profile.'));
+  use(browser('The battle setup reads the local profile.'));
   const router = useRouter();
   // ?country=<id> (the homepage nation cards) preselects a playable nation; a one-off's link (Daily
   // operation Customise, Change setup after one) also carries map, ai, partners and mode (polish loop 63).
@@ -202,6 +204,7 @@ export default function SkirmishClient() {
   const [partners, setPartners] = useState<SkirmishOpponent[]>(initial.partners);
   const [conditions, setConditions] = useState<BattleConditions>(initial.conditions);
   const [advanced, setAdvanced] = useState(() => needsAdvanced(initial));
+  const [strengths, setStrengths] = useState(false);
   // Playtest 13: the URL kept the old daily-op setup while the page changed, so a refresh or a shared
   // link brought it back. The query follows what is on screen (replaceState, below).
   const stateQuery = skirmishSetupQuery({ countryId: countryId as CountryId, mapId, opponents, mode, partners, ...conditions });
@@ -253,6 +256,9 @@ export default function SkirmishClient() {
     setAdvanced((v) => v || needsAdvanced(next));
   }, []);
 
+  // The battle comes while its setup is read.
+  useEffect(() => warmBattle(mapId as MapId), [mapId]);
+
   const map = getMapCatalogEntry(mapId);
   const skies = weathersOn(mapId);
   const maxOpponents = Math.max(1, map.maxPlayers - 1);
@@ -297,7 +303,13 @@ export default function SkirmishClient() {
     setOpponents(all);
     setPartners(all);
   };
-  const against = shown.length === 1 ? (shown[0].countryId === 'random' ? '1 AI nation, drawn at random' : `1 AI nation: ${getCountry(shown[0].countryId).name}`) : `${shown.length} AI nations`;
+  /** Who stands against you and beside you, counted as the battle will start. */
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const enemies = playedMode === 'ffa' ? aiCount : foes;
+  const against =
+    playedMode === 'open'
+      ? `${count(aiCount, 'AI nation', 'AI nations')}, nobody allied yet`
+      : `${count(enemies, 'enemy', 'enemies')}${enemies === 1 && shown.length === 1 ? (shown[0].countryId === 'random' ? ', drawn at random' : `: ${getCountry(shown[0].countryId).name}`) : ''}${allies > 0 ? `, ${count(allies, 'ally', 'allies')}` : ''}`;
   /** Rivals already known: random ones are drawn at the start. */
   const rivalNations = plan.nations.flatMap((n) => (n.start !== 'self' && n.start !== 'ally' && n.countryId !== 'random' && n.countryId !== countryId ? [n.countryId] : []));
   const updatePartner = (i: number, patch: Partial<SkirmishOpponent>) =>
@@ -358,15 +370,17 @@ export default function SkirmishClient() {
     <Screen title="Custom battle" earth={earth} foot={foot}>
       <MenuMusic scene={starting ? 'off' : 'menu'} />
       <section aria-labelledby="skirmish-nation-title" className="flex flex-col gap-2">
-        <h2 id="skirmish-nation-title" className="menu-label">
+        <h2 id="skirmish-nation-title" className="menu-label menu-label-roomy">
           Your nation
         </h2>
         <NationRadios value={countryId} onChange={setCountryId} labelledBy="skirmish-nation-title" />
-        <NationSummary countryId={countryId as CountryId} />
+        <Fold id="skirmish-nation" label="Strengths" note={isCountryId(countryId) ? getCountry(countryId).tagline : undefined} open={strengths} onOpen={setStrengths} phone>
+          <NationSummary countryId={countryId as CountryId} />
+        </Fold>
       </section>
       <section aria-label="Battlefield" className="menu-options">
-        <div className="menu-ground">
-          <MapThumb mapId={map.id} />
+        <div className="menu-ground" data-random={map.id === 'random' || undefined}>
+          <MapThumb mapId={map.id} nations={plan.nations.length} compact />
           <p>
             <b className="menu-entry-name block">{map.name}</b>
             {map.blurb} {MAP_CLIMATE[map.id]}. Up to {map.maxPlayers} nations.
@@ -401,10 +415,16 @@ export default function SkirmishClient() {
           value={conditions.mapEvents}
           onChange={(mapEvents) => setConditions((c) => ({ ...c, mapEvents }))}
         />
-        <Order label="Armies" note={advanced ? 'Alliances and every nation on the field' : `${against}. Alliances, more nations`} says={<i data-step="1" className={advanced ? 'rotate-90' : ''} />} aria-expanded={advanced} aria-controls="skirmish-advanced" onClick={() => setAdvanced((v) => !v)} />
+        <Toggle
+          id="skirmish-drones"
+          label="FPV drones"
+          note="Teams that fly a bomb into a target; you can steer it yourself"
+          value={conditions.drones}
+          onChange={(drones) => setConditions((c) => ({ ...c, drones }))}
+        />
       </section>
-      <section id="skirmish-advanced" aria-label="Armies" hidden={!advanced}>
-        <div className="flex flex-col gap-4">
+      <Fold id="skirmish-advanced" label="Enemies and allies" note={advanced ? against : `${against}. Add more, or an ally`} open={advanced} onOpen={setAdvanced}>
+        <div className="menu-armies">
           <div className="menu-options">
             <Choice<SkirmishMode> label="Alliances" note={SKIRMISH_MODES.find((m) => m.id === mode)!.hint} value={mode} options={SKIRMISH_MODES.filter((m) => m.id === mode || !skirmishModeBlockedReason(m.id, roster)).map((m) => ({ value: m.id, label: m.label }))} onChange={setMode} />
           </div>
@@ -483,7 +503,7 @@ export default function SkirmishClient() {
             )}
           </div>
         </div>
-      </section>
+      </Fold>
     </Screen>
   );
 }
@@ -495,13 +515,13 @@ export default function SkirmishClient() {
 function NationSummary({ countryId }: { countryId: CountryId }) {
   if (!isCountryId(countryId)) return null;
   const country = getCountry(countryId);
-  const tree = getCountryTechTree(countryId);
+  const tree = playedTree(countryId);
   const exclusives = tree.unitIds.map((u) => tree.units[u]).filter((u) => u.exclusive);
   return (
     <div className="grid gap-x-4 gap-y-1 text-[13px] leading-snug text-[var(--text-muted)] sm:grid-cols-2">
       {country.passives.map((p) => (
         <p key={p.name}>
-          <span className="font-semibold text-[var(--text-strong)]">{p.name}:</span> {describePassive(p).join(' · ') || p.description}
+          <span className="font-semibold text-[var(--text-strong)]">{p.name}:</span> {describePassive(p, tree).join(' · ') || p.description}
         </p>
       ))}
       {exclusives.length > 0 && (

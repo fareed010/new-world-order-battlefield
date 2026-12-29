@@ -14,6 +14,7 @@ import {
   COUNTRIES,
   COUNTRY_IDS,
   PLAYABLE_COUNTRY_IDS,
+  OLD_MATCH_RULES,
   getCountryTechTree,
   isCountryId,
   isPlayableCountryId,
@@ -51,7 +52,7 @@ function checkList(): void {
   for (const id of DESIGN_UNPLAYABLE) {
     if (!isCountryId(id)) fail(`${id} must stay defined`);
     if (isPlayableCountryId(id)) fail(`${id} should not be playable`);
-    if (getCountryTechTree(id).unitIds.length === 0) fail(`${id}: tech tree must stay intact`);
+    if (getCountryTechTree(id, null, OLD_MATCH_RULES).unitIds.length === 0) fail(`${id}: tech tree must stay intact`);
   }
   for (const bad of ['atlantis', '', null, undefined, 3, 'USA', '__proto__', 'toString']) {
     if (isPlayableCountryId(bad)) fail(`${JSON.stringify(bad)} is not playable`);

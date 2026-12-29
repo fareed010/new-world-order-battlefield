@@ -1,7 +1,7 @@
 'use client';
 
-import { use, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { browser } from 'react-dom';
+import { use, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
+import { browser, flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { getCountry } from '@/config/countries';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
@@ -14,11 +14,14 @@ import { copyInvite, requestInviteSheet } from '@/lib/invite';
 import NationEmblem from '@/app/components/NationEmblem';
 import Insignia from '@/app/identity/Insignia';
 import InsigniaEditor from '@/app/identity/InsigniaEditor';
+import { useCampaignProgress } from '@/app/home/useCampaign';
 import { useContacts, useHistory, useProfile } from '@/app/identity/useProfile';
 import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
 import { showToast } from '@/app/toasts/toastStore';
 import { Choice } from '@/app/menu/controls';
 import { usePart } from '@/app/menu/parts';
+import { CAMPAIGN } from '@/config/campaign';
+import { starCount, wonCount } from '@/lib/campaign';
 import { countsForStats, deriveStats, historyResultLabel } from '@/lib/history';
 import type { CountryId } from '@/shared/types';
 import { DriverRank, Mastery, MedalCase } from './DrivingRecord';
@@ -53,6 +56,7 @@ function ServiceFile() {
   const profile = useProfile();
   const stats = deriveStats(useHistory());
   const mostPlayed = stats.favouriteNation;
+  const campaign = useCampaignProgress();
   return (
     <>
       <div className="flex items-center gap-6 max-sm:gap-4">
@@ -72,6 +76,17 @@ function ServiceFile() {
           <Stat label="Win run" value={String(stats.currentStreak)} />
           <Stat label="Best run" value={String(stats.bestStreak)} />
         </dl>
+      )}
+      {wonCount(campaign) > 0 && (
+        <section aria-labelledby="campaign-title" className="flex flex-col gap-2">
+          <h2 id="campaign-title" className="menu-label">
+            Campaign
+          </h2>
+          <dl className="menu-stats">
+            <Stat label="Operations won" value={`${wonCount(campaign)} of ${CAMPAIGN.length}`} />
+            <Stat label="Stars" value={`${starCount(campaign)} of ${CAMPAIGN.length}`} />
+          </dl>
+        </section>
       )}
       <MedalCase />
       <Mastery />
@@ -131,11 +146,23 @@ function Contacts() {
     setConfirmInvite(name);
   };
 
-  /** Remove at once, with an Undo (a mis-tap next to Copy invite lost a pinned squadmate for good). */
-  const removeContact = (name: string) => {
+  const list = useRef<HTMLUListElement>(null);
+  const focusRemove = (row: Element | null | undefined) => row?.querySelector<HTMLElement>('button:last-of-type')?.focus();
+  /**
+   * Remove at once, with an Undo (a mis-tap next to Copy invite lost a pinned squadmate for good). The focus goes on to
+   * the next contact, to Undo when nobody is left, and with Undo back to who returns.
+   */
+  const removeContact = (name: string, row: Element | null) => {
+    const next = row?.nextElementSibling ?? row?.previousElementSibling;
     const removed = remove(name);
     if (!removed) return;
-    showToast({ key: 'contact-removed', title: `Removed ${name}`, tone: 'info', actions: [{ label: 'Undo', onClick: () => restore(removed) }] });
+    focusRemove(next);
+    const undo = () => {
+      flushSync(() => restore(removed));
+      focusRemove([...(list.current?.children ?? [])].find((r) => (r as HTMLElement).dataset.name === name));
+    };
+    flushSync(() => showToast({ key: 'contact-removed', title: `Removed ${name}`, tone: 'info', actions: [{ label: 'Undo', onClick: undo }] }));
+    if (!next) document.querySelector<HTMLElement>('[data-toasts] button')?.focus();
   };
 
   const people = [
@@ -145,11 +172,11 @@ function Contacts() {
   return (
     <>
       {people.length === 0 && <p className="menu-empty">Commanders you meet online stand here. Pin the good ones.</p>}
-      <ul className="menu-options">
+      <ul ref={list} className="menu-options">
         {people.map((r) => {
           const pinned = isPinned(r.name);
           return (
-            <li key={r.name} className="menu-entry flex-wrap">
+            <li key={r.name} data-name={r.name} className="menu-entry flex-wrap">
               <Insignia callSign={r.name} size={48} />
               <div className="min-w-[8rem] flex-1">
                 <p className="menu-entry-name truncate">{r.name}</p>
@@ -163,7 +190,7 @@ function Contacts() {
                 <ContactAct plain name={r.name} onClick={() => (pinned ? unpin(r.name) : pin(r.name))}>
                   {pinned ? 'Unpin' : 'Pin'}
                 </ContactAct>
-                <ContactAct plain name={r.name} onClick={() => removeContact(r.name)}>
+                <ContactAct plain name={r.name} onClick={(e) => removeContact(r.name, e.currentTarget.closest('li'))}>
                   Remove
                 </ContactAct>
               </div>
@@ -192,7 +219,7 @@ function Contacts() {
   );
 }
 
-function ContactAct({ name, plain = false, onClick, children }: { name: string; plain?: boolean; onClick: () => void; children: ReactNode }) {
+function ContactAct({ name, plain = false, onClick, children }: { name: string; plain?: boolean; onClick: (e: MouseEvent<HTMLButtonElement>) => void; children: ReactNode }) {
   return (
     <button type="button" onClick={onClick} className={`menu-act menu-act-small ${plain ? 'menu-act-plain' : ''}`}>
       {children}

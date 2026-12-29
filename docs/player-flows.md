@@ -54,7 +54,7 @@ Every call below is a decision made under the user's delegation. Code comments a
 | D5 | **Public listing is opt-in.** Quick-play rooms are listed by default. Rooms made with Create briefing default to private ("Invite only"); the host flips "List in Matches". Listings use an opaque `listingId`, never the room code and never the feed id. | This is the relay rule from the brief. |
 | D6 | **Nations are picked for you.** Quick play and joining from a card pick, in order: the nation selected on Home (`src/lib/nationChoice.ts`: the pick, else the last skirmish's or last played) if free, else the first free playable nation (`PLAYABLE_NATION_ORDER`). When it was taken, a toast names the nation you got. Quick play also auto-readies. Joining a custom room from a card does not auto-ready; READY is the one remaining click. | It cuts clicks without overriding hosts of custom games. |
 | D7 | **Lone quick-play player.** "Deploy vs AI now" is visible from second 0. At 45 s alone, a 10 s countdown banner shows "Deploying vs AI in 10 s · Keep waiting". At 0, the client (as host) adds one `normal` AI nation via UPDATE_SETTINGS, and since everyone is ready, the match starts. A human who joins first cancels the countdown. "Keep waiting" disables auto-deploy for that room. | Nobody waits forever. AI nations count toward MIN_NATIONS (`server/relay.ts:867`). |
-| D8 | **Invite links.** The short link is `/join/CODE`; the existing `/lobby?code=CODE` also works and takes the same path. With a profile, the page shows "Joining briefing CODE… Cancel" for 1.5 s and then auto-joins. On a first visit it shows one card with the generated call sign (editable) and "Join briefing", which is 1 click. A **Same team** link adds `?team=<nation>` and seats the friend in that nation (else the host's, else their own pick); without it (**Versus**), and for typed codes, friends lead their own nation. | |
+| D8 | **Invite links.** The short link is `/join/CODE`; the existing `/lobby?code=CODE` also works and takes the same path. With a profile, the page joins at once and shows "Joining room CODE… Cancel" while it does; Cancel undoes it. On a first visit it shows one card with the generated call sign (editable) and "Join briefing", which is 1 click. A **Same team** link adds `?team=<nation>` and seats the friend in that nation (else the host's, else their own pick); without it (**Versus**), and for typed codes, friends lead their own nation. | |
 | D9 | **Relay down means PLAY plays offline.** The PLAY label becomes "Play vs AI" and starts Play vs AI right away: the selected nation, `random` map and one AI. No toast: the button already says so. When the relay was not known to be down, a toast offers it instead. Home's Quick match never switches to a skirmish; it offers one in the toast, since Play vs AI is beside it. | It never dead-ends. |
 | D10 | **Friends are local name pins.** There is no presence (no ids). "Invite" copies or shares your room link and shows a toast that names the friend. Hints from feed names are out of scope. | Honest about what we can know. |
 | D11 | **One game, every screen.** Home `/` is the main menu; every other page lies over the same scene in the same frame: a big title, an arrow and `Esc` back, a dark panel. There is no website navigation bar. Old addresses keep working. The lobby keeps its own bar, with "Briefing" and the way back at its left; the match has none of this. | It must feel like a game from the first second. |
@@ -347,8 +347,8 @@ A main menu, not a page: a live scene, a few large words, and one panel at a tim
 
 - **The scene** (`src/app/menu/scene`): the forward base of the selected nation in low sun. A still of it is there with the first paint; on a desktop the live one fades in over it. Phones and tablets, Medium and Low graphics chosen by hand, data saving, reduced motion and browsers without WebGL2 keep the still. A machine that cannot keep the scene moving goes back to the still for a week.
 - **The title moment:** on a first visit only, the logo and "Press any key".
-- **The words:** PLAY with what it starts (nation, rival, battlefield), then Campaign, Multiplayer, Custom battle, Nation, Profile and Settings. PLAY and `P` start a battle against the AI at once; quick match is the main action of Multiplayer.
-- **Panels** over the scene, each with an address: Campaign, Multiplayer (quick match, open matches, a room code, a room of your own), Nation and Battlefield. `Esc`, B on a gamepad and the browser's Back close them.
+- **The words:** World Crisis, Quick battle with whom it is against, then Campaign, Multiplayer, Custom battle, Nation, Profile and Settings. Quick battle and `P` start a battle against the AI at once; Find players is the main action of Multiplayer. The two names stand in `src/config/playNames.ts`.
+- **Panels** over the scene, each with an address: Campaign, Multiplayer (Find players, open matches, a room code, a room of your own), Nation and Battlefield. `Esc`, B on a gamepad and the browser's Back close them.
 - **The Earth** (`src/app/earth`) takes the scene's place while Campaign, Battlefield or Custom battle is open: the camera lifts from the base, then the globe is there, turned to the battlefield, with the rival in red. A click on it is a shortcut; the same choices are buttons in the panel. The scene and the Earth never stand on the graphics card together.
 - **The mission card**, lower right: the daily operation, and what can be continued (a rematch, the last squad, a room you were in).
 - **Into battle** (`menu/stage.ts`, `earth/stage.ts`): from the menu the camera climbs away from the base until the match shows the Earth it falls to; from an open globe that globe flies to the battlefield while the match loads. Not with reduced motion.
@@ -360,7 +360,7 @@ The same panel as **Multiplayer** in the main menu, on a page of its own (`menu/
 - "Create room" (`#entry-create`) → a private room in the mode chosen, then `/lobby`; every rule can be changed there, in Room settings.
 - "Join with code": the code typed large, then Join.
 - The open rooms, and "All matches" → `/matches`.
-- **Quick match** is the amber bar at the foot.
+- **Find players** is the amber bar at the foot. While the server does not answer it is **Quick battle**, against the AI.
 
 ### 6.3 Matches `/matches`
 
@@ -410,6 +410,7 @@ Tabs again (`settings/parts.ts`), each a list of full-width rows; left and right
 - **ResultsRoster** (online): each human gets a "Pin" button.
 - **Actions** (one amber primary each):
   - Skirmish: **Rematch** (same setup, new seed via `createSkirmish`), "Change setup" → `/skirmish`, "Main menu".
+  - After a private battle with somebody still at the report: **Again with NAME** (REGROUP), then "New opponents" (quick play).
   - Online: **Play again** (quick play), "Regroup" (phase 2: shown only if the relay supports it, i.e. the protocol is 24 and REGROUP is enabled), "View battlefield" (closes the overlay), "Main menu".
 - **History:** written once on mount, keyed by matchId. The result comes from `hud.isWinner` / `hud.winnerName`; a match left before the outcome is recorded as `abandoned` on `pagehide`.
 
@@ -468,7 +469,7 @@ errors: RATE_LIMITED → toast "Hold on a second" (button disabled 2 s); PROTOCO
 
 `/join/CODE`:
 1. Validate the code against the room code alphabet and length 5. If invalid, show "That invite link is broken." with [PLAY].
-2. If the profile existed before this visit: show "Joining briefing CODE…" with Cancel for 1.5 s, then `ensureConnected` → JOIN_ROOM → seat per D6 → `/lobby`.
+2. If the profile existed before this visit: `ensureConnected` → JOIN_ROOM → seat per D6 → `/lobby` at once, behind "Joining room CODE…" with Cancel, which undoes it (LEAVE_ROOM) and shows the card of step 3.
 3. First visit: "Checking briefing CODE…" while the relay answers CHECK_CODE (no seat taken); an unknown, started or full code shows its failure card at once (playtest 6). Otherwise (open, or no answer) one card with CallSignInput (generated) and [Join briefing].
 4. Errors:
    - ROOM_NOT_FOUND / WRONG_PHASE → "That briefing has closed or already deployed." with [PLAY] [Browse matches];

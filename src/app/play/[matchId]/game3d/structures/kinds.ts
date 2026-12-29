@@ -25,6 +25,8 @@ export interface Aim {
   readonly rest: number;
   /** Has the warning lamp and the searchlight of a gun or a launcher on the ground. */
   readonly lights: boolean;
+  /** Stands as it was built, whichever way it fires: tubes on the bed of a lorry. */
+  readonly still?: true;
 }
 
 const AIMS: Readonly<Partial<Record<StructureTypeId, Aim>>> = {

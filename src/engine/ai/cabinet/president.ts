@@ -19,8 +19,8 @@ const YIELDS_UNDER = 120;
 /** A demand is only taken by who is this far behind: a close war is fought to its end. */
 const YIELDS_BEHIND = 200;
 /** Two peoples who are both this tired, and this near to each other, would rather stop. */
-const TRUCE_UNDER = 330;
-const TRUCE_WITHIN = 90;
+export const TRUCE_UNDER = 330;
+export const TRUCE_WITHIN = 90;
 
 /** The aim to choose now: the most promising one, or another when it is much better than the one that is set. */
 export function betterAim(ctx: ChairContext): AimId | null {
@@ -176,11 +176,14 @@ function hypersonic({ view, sim, nationId, issue }: ChairContext): void {
   if (best) issue({ type: 'USE_POWER', powerId: 'hypersonic', target: { x: best.x, y: best.y } });
 }
 
+/** Both peoples are tired and about level: a bot signs a truce only then. */
+export const truceDue = (mine: number, theirs: number): boolean => mine < TRUCE_UNDER && theirs < TRUCE_UNDER && Math.abs(mine - theirs) <= TRUCE_WITHIN;
+
 /** Peace is offered by who is nearly done, or when both are. While people sit in the cabinet a bot gives nothing up for them. */
 function peace({ view, plan, issue }: ChairContext): void {
   const [mine, theirs] = [view.will[view.side], view.will[1 - view.side]];
   const people = view.chairs.some((c) => !c.bot);
-  const tired = mine < TRUCE_UNDER && theirs < TRUCE_UNDER && Math.abs(mine - theirs) <= TRUCE_WITHIN;
+  const tired = truceDue(mine, theirs);
   const { offer } = view;
   if (offer && !people) {
     const accept = offer.terms === 'demand' ? plan.yields && mine < YIELDS_UNDER && theirs - mine >= YIELDS_BEHIND : plan.yields && tired;

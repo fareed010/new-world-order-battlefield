@@ -58,6 +58,7 @@ import { TICK_RATE_HZ, compareCommands, type GameCommand, type MatchConfig } fro
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { FOG_UPDATE_INTERVAL_TICKS } from '../constants';
 import { Simulation } from '../Simulation';
+import { spotted } from './spotted';
 import { AI_BASE_RADIUS_TILES, AI_DIFFICULTIES, FINAL_AI_DIFFICULTIES } from '@/config/ai';
 import { AI_ALLY_HINT, AI_DIFFICULTY_HINT } from '@/config/aiLabels';
 import { AIController } from '../ai/AIController';
@@ -758,7 +759,7 @@ function checkUnarmedAlertsGuards(): void {
   if (a.techTree.units.mcv.weapon) fail('setup: the MCV is armed');
   const guards = [put(a, 'heavy_tank', bx - 2, by), put(a, 'heavy_tank', bx, by + 2)];
   const art = put(b, 'artillery', bx + 10, by);
-  step([{ type: 'ATTACK', playerId: 'b', unitIds: [art.id], targetId: mcv.id }]);
+  step([{ type: 'ATTACK', playerId: 'b', unitIds: [art.id], targetId: spotted(sim, 'b', mcv.id) }]);
   let answered = false;
   for (let i = 0; i < 600 && mcv.hp > 0 && art.hp > 0; i++) {
     step();
@@ -926,7 +927,7 @@ function checkArmedVictimAlerts(): void {
   const trooper = put('a', 'rocket_trooper', cx - 3, cy);
   const heli = put('b', 'attack_helicopter', cx + 5, cy);
   if (sim.canEngage(tank, heli)) fail('setup: the light tank can hit the helicopter');
-  step([{ type: 'ATTACK', playerId: 'b', unitIds: [heli.id], targetId: tank.id }]);
+  step([{ type: 'ATTACK', playerId: 'b', unitIds: [heli.id], targetId: spotted(sim, 'b', tank.id) }]);
   let helped = false;
   for (let i = 0; i < 300 && tank.hp > 0 && !helped; i++) {
     step();
@@ -1536,7 +1537,7 @@ function checkWaveLeavesOuthealedTarget(): string {
   const attackers = (ai as unknown as { attackers: Set<number> }).attackers;
   for (const u of wave) attackers.add(u.id);
   const ids = wave.map((u) => u.id);
-  sim.step([{ type: 'ATTACK', unitIds: ids, targetId: ref.id, seq: 0, playerId: 'b', tick: sim.tick + 1 } as GameCommand]);
+  sim.step([{ type: 'ATTACK', unitIds: ids, targetId: spotted(sim, 'b', ref.id), seq: 0, playerId: 'b', tick: sim.tick + 1 } as GameCommand]);
   let movedAt = -1;
   for (let t = 0; t < 1200 && movedAt < 0; t++) {
     b.credits = 0;
@@ -1644,7 +1645,7 @@ function checkNoYardDefends(): string {
   for (let k = 0; k < 3; k++) raiders.push(priv.spawnUnitNear(a, a.techTree.units.light_tank, wf));
   yard.hp = 0;
   for (const e of sim.state.entities) if (e.ownerId === 'b' && e.typeId === 'mcv') e.hp = 0;
-  sim.step([{ type: 'ATTACK', playerId: 'a', seq: 0, tick: sim.tick + 1, unitIds: raiders.map((r) => r.id), targetId: wf.id } as GameCommand]);
+  sim.step([{ type: 'ATTACK', playerId: 'a', seq: 0, tick: sim.tick + 1, unitIds: raiders.map((r) => r.id), targetId: spotted(sim, 'a', wf.id) } as GameCommand]);
   const homeIds = new Set(home.map((u) => u.id));
   const cmds = drive(sim, new AIController(sim, 'b', 'hard'), 600);
   const sent = cmds.some((c) => (c.type === 'MOVE' || c.type === 'ATTACK') && c.unitIds.some((id) => homeIds.has(id)));

@@ -4,24 +4,26 @@
  */
 
 import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector3 } from 'three';
+import { farthestReach, mayHit } from '@/config/reach';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
-import type { Aftermath, DeathFx, Frame, GuidedPose, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
+import type { Aftermath, DeathFx, Frame, GuidedPose, ModuleContext, ModuleFactory, OwnedUnit, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
 import { breathe, inSlices, offThread } from '../offthread';
 import { drawnScale } from '../drawnScale';
 import { lookTurn, pointOnUnit } from '../unitPoint';
-import { ARMIES, armyOf, type Army } from './armies';
+import { armyOf, type Army } from './armies';
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
 import { Debris, type Source } from './debris';
 import { Flares } from './flares';
 import { LAYERS, STATION } from './flight';
 import { Formation, March } from './formation';
+import { Insides } from './insides';
 import { Landing } from './landing';
 import { readInstruments } from './instruments';
 import type { Lod } from './kit';
 import { forge, geometryOf, type Shape } from './forge';
-import { MODELS, modelOf, shapeOf } from './models';
+import { MODELS, modelFor, modelOf, shapeOf, type ShapeId } from './models';
 import type { UnitModel } from './models/model';
 import { noiseTexture } from './noise';
 import { HEADING_YAW, UnitRig } from './rig';
@@ -122,20 +124,23 @@ export class Units implements UnitVisuals {
   readonly object = new Group();
   readonly ready: Promise<void>;
   private readonly shared: SharedUniforms;
-  private readonly batches = new Map<string, UnitBatch>();
+  private readonly batches = new Map<ShapeId, UnitBatch>();
   private readonly held = new Map<EntityId, Held>();
   /** Those last seen somewhere, by the same ids; never among the held, which stand for units in sight. */
   private readonly lastSeen = new Map<EntityId, Held>();
-  private readonly anchorsOf = new Map<string, NavalAnchors>();
-  private readonly sizes = new Map<string, { radius: number; height: number }>();
+  private readonly anchorsOf = new Map<UnitModel, NavalAnchors>();
+  private readonly sizes = new Map<UnitModel, { radius: number; height: number }>();
   private readonly teams = new Map<string, number>();
   private readonly nations = new Map<PlayerId, Nation>();
+  /** Who knows the players, from the first frame on. */
+  private sim: Frame['sim'] | null = null;
   private readonly unknown = new Set<string>();
   private readonly frustum = new Frustum();
   private readonly viewProjection = new Matrix4();
   private readonly ball = new Sphere();
   private readonly debris: Debris;
   private readonly wrecks: Wrecks;
+  private readonly insides = new Insides();
   private readonly flares = new Flares();
   private readonly room: Room;
   private readonly formation = new Formation();
@@ -172,20 +177,20 @@ export class Units implements UnitVisuals {
 
   /** Build what this match can field: in workers, then put together with pauses between them. */
   private async prepare(): Promise<void> {
-    const shapes = new Set<string>();
+    const shapes = new Set<ShapeId>();
     for (const p of this.ctx.state.players) for (const id of p.techTree.unitIds) shapes.add(shapeOf(id, armyOf(p.countryId)));
-    const shares: string[][] = Array.from({ length: SMITHS }, () => []);
+    const shares: ShapeId[][] = Array.from({ length: SMITHS }, () => []);
     [...shapes].forEach((shape, i) => shares[i % SMITHS].push(shape));
     const forged = await Promise.all(shares.filter((ids) => ids.length > 0).map((ids) => offThread(() => new Worker(new URL('./forge.worker.ts', import.meta.url), { type: 'module' }), ids, forge)));
     await inSlices(
       forged.flatMap((f) => Object.entries(f)),
       ([id, shapes]) => {
-        if (!this.disposed) this.shape(id, shapes);
+        if (!this.disposed) this.shape(id as ShapeId, shapes);
       },
     );
   }
 
-  private batch(typeId: string, army: Army = 'usa'): UnitBatch {
+  private batch(typeId: string, army: Army): UnitBatch {
     if (!MODELS[typeId] && !this.unknown.has(typeId)) {
       console.error(`[units] no model for "${typeId}": add it to units/models/index.ts`);
       this.unknown.add(typeId);
@@ -193,7 +198,7 @@ export class Units implements UnitVisuals {
     return this.shape(shapeOf(typeId, army));
   }
 
-  private shape(name: string, shapes?: readonly Shape[]): UnitBatch {
+  private shape(name: ShapeId, shapes?: readonly Shape[]): UnitBatch {
     let b = this.batches.get(name);
     if (!b) {
       const model = modelOf(name);
@@ -209,10 +214,15 @@ export class Units implements UnitVisuals {
     return b;
   }
 
-  anchors(typeId: string): NavalAnchors | undefined {
-    const model = MODELS[typeId];
+  /** The one answer to what machine a unit is: everything asked about its model goes through here. */
+  private machine({ typeId, ownerId }: OwnedUnit): UnitModel | undefined {
+    return modelFor(typeId, this.nation(ownerId).army);
+  }
+
+  anchors(unit: OwnedUnit): NavalAnchors | undefined {
+    const model = this.machine(unit);
     if (!model) return undefined;
-    let a = this.anchorsOf.get(typeId);
+    let a = this.anchorsOf.get(model);
     if (!a) {
       const at = (p: readonly [number, number, number]) => new Vector3(...p).multiplyScalar(model.scale);
       a = {
@@ -226,7 +236,7 @@ export class Units implements UnitVisuals {
         turretPivot: at(model.turret ?? [0, model.trunnion[1], 0]),
         ...(model.wake ? { wake: model.wake.map(at) } : {}),
       };
-      this.anchorsOf.set(typeId, a);
+      this.anchorsOf.set(model, a);
     }
     return a;
   }
@@ -245,31 +255,25 @@ export class Units implements UnitVisuals {
     return true;
   }
 
-  sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined {
-    let s = this.sizes.get(typeId);
-    const model = MODELS[typeId];
-    if (!s && model) this.sizes.set(typeId, (s = { radius: model.radius * model.scale, height: heightOf(model) }));
+  sizeOf(unit: OwnedUnit): { readonly radius: number; readonly height: number } | undefined {
+    const model = this.machine(unit);
+    if (!model) return undefined;
+    let s = this.sizes.get(model);
+    if (!s) this.sizes.set(model, (s = { radius: model.radius * model.scale, height: heightOf(model) }));
     return s;
   }
 
-  growOf(typeId: string): number {
-    return MODELS[typeId]?.motion === 'foot' ? this.grown.foot : this.grown.machine;
+  growOf(unit: OwnedUnit): number {
+    return this.machine(unit)?.motion === 'foot' ? this.grown.foot : this.grown.machine;
   }
 
-  /** The box a type's hull stands in; the same for every army's. */
-  bodyOf(typeId: string): Body {
-    return this.anyBatch(typeId).body;
-  }
-  private anyBatch(typeId: string): UnitBatch {
-    for (const army of ARMIES) {
-      const b = this.batches.get(shapeOf(typeId, army));
-      if (b) return b;
-    }
-    return this.batch(typeId);
+  /** The box a unit's hull stands in. */
+  bodyOf({ typeId, ownerId }: OwnedUnit): Body {
+    return this.batch(typeId, this.nation(ownerId).army).body;
   }
 
   /** Build a type before its first unit appears. */
-  warm(typeId: string, countryId?: string): void {
+  warm(typeId: string, countryId: string): void {
     this.batch(typeId, armyOf(countryId));
   }
 
@@ -299,6 +303,7 @@ export class Units implements UnitVisuals {
   update(frame: Frame): void {
     const { ctx } = this;
     this.frameNo++;
+    this.sim = frame.sim;
     this.shared.time.value = (frame.nowMs * 0.001) % 1000;
     const { camera } = frame;
     this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -339,14 +344,16 @@ export class Units implements UnitVisuals {
       const { rig } = h;
       if (rig.flight?.breaking && h.id % 2 === 0) this.flare(h, frame);
       const { model } = rig;
-      h.nation = this.nation(e.ownerId, frame).camo;
+      h.nation = this.nation(e.ownerId).camo;
       if (h.hp - e.hp > e.maxHp * CHIPPED && !frame.reducedMotion) this.debris.throw(this.source(h), 1 + Math.round(Math.min(3, ((h.hp - e.hp) / e.maxHp) * 9)), 1);
       h.hp = e.hp;
       h.x = e.x / SUBTILES_PER_TILE;
       h.z = e.y / SUBTILES_PER_TILE;
       // Through the sight nothing of the own machine is in the picture; the models leave out what is in the way of the plain eye.
       h.inside = e.id === inside;
-      if (e.id === frame.view.followId && frame.view.mode !== 'command') h.batch.board();
+      if (e.ownerId === frame.localNationId || (e.id === frame.view.followId && frame.view.mode !== 'command')) this.insides.want(shapeOf(e.typeId, this.nation(e.ownerId).army), h.batch);
+      // The eye has arrived and nothing is there to see from within: it cannot wait any longer.
+      if (h.inside && !h.batch.furnished && eye.distanceTo(this.riderEye) < model.radius * model.scale) h.batch.furnish();
       if (h.inside && frame.view.sight > 0) continue;
       if (h.inside) readInstruments(frame, e, rig, Math.max(ctx.terrain.waterLevel, ctx.terrain.heightAt(rig.pose.x, rig.pose.z)), model.turret !== null && model.eyeOn === undefined);
       h.grow = model.motion === 'foot' ? this.grown.foot : this.grown.machine;
@@ -404,7 +411,7 @@ export class Units implements UnitVisuals {
       const fresh = 1 - (frame.state.tick - c.tick) / LAST_SEEN.ticks;
       if (fresh <= 0) continue;
       let h = this.lastSeen.get(c.id);
-      if (!h) this.lastSeen.set(c.id, (h = this.stand(c.id, c.typeId, ownerId, 1, frame)));
+      if (!h) this.lastSeen.set(c.id, (h = this.stand(c.id, c.typeId, ownerId, 1)));
       const { rig } = h;
       const { pose, model } = rig;
       rig.seenFrame = this.frameNo;
@@ -417,7 +424,7 @@ export class Units implements UnitVisuals {
       const seen = this.inPicture(h);
       if (seen === null) continue;
       h.foe = true;
-      h.nation = this.nation(ownerId, frame).camo;
+      h.nation = this.nation(ownerId).camo;
       h.team = this.team(frame.colorOf(ownerId));
       h.damage = 1 - c.hpPct / 100;
       h.light = 0.2 + night * 0.2;
@@ -481,10 +488,10 @@ export class Units implements UnitVisuals {
     const { rows, room, formation } = this;
     formation.begin();
     rows.length = frame.units.length;
-    room.begin(this.grown.machine);
+    room.begin(this.grown.machine, frame.structures);
     for (let i = 0; i < rows.length; i++) {
       const e = frame.units[i];
-      const h = this.hold(e, frame);
+      const h = this.hold(e);
       rows[i] = h;
       if (e.id === inside) this.rider = h;
       h.foe = frame.relationOf(e.ownerId) === 'enemy';
@@ -521,13 +528,13 @@ export class Units implements UnitVisuals {
     const weapon = frame.sim.getUnitDef(e)?.weapon;
     if (!weapon) return null;
     let best: EntityId | null = null;
-    let least = ((weapon.rangeTiles + WATCH) * SUBTILES_PER_TILE) ** 2;
+    let least = ((farthestReach(weapon) + WATCH) * SUBTILES_PER_TILE) ** 2;
     for (const list of [frame.units, frame.structures]) for (const o of list) {
       const building = o.kind === 'structure';
       const dx = o.x + (building ? o.tileW * SUBTILES_PER_TILE * 0.5 : 0) - e.x;
       const dy = o.y + (building ? o.tileH * SUBTILES_PER_TILE * 0.5 : 0) - e.y;
       const d = dx * dx + dy * dy;
-      if (d >= least || o.ownerId === e.ownerId || !weapon.targets.includes(o.layer) || !frame.sim.isHostile(e.ownerId, o.ownerId)) continue;
+      if (d >= least || o.ownerId === e.ownerId || !mayHit(weapon, o) || !frame.sim.isHostile(e.ownerId, o.ownerId)) continue;
       least = d;
       best = o.id;
     }
@@ -537,7 +544,7 @@ export class Units implements UnitVisuals {
   /** Let a helicopter nobody needs go down near its airfield, and get it up again. */
   private settle(h: Held, e: Entity, frame: Frame): void {
     const { landing, rig } = h;
-    if (!landing) return;
+    if (!landing || e.flight) return;
     const still = e.x === e.prevX && e.y === e.prevY;
     const watched = frame.view.followId === e.id && frame.view.mode !== 'command' && frame.view.mode !== 'globe';
     const cold = e.lastFireTick < 0 || frame.state.tick - e.lastFireTick > GUNS_COLD_S * TICK_RATE_HZ;
@@ -556,7 +563,8 @@ export class Units implements UnitVisuals {
   private spread(h: Held, e: Entity, frame: Frame): void {
     const { rig } = h;
     const { model } = rig;
-    if (steered(e, frame)) {
+    // An FPV drone meets what it is sent at: it is drawn where it is.
+    if (steered(e, frame) || e.flight) {
       rig.asideX = rig.asideZ = rig.layer = 0;
       return;
     }
@@ -640,8 +648,9 @@ export class Units implements UnitVisuals {
 
   /** Find the eye of whoever looks out of a unit. */
   private readonly gaze = new Vector3();
-  private lookOut({ rig, typeId }: Held, { lookYaw }: Frame['view']): void {
-    const a = this.anchors(typeId);
+  private lookOut(h: Held, { lookYaw }: Frame['view']): void {
+    const { rig } = h;
+    const a = this.anchors(h);
     if (!a) return void this.riderEye.set(rig.pose.x, rig.pose.y + 0.5, rig.pose.z);
     const turn = a.eyeOn === 'head' ? lookYaw - rig.pose.yaw : lookTurn(this.gaze.set(Math.cos(lookYaw), 0, Math.sin(lookYaw)), rig.pose);
     pointOnUnit(a.eye, a.eyeOn === 'hull' ? null : a.turretPivot, turn, 0, rig.pose, this.riderEye);
@@ -712,22 +721,18 @@ export class Units implements UnitVisuals {
     return { motion: model.motion, scale: model.scale * grow, radius: model.radius * model.scale * grow, nation, x: pose.x, y: pose.y, z: pose.z };
   }
 
-  private hold(e: Entity, frame: Frame): Held {
+  private hold(e: Entity): Held {
     let h = this.held.get(e.id);
-    // A unit that comes back into sight starts afresh where it is now, not where it was lost.
-    if (!h || h.rig.seenFrame < this.frameNo - 1) {
-      h = this.stand(e.id, e.typeId, e.ownerId, e.hp, frame);
+    // A unit that comes back into sight starts afresh where it is now, not where it was lost; and one that changes hands is another machine.
+    if (!h || h.rig.seenFrame < this.frameNo - 1 || h.ownerId !== e.ownerId) {
+      h = this.stand(e.id, e.typeId, e.ownerId, e.hp);
       this.held.set(e.id, h);
-    }
-    if (h.ownerId !== e.ownerId) {
-      h.ownerId = e.ownerId;
-      h.batch = this.batch(e.typeId, this.nation(e.ownerId, frame).army);
     }
     return h;
   }
 
-  private stand(id: EntityId, typeId: string, ownerId: PlayerId, hp: number, frame: Frame): Held {
-    const batch = this.batch(typeId, this.nation(ownerId, frame).army);
+  private stand(id: EntityId, typeId: string, ownerId: PlayerId, hp: number): Held {
+    const batch = this.batch(typeId, this.nation(ownerId).army);
     const { motion } = batch.model;
     return { id, ownerId, typeId, foe: false, batch, x: 0, z: 0, hp, flared: -100, looks: 0, tooNear: false, landing: motion === 'helicopter' ? new Landing() : null, march: motion === 'foot' ? new March() : null, rig: new UnitRig(batch.model, id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1, lift: 0, shown: 1 };
   }
@@ -738,17 +743,20 @@ export class Units implements UnitVisuals {
     return v;
   }
 
-  private nation(id: PlayerId, frame: Frame): Nation {
+  private nation(id: PlayerId): Nation {
     let v = this.nations.get(id);
     if (v === undefined) {
-      const country = frame.sim.findPlayer(id)?.countryId;
-      this.nations.set(id, (v = { camo: camoIndex(country ?? ''), army: armyOf(country) }));
+      const { sim } = this;
+      const country = (sim ? sim.findPlayer(id) : this.ctx.state.players.find((p) => p.id === id))?.countryId;
+      v = { camo: camoIndex(country ?? ''), army: armyOf(country) };
+      if (sim) this.nations.set(id, v);
     }
     return v;
   }
 
   dispose(): void {
     this.disposed = true;
+    this.insides.dispose();
     for (const b of this.batches.values()) b.dispose();
     this.batches.clear();
     this.debris.dispose();

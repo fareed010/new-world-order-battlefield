@@ -8,6 +8,8 @@
  */
 export interface LocalStore<T> {
   get(): T;
+  /** `raw` from outside as this store would keep it; null when it is something else. */
+  parse(raw: unknown): T | null;
   set(next: T): void;
   update(fn: (prev: T) => T): void;
   reset(): void;
@@ -48,6 +50,7 @@ export function localStore<T>(key: string, fallback: () => T, validate: (raw: un
 
   const store: LocalStore<T> = {
     initial,
+    parse: validate,
     get() {
       if (typeof window === 'undefined') return initial;
       cache ??= read();
@@ -89,6 +92,9 @@ export function localStore<T>(key: string, fallback: () => T, validate: (raw: un
   };
   return store;
 }
+
+/** A point in time as Date.now() gives it; 0 for anything else. */
+export const validTime = (v: unknown): number => (Number.isFinite(v) && (v as number) >= 0 && (v as number) <= 8.64e15 ? (v as number) : 0);
 
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 

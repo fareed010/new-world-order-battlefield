@@ -4,28 +4,31 @@
  * while a unit is being driven. The GameController asks it first with every input and draws what it says.
  */
 
-import { SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation } from '@/engine';
+import { MCV_UNIT_ID, SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation } from '@/engine';
 import { theatreFor } from '@/config/theatre';
 import type { EntityId, PlayerId, TilePos } from '@/shared/types';
 import type { BattleView } from '../game3d/BattleView';
 import { PX_PER_TILE } from '../game3d/commandCamera';
 import { getAudio } from '@/app/audio/engine';
+import { lookBy } from '@/lib/lookSettings';
 import { bearingOf } from './driveHud';
-import { DECK_PAD, PadReader, curve, type DeckPadAct } from './gamepad';
+import { isDroneTeam } from './droneDesk';
+import { DronePilot } from './dronePilot';
+import { DECK_PAD, PadReader, curve, padNow, type DeckPadAct } from './gamepad';
 import { hullLow, sightOf } from './gunHud';
 import { HOSTILE, READY } from './hudInk';
 import { KeyLessons, type Lesson } from './keyLessons';
-import { hasRidden } from './graphics';
+import { hasLanded, hasRidden } from './graphics';
+import { RideOffer } from './rideOffer';
 import { clearRect, focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
 import { hasWebGL2 } from '../game3d/webgl';
 import { afterLoss, bestRide, frontRide, goodSeat, inTrouble, type RideOption } from './rideChoice';
 import { RideRecord, type LastRide } from './lastRide';
 import { openLook } from './openLook';
-import { SelfDrive, type Course, type PlaceKind } from './selfDrive';
+import { SelfDrive, handBack, type Course, type PlaceKind } from './selfDrive';
 import { DriveWay } from './driveWay';
 import { frameOf } from './fightFrame';
-import { PHONE_CRISIS_AIMING_INSETS } from '../hud/hudLayout';
 import { CALL_ALL, SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
 
 /** Why there is no such view: switched off by the player, or beyond this browser. */
@@ -53,14 +56,15 @@ const FRAME = { min: 0.7, max: 1.15, ms: 420, perTile: 14, most: 1100 } as const
 /** Below this the wheel climbs faster: there is nothing to see on the way up. */
 const HIGH_ZOOM = 0.45;
 
-const DESCENT_MS = 3000;
+/** Down from orbit: the first battle's flight shows where on Earth it is, the later ones only lead the eye there. */
+const DESCENT_MS = { first: 3000, again: 1200 } as const;
 const ORBIT_MS = 2600;
 const RETURN_MS = 2200;
 const REFIT_MS = 320;
+/** A finger means what is this near to it, in pixels: half of the 44 that a button has. */
+export const FINGER_PX = 22;
 /** How much of the theatre may be moved out of the free part of the screen, on its map. */
 const THEATRE_MARGIN = 0.12;
-/** A phone on its side is no higher: the `short:` of globals.css. */
-const LOW_VIEW = 520;
 
 /** Wheel travel at the end of the zoom that carries on into the next view, and the pause after each change. */
 const WHEEL_THROUGH = 160;
@@ -78,6 +82,9 @@ const SIGHT_TURN = { third: 0.55, first: 0.28 } as const;
 /** Radians per second of a stick pushed all the way, and what a target under the crosshair leaves of it. */
 const PAD_TURN = { yaw: 2.9, pitch: 1.7 } as const;
 const PAD_GRIP = 0.5;
+
+/** Radians per second that a held key, or the on-screen stick, turns a drone by. */
+const DRONE_KEY_TURN = 1.9;
 
 const DRIVE_KEYS: Readonly<Record<string, readonly [ahead: number, side: number]>> = {
   KeyW: [1, 0],
@@ -103,6 +110,8 @@ const FALLEN_MS = 3000;
 const CHOICE_DEAF_MS = 450;
 /** After the view was thrown out of a unit, keys and clicks meant for that unit do nothing for this long. */
 const DEAF_MS = 1500;
+/** Esc pressed twice to get out of a unit opens no menu: the browser keeps the first one, which frees the mouse, to itself. */
+const LEFT_MS = 600;
 /** Something worth a place on the compass. `far` = also say how far away it is. */
 export interface Landmark {
   x: number;
@@ -159,6 +168,8 @@ export interface ViewHost {
   readonly cam: Camera;
   /** The next press chooses a place for an armed order: it is the match's, wherever the view hangs. */
   aiming(): boolean;
+  /** A finger on the map of the theatre: true when it only asks what is there. */
+  asksWhat(sx: number, sy: number, reach: number): boolean;
   canvas(): HTMLCanvasElement | null;
   /** Queue a command, silently refused while nothing may be sent. */
   send(cmd: LocalCommand): boolean;
@@ -174,6 +185,12 @@ export interface ViewHost {
   building(): boolean;
   /** A gamepad's button on the build cards. */
   padBuild(act: DeckPadAct): void;
+  /** A gamepad over the battlefield, before each picture: it points with the middle of the screen. */
+  padCommand(pad: PadReader, dt: number): void;
+  /** The menu of the battle is open. */
+  menuUp(): boolean;
+  /** A gamepad's Start: ends a pause, else opens or shuts the menu. */
+  pressStart(): void;
   /** The whole map can be shown; false says aloud why not. */
   mapReady(): boolean;
   /** Close them; false when they were not open. */
@@ -190,6 +207,8 @@ export interface ViewHost {
   driveKey(): string | null;
   /** Where the latest attack or event is, or null. */
   alertPlace(): Course | null;
+  /** Where the own base is under attack right now, or null. */
+  baseAttack(): Course | null;
   /** An alert about something worse than the fight of unit `of` is up. */
   graver(of: Entity): boolean;
   sees(e: Readonly<Entity>): boolean;
@@ -204,6 +223,11 @@ export interface ViewHost {
   rideStrike(commands: boolean): boolean;
   /** The one-tap ATTACK under way: its units, and where its front is (tiles). */
   attackers(): { units: Entity[]; front: { x: number; y: number } } | null;
+  /** No attack or defence is under way or was a moment ago. */
+  quiet(): boolean;
+  /** What the selection does on the spot: an MCV becomes a base, a transport sets down who is aboard. */
+  deploy(): void;
+  unload(): void;
   /** Fly the ridden unit to the front, or to `near` when given. */
   airlift(unitId: EntityId, near: TilePos | null): void;
   /** The unit the Airlift can take back to where the last one fell, or null. */
@@ -236,18 +260,17 @@ interface Flight {
   level?: boolean;
   /** The map of the theatre fills the free part of the screen again. */
   fit?: boolean;
+  /** Up to the globe, or to the map of the theatre. */
+  up?: boolean;
   opening: boolean;
-}
-
-function padNow(): Gamepad | null {
-  if (typeof navigator === 'undefined' || !navigator.getGamepads || !document.hasFocus()) return null;
-  for (const p of navigator.getGamepads()) if (p?.connected && p.mapping === 'standard') return p;
-  return null;
 }
 
 export class ViewControl {
   battle: BattleView | null = null;
   pilot: Pilot<BattleView['aim']> | null = null;
+  /** The drones of the ridden team; null on every other unit. */
+  sortie: DronePilot | null = null;
+  private sortieSaid = '';
   private flight: Flight | null = null;
   private readonly held = new Set<string>();
   private stick: { ahead: number; side: number } | null = null;
@@ -259,16 +282,19 @@ export class ViewControl {
   private wheel = 0;
   private wheelRestUntil = 0;
   private hintedRide = false;
-  private look: { id: number; x: number; y: number } | null = null;
+  private look: { id: number; x: number; y: number; from?: { x: number; y: number } } | null = null;
   /** A press on the Earth: a click flies there, a drag turns it. */
   private grip: { x: number; y: number; dragged: boolean } | null = null;
   private leavingLock = false;
   /** When and where the last ridden unit fell. */
   private fellAt: { ms: number; tile: TilePos } = { ms: -Infinity, tile: { x: 0, y: 0 } };
   private opened = false;
+  private firstLanding = false;
   private readonly marks: CompassMark[] = [];
   private readonly pilotHost: PilotHost;
   private releasedTick = -Infinity;
+  /** When the battle was paused; null = it runs. */
+  private heldMs: number | null = null;
   /** The ridden unit was lost: where to go next, the first one by itself when the time is up. */
   fallen: { fromMs: number; untilMs: number; options: readonly RideOption[]; last: LastRide } | null = null;
   private record: RideRecord | null = null;
@@ -281,8 +307,12 @@ export class ViewControl {
   private helped: { tick: number; unit: Entity | null } = { tick: -1, unit: null };
   readonly lessons = new KeyLessons();
   private offered: EntityId | null = null;
+  private readonly offer = new RideOffer();
+  private offerNow: { tick: number; unit: Entity | null } = { tick: -1, unit: null };
   private deafUntil = -Infinity;
+  private leftMs = -Infinity;
   private suspended = false;
+  private unsettled = false;
   /** Units already ridden in this round of E. */
   private readonly ridden = new Set<EntityId>();
   private upNext: { tick: number; from: EntityId; unit: Entity | null } | null = null;
@@ -330,7 +360,15 @@ export class ViewControl {
   }
 
   get kind(): ViewKind {
-    return this.pilot?.mode ?? (this.battle?.overGlobe ? 'globe' : 'command');
+    // A short way in ends before anybody could look round up there: the HUD is the base's from the start.
+    const passing = this.opening && !this.arriving && !this.crisisOn;
+    return this.pilot?.mode ?? (this.battle?.overGlobe && !passing ? 'globe' : 'command');
+  }
+
+  /** Where the camera is or is on its way to: what a press on a view, or its key, goes by. The last press counts. */
+  get bound(): ViewKind {
+    if (this.pilot || !this.flight || this.opening) return this.kind;
+    return this.flight.up ? 'globe' : 'command';
   }
 
   /** World Crisis is run from a map of the whole theatre: it takes the globe's place, and orders are given from it. */
@@ -338,9 +376,34 @@ export class ViewControl {
     return this.host.sim.config.theatre !== undefined && this.pilot === null && !!this.battle?.overGlobe;
   }
 
-  /** The opening descent is running: the HUD waits for the landing. */
+  /** The battle is paused or goes on: the time to choose after a loss, and to fly back there, stands still with it. */
+  hold(on: boolean): void {
+    if (on) {
+      this.heldMs ??= performance.now();
+      return;
+    }
+    if (this.heldMs === null) return;
+    const ms = performance.now() - this.heldMs;
+    this.heldMs = null;
+    this.fellAt.ms += ms;
+    if (!this.fallen) return;
+    this.fallen.fromMs += ms;
+    this.fallen.untilMs += ms;
+  }
+
+  /** What is left of the time to choose, ms. */
+  get choiceMs(): number {
+    return this.fallen ? this.fallen.untilMs - (this.heldMs ?? performance.now()) : 0;
+  }
+
+  /** The opening descent is running. */
   get opening(): boolean {
     return this.flight?.opening === true;
+  }
+
+  /** The opening descent of the player's first battle is running: the HUD waits for the landing. */
+  get arriving(): boolean {
+    return this.opening && this.firstLanding;
   }
 
   /** The battlefield under the pointer can be pointed at: the camera hangs over it and has arrived there. */
@@ -360,6 +423,7 @@ export class ViewControl {
   suspend(on: boolean): void {
     if (this.suspended === on) return;
     this.suspended = on;
+    this.unsettled = !on;
     if (!on) return;
     this.letGo();
     this.unlock();
@@ -422,22 +486,24 @@ export class ViewControl {
     return true;
   }
 
-  /** The battle's first picture: down from orbit to the base. */
-  open(nowMs: number): void {
+  /** The battle's first picture: down from orbit to the base. `there`: the player has the HUD already, and is not taken away from the ground. */
+  open(nowMs: number, there = false): void {
     if (this.opened || !this.battle) return;
     this.opened = true;
     const { cam } = this.host;
     // World Crisis opens on the map of the whole theatre: who stands where comes before any one base.
     const to = this.crisisOn ? this.theatreOpens : this.battleZoom;
-    const over = this.crisisOn ? this.theatreMiddleAt(to) : null;
-    if (this.host.reducedMotion()) {
+    const over = this.crisisOn ? this.theatreMiddleAt(to) : there ? this.middle() : null;
+    if (there || this.host.reducedMotion()) {
       cam.zoom = to;
       this.goOver(over);
       this.battle.snap();
       return;
     }
     cam.zoom = this.battle.globeZoom(cam.viewW, cam.viewH);
-    this.flight = { from: cam.zoom, to, startMs: nowMs, ms: DESCENT_MS, over, opening: true };
+    this.firstLanding = !hasLanded.get();
+    if (this.firstLanding) hasLanded.set(true);
+    this.flight = { from: cam.zoom, to, startMs: nowMs, ms: this.firstLanding ? DESCENT_MS.first : DESCENT_MS.again, over, opening: true };
     this.goOver(over);
     this.battle.snap();
     this.host.changed();
@@ -468,15 +534,15 @@ export class ViewControl {
     const { cam } = this.host;
     if (!this.battle) return this.host.notice(without3D('The globe needs'));
     this.leave();
-    const up = !this.battle.overGlobe;
+    const up = this.bound !== 'globe';
     const wide = this.crisisOn ? this.theatreOpens : this.clampZoom(0);
     const over = this.crisisOn ? this.theatreMiddleAt(wide) : this.middle();
-    if (up) this.cameFrom = this.crisisOn ? this.middle() : null;
+    if (up) this.cameFrom = this.crisisOn ? (this.flight?.over ?? this.middle()) : null;
     if (!up) this.returnTo(this.cameFrom);
     else if (this.host.reducedMotion()) {
       cam.zoom = wide;
       this.goOver(over);
-    } else this.flight = { from: cam.zoom, to: wide, startMs: performance.now(), ms: ORBIT_MS, over, start: this.crisisOn ? this.middle() : undefined, opening: false };
+    } else this.flight = { from: cam.zoom, to: wide, startMs: performance.now(), ms: ORBIT_MS, over, start: this.crisisOn ? this.middle() : undefined, up: true, opening: false };
     this.host.changed();
   }
 
@@ -502,11 +568,13 @@ export class ViewControl {
     if (!this.battle) return this.host.notice(without3D('Third and first person need'));
     if (this.pilot?.unitId === unit.id) return this.setMode(mode);
     const was = this.pilot;
+    this.sortie?.release();
     was?.release();
     this.land();
     this.fallen = null;
     this.selfDrive.forget();
     this.pilot = new Pilot(this.pilotHost, this.battle, unit, mode, this.battle.aim);
+    this.sortie = isDroneTeam(this.host.sim, unit) && this.host.commander(unit) === null ? new DronePilot(this.pilotHost, this.battle, unit.id) : null;
     this.record = new RideRecord(this.host.sim, unit.id, (e) => this.host.sees(e));
     this.told.low = hullLow(unit);
     if (was) this.pilot.lookPitch = was.lookPitch;
@@ -521,7 +589,7 @@ export class ViewControl {
     const foe = this.nearestFoe(x, z);
     const place = foe || was ? null : this.firstLook(unit);
     // Not across the brook, but along the way that leads over it.
-    const up = foe ?? (place && (this.wayTo(unit, place) ?? place));
+    const up = foe ?? (place && (this.wayTo(unit, place, true) ?? place));
     this.pilot.lookYaw = openLook(this.host.sim.state, x, z, up ? Math.atan2(up.y - z, up.x - x) : this.pilot.lookYaw, up ? Math.hypot(up.x - x, up.y - z) : Infinity);
     this.pilot.lookOut();
     this.ridden.add(unit.id);
@@ -534,9 +602,9 @@ export class ViewControl {
   }
 
   /** The next point of the way to a place for a ground unit, where that is not simply straight ahead. */
-  private wayTo(unit: Entity, to: { x: number; y: number }): { x: number; y: number } | null {
+  private wayTo(unit: Entity, to: { x: number; y: number }, whole = false): { x: number; y: number } | null {
     const at = { x: unit.x / SUBTILES_PER_TILE, y: unit.y / SUBTILES_PER_TILE };
-    const by = this.driveWay.next(unit, at, to, this.host.sim.tick);
+    const by = this.driveWay.next(unit, at, to, this.host.sim.tick, whole);
     if (!by) return null;
     const off = turnBetween(Math.atan2(to.y - at.y, to.x - at.x), Math.atan2(by.y - at.y, by.x - at.x));
     return Math.abs(off) >= WAY_OFF ? by : null;
@@ -588,15 +656,9 @@ export class ViewControl {
   private get crisisOn(): boolean {
     return this.host.sim.config.theatre !== undefined;
   }
-  /**
-   * How near the map of the theatre comes up. On a phone on its side the cards leave so little that the whole theatre in it would be
-   * tiny: there it comes as near as it stands while a place is chosen, its south under the cards.
-   */
+  /** How near the map of the theatre comes up: all of it in what the panels leave clear. */
   private get theatreOpens(): number {
-    const { cam } = this.host;
-    const free = clearRect(cam);
-    const h = cam.viewH - PHONE_CRISIS_AIMING_INSETS.top - PHONE_CRISIS_AIMING_INSETS.bottom;
-    return this.clampZoom((cam.viewH <= LOW_VIEW && this.battle?.theatreZoom({ w: free.x1 - free.x0, h }, cam.viewH)) || 0);
+    return this.clampZoom(0);
   }
   /** The ground in mid-screen when the theatre stands in the middle of what no panel covers. North is up there. */
   private theatreMiddleAt(zoom: number): { x: number; y: number } {
@@ -630,11 +692,12 @@ export class ViewControl {
     if (!this.battle) return;
     const { cam, sim } = this.host;
     const over = home ?? { x: sim.state.width / 2, y: sim.state.height / 2 };
-    this.flight = { from: cam.zoom, to: this.battle.roundZoom(cam.viewW, cam.viewH), startMs: performance.now(), ms, over, start: from, opening: false };
+    this.flight = { from: cam.zoom, to: this.battle.roundZoom(cam.viewW, cam.viewH), startMs: performance.now(), ms, over, start: from, up: true, opening: false };
     this.host.changed();
   }
 
   setMode(mode: PilotMode): void {
+    if (this.sortie?.away) return;
     this.pilot?.setMode(mode);
     this.host.changed();
   }
@@ -643,11 +706,15 @@ export class ViewControl {
   leave(): void {
     const p = this.pilot;
     if (!p) return;
+    this.sortie?.release();
+    this.sortie = null;
+    if (this.battle) this.battle.view.fpv = this.battle.view.orbit = null;
     p.release();
     this.squad.dismiss();
     this.leads = false;
     this.host.closeBuild();
     this.pilot = null;
+    this.leftMs = performance.now();
     this.fallen = null;
     this.selfDrive.forget();
     this.held.clear();
@@ -658,6 +725,12 @@ export class ViewControl {
     this.host.centerOnTile(p.drive.x, p.drive.z);
     this.unlock();
     this.host.changed();
+  }
+
+  /** The player got out of a unit, or was thrown out of it, a moment ago. */
+  get justLeft(): boolean {
+    const now = performance.now();
+    return now - this.leftMs < LEFT_MS || now < this.deafUntil;
   }
 
   /** Whose unit the player sits in now. */
@@ -704,6 +777,11 @@ export class ViewControl {
     return true;
   }
 
+  /** How many tiles a finger reaches on the map of the theatre; 0 on the battlefield, where a tile is large. */
+  get fingerTiles(): number {
+    return this.warMap ? FINGER_PX / (PX_PER_TILE * this.host.cam.zoom * (this.battle?.swell ?? 1)) : 0;
+  }
+
   /** The map of the theatre never slides under the panels: moved or zoomed, the theatre fills what they leave clear, but for a margin. */
   keepTheatre(): void {
     if (!this.warMap || this.flight) return;
@@ -726,14 +804,14 @@ export class ViewControl {
     const stood = this.flight?.to ?? cam.zoom;
     const to = this.theatreOpens;
     if (stood > before * 1.02) return this.keepTheatre();
-    this.flight = { from: cam.zoom, to, startMs: performance.now(), ms: REFIT_MS, over: this.theatreMiddleAt(to), start: this.middle(), level: true, fit: true, opening: false };
+    this.flight = { from: cam.zoom, to, startMs: performance.now(), ms: REFIT_MS, over: this.theatreMiddleAt(to), start: this.middle(), level: true, fit: true, up: true, opening: false };
     if (this.host.reducedMotion()) this.land();
   }
 
   /** Down to the place on the battlefield under a point of the canvas, or home from anywhere else. */
-  private diveAt(at: { clientX: number; clientY: number }): void {
+  private diveAt(at: { clientX: number; clientY: number }, reach?: number): void {
     const p = this.host.canvasPoint(at);
-    this.returnTo(this.battle?.placeOnGlobe(p.x, p.y) ?? null);
+    this.returnTo(this.battle?.placeOnGlobe(p.x, p.y, reach) ?? null);
     this.host.changed();
   }
 
@@ -790,9 +868,18 @@ export class ViewControl {
     return type === p.unit.typeId ? null : this.bestRide(units.filter((e) => e.typeId === type), p.drive.x, p.drive.z);
   }
 
-  /** The unit a player who has never ridden one is asked to take, from the command view; null = nothing to ask. */
+  /** The unit a player who has never ridden one is asked to take, from the command view and only now and then (RideOffer); null = nothing to ask. */
   firstRide(): Entity | null {
-    if (!this.battle || !this.commanding || hasRidden.get() || this.host.sim.state.phase !== 'running') return null;
+    const { sim } = this.host;
+    if (!this.battle || !this.commanding || hasRidden.get() || sim.state.phase !== 'running' || this.offer.over(sim.tick)) return null;
+    if (this.offerNow.tick !== sim.tick) {
+      const unit = this.unitToOffer();
+      this.offerNow = { tick: sim.tick, unit: unit && this.offer.up(sim.tick, goodSeat(sim, unit), this.host.quiet()) ? unit : null };
+    }
+    return this.offerNow.unit;
+  }
+
+  private unitToOffer(): Entity | null {
     const { sim } = this.host;
     const units = this.host.driveable().filter((e) => sim.getUnitDef(e)?.weapon);
     if (!units.length) return null;
@@ -827,9 +914,11 @@ export class ViewControl {
     return frontRide(this.host.sim, units, { x, y }) ?? this.bestRide(units, x, y);
   }
 
-  takeFirstRide(): void {
+  /** False when nothing is offered now. */
+  takeFirstRide(): boolean {
     const unit = this.firstRide();
     if (unit) this.enter(unit);
+    return !!unit;
   }
 
   /** Another own armed unit under fire (null = none, it is this one, or a graver alert is up: G answers what is shown). */
@@ -843,6 +932,10 @@ export class ViewControl {
 
   /** G: into the unit under fire that needs it most, else over to the latest attack. */
   help(): void {
+    if (this.sortie?.away) {
+      const at = this.host.baseAttack() ?? this.host.alertPlace();
+      return at ? this.toCommand(at) : this.host.notice('No attack to go to right now');
+    }
     const to = this.trouble();
     if (to) {
       this.enter(to, this.pilot?.mode ?? 'third');
@@ -904,13 +997,13 @@ export class ViewControl {
     if (this.course && this.pilot) {
       this.selfDrive.stop(this.pilot);
       this.learn('course');
-      return this.host.notice('You have the wheel');
+      return this.host.notice(handBack(this.host.sim, this.pilot.unit));
     }
     const to = this.courseAhead();
     if (to) {
       this.driveTo(to);
       this.learn('course');
-    } else this.host.notice('Nowhere known to drive to yet');
+    } else this.host.notice('Nowhere known to go to yet');
   }
 
   /** Send the ridden unit to a place and stay in it: look round, shoot and build on the way. */
@@ -944,7 +1037,7 @@ export class ViewControl {
       this.squad.enlist(attack, p.drive);
       this.leads = true;
       const key = this.host.driveKey();
-      this.host.notice(`The army follows you: ${key ? `${key} drives to the enemy` : 'lead it to the enemy'}`);
+      this.host.notice(`The army follows you: ${key ? `${key} takes it to the enemy` : 'lead it to the enemy'}`);
       return this.host.changed();
     }
     const who = n === 1 ? '1 unit' : `${n} units`;
@@ -957,6 +1050,7 @@ export class ViewControl {
   /** Number keys on a unit: the choice after a loss, else an order to the squad. */
   onDigit(n: number): void {
     if (this.fallen) return this.choose(n - 1);
+    if (this.sortie?.away) return;
     const o = SQUAD_ORDERS[n - 1];
     if (o) this.command(o.order);
   }
@@ -987,6 +1081,7 @@ export class ViewControl {
       if (nowMs >= this.fallen.untilMs) this.moveOn();
       return;
     }
+    if (this.stepSortie(p, nowMs)) return;
     const goal = this.course ? null : this.goal();
     p.way = goal && p.unit ? this.wayTo(p.unit, goal) : null;
     if (p.afterStep(nowMs)) {
@@ -1002,6 +1097,13 @@ export class ViewControl {
       this.thrownOut();
       return;
     }
+    const done = this.record?.usedUp();
+    if (done) {
+      this.thrownOut();
+      this.host.centerOnTile(done.x, done.y);
+      this.host.notice(done.text);
+      return;
+    }
     this.fellAt = { ms: performance.now(), tile: { x: Math.floor(p.drive.x), y: Math.floor(p.drive.z) } };
     const last = (this.record ?? new RideRecord(sim, p.unitId, (e) => this.host.sees(e))).fell();
     const options = afterLoss(sim, this.host.ridable(), p.drive.x, p.drive.z, this.squad.ids);
@@ -1012,6 +1114,41 @@ export class ViewControl {
     this.held.clear();
     this.applyInput();
     this.host.changed();
+  }
+
+  /** The drone of the ridden team, after every tick. True = the picture is not the team's. */
+  private stepSortie(p: Pilot, nowMs: number): boolean {
+    const s = this.sortie;
+    if (!s) return false;
+    const what = s.afterStep(p.lookYaw, p.drive.x, p.drive.z);
+    if (what === 'launched') p.stepAside();
+    else if (what === 'over' && p.unit) {
+      p.takeOver();
+      const { target } = s;
+      if (target) p.face(Math.atan2(target.y / SUBTILES_PER_TILE - p.drive.z, target.x / SUBTILES_PER_TILE - p.drive.x));
+    }
+    const { word, ready } = s.button;
+    const said = `${s.phase}${word}${ready}${Math.ceil(s.boostWait() ?? 0)}${s.boostLeft() > 0}`;
+    if (said !== this.sortieSaid) this.host.changed();
+    this.sortieSaid = said;
+    if (!s.away) return false;
+    // The seat is at the team again before the picture is: its controls stay his.
+    if (!s.flying && p.unit) p.afterStep(nowMs);
+    this.record?.afterStep();
+    return true;
+  }
+
+  /** The one button of a drone team: launch, strike, the next one. */
+  private fireDrone(): void {
+    const { pilot: p, sortie: s } = this;
+    if (!p || !s || this.fallen || this.suspended) return;
+    if (s.phase === 'team' && !p.takeOver()) return;
+    if (s.press()) {
+      if (s.phase === 'team') this.learn('fire');
+      getAudio().playSfx('ui_confirm');
+      this.rumble(0.5, 90);
+      this.host.changed();
+    } else if (!s.away && !s.launching) getAudio().playSfx('ui_error');
   }
 
   /** Set down somewhere else by the Airlift, the unit and its rider turn to the nearest enemy in sight, or else to where the enemy is known to be. */
@@ -1075,7 +1212,7 @@ export class ViewControl {
    */
   private reconcile(): void {
     const { sim, seatId } = this.host;
-    if (this.pilot?.driving || sim.tick <= this.releasedTick + this.host.lag() + CONTROL_GRACE_TICKS) return;
+    if (this.pilot?.driving || this.sortie?.flying || sim.tick <= this.releasedTick + this.host.lag() + CONTROL_GRACE_TICKS) return;
     const driven = sim.drivenUnitOf(seatId);
     if (driven) this.release(driven.id);
   }
@@ -1087,13 +1224,18 @@ export class ViewControl {
   /** Before each picture: moves the flight and the pilot along, and tells the 3D view where to look from. */
   frame(nowMs: number, dtMs: number, alpha: number): void {
     const { battle, pilot } = this;
-    if (!battle) return;
+    if (!battle) {
+      // In 2D a gamepad has only the menu, where 3D can be chosen again.
+      if (this.pad.read(padNow())) this.padStart();
+      return;
+    }
     this.fly(nowMs);
     this.readPad(dtMs / 1000);
     if (this.pilot !== pilot) return this.frame(nowMs, 0, alpha);
     const { view } = battle;
     view.mode = pilot?.mode ?? 'command';
     view.followId = pilot?.unitId ?? null;
+    if (pilot && this.sortie && this.filmSortie(battle, this.sortie, dtMs / 1000, alpha)) return;
     if (!pilot) {
       view.sight = 0;
       return;
@@ -1111,6 +1253,37 @@ export class ViewControl {
     const w = gridToWorld(pilot.drive.x, pilot.drive.z);
     cam.x = w.x;
     cam.y = w.y;
+  }
+
+  /** The picture of a drone: its own, and then the one from above. False = it is the team's. */
+  private filmSortie(battle: BattleView, s: DronePilot, dt: number, alpha: number): boolean {
+    const { view } = battle;
+    if (s.phase === 'flight') {
+      let side = this.stick?.side ?? 0;
+      for (const k of this.held) side += DRIVE_KEYS[k][1];
+      if (side) s.turn(Math.max(-1, Math.min(1, side)) * DRONE_KEY_TURN * dt, 0);
+    }
+    const turned = s.frame(dt, alpha);
+    if (turned) {
+      // A cut: the torn picture has covered it.
+      if (s.phase === 'above') battle.snap();
+      this.host.changed();
+    }
+    const above = s.phase === 'above';
+    view.fpv = s.phase === 'flight' || s.phase === 'static' ? s.fpv : null;
+    view.orbit = above ? s.orbit(this.host.reducedMotion()) : null;
+    if (!s.away) return false;
+    view.mode = above ? 'command' : 'first';
+    view.followId = above ? null : (s.drone?.id ?? view.followId);
+    view.sight = 0;
+    view.lookYaw = s.fpv.lookYaw;
+    view.lookPitch = s.fpv.lookPitch;
+    const at = view.orbit ?? s.fpv;
+    const { cam } = this.host;
+    const w = gridToWorld(at.x, at.z);
+    cam.x = w.x;
+    cam.y = w.y;
+    return true;
   }
 
   private sightStrength(p: Pilot): number {
@@ -1159,17 +1332,28 @@ export class ViewControl {
     void motor?.playEffect('dual-rumble', { duration: ms, strongMagnitude: force, weakMagnitude: force * 0.6 }).catch(() => undefined);
   }
 
+  /** Start, unless another dialog than the menu is up. */
+  private padStart(): boolean {
+    if (!this.pad.pressed('menu') || this.opening || (this.suspended && !this.host.menuUp())) return false;
+    this.host.pressStart();
+    return true;
+  }
+
   /** The gamepad has no events: it is asked before every picture. */
   private readPad(dt: number): void {
     const { pad } = this;
     const had = this.onPad;
+    const { unsettled } = this;
+    this.unsettled = false;
     if (!pad.read(padNow())) {
       this.onPad = false;
       if (had) this.applyInput();
       return;
     }
     if (pad.active) this.onPad = true;
-    if (!this.onPad || this.suspended) return;
+    if (this.padStart()) return;
+    // The button that closed a dialog is not one for the battlefield.
+    if (!this.onPad || this.suspended || unsettled) return;
     if (this.opening) {
       if (pad.pressed('ability') || pad.pressed('view')) this.land();
       return;
@@ -1177,7 +1361,8 @@ export class ViewControl {
     const p = this.pilot;
     if (!p) {
       if (pad.pressed('view')) this.ride('third');
-      else if (pad.pressed('command') && this.battle?.overGlobe) this.toggleGlobe();
+      else if (pad.pressed('map') || (pad.pressed('command') && this.bound === 'globe')) this.toggleGlobe();
+      else if (this.commanding || this.warMap) this.host.padCommand(pad, dt);
       return;
     }
     if (this.fallen) {
@@ -1188,10 +1373,17 @@ export class ViewControl {
       else if (pad.pressed('hold')) this.choose(2);
       return;
     }
-    const grip = p.sighted.entity ? PAD_GRIP : 1;
+    const grip = p.sighted.entity && !this.sortie?.away ? PAD_GRIP : 1;
     const k = dt * this.sightTurn(p) * grip;
-    p.turn(curve(pad.look.x) * PAD_TURN.yaw * k, -curve(pad.look.y) * PAD_TURN.pitch * k);
-    p.trigger = pad.turned('fire') ?? p.trigger;
+    this.turnLook(p, curve(pad.look.x) * PAD_TURN.yaw * k, -curve(pad.look.y) * PAD_TURN.pitch * k);
+    const fire = pad.turned('fire');
+    if (fire !== null) this.setTrigger(fire);
+    if (this.sortie?.away) {
+      if (pad.pressed('ability')) this.useAbility();
+      else if (pad.pressed('alert')) this.help();
+      else if (pad.pressed('command')) this.leave();
+      return;
+    }
     const sight = pad.turned('sight');
     if (sight) this.learn('sight');
     p.sight = sight ?? p.sight;
@@ -1205,6 +1397,7 @@ export class ViewControl {
     if (pad.pressed('build')) return this.host.stepBuild();
     if (pad.pressed('ability')) this.useAbility();
     if (pad.pressed('airlift')) this.airlift();
+    if (pad.pressed('deploy')) this.doDeed();
     if (pad.pressed('course')) this.toggleCourse();
     for (const { order } of SQUAD_ORDERS) if (pad.pressed(order)) this.command(order);
     if (pad.pressed('alert')) this.help();
@@ -1300,9 +1493,9 @@ export class ViewControl {
     }
     const p = this.pilot;
     if (!p) {
-      if (ev.key === 'Escape' && this.battle?.overGlobe) {
+      if (ev.key === 'Escape' && (this.battle?.overGlobe || this.bound === 'globe')) {
         ev.preventDefault();
-        this.toggleGlobe();
+        if (this.bound === 'globe') this.toggleGlobe();
         return true;
       }
       const deaf = performance.now() < this.deafUntil && (letter === 'e' || letter === 'v' || ev.code === 'Space');
@@ -1310,6 +1503,7 @@ export class ViewControl {
       return deaf;
     }
     if (this.fallen) {
+      if (letter === 'p' || letter === 'Pause') return false;
       if (ev.key === 'Escape') this.leave();
       else if (letter === 'e' && !ev.repeat) this.moveOn();
       else if (letter === 'y' && !ev.repeat) this.airlift();
@@ -1320,6 +1514,15 @@ export class ViewControl {
       if (!ev.repeat) this.held.add(ev.code);
       this.applyInput();
     } else if (ev.repeat) return true;
+    else if (this.sortie?.away) {
+      // Sound, pause and the menu work as everywhere; what is the team's waits for its return.
+      if (ev.key === 'Escape') this.leave();
+      else if (ev.code === 'Space') this.setTrigger(true);
+      else if (letter === 'q') this.useAbility();
+      else if (letter === 'g') this.help();
+      else if (letter === 'e') this.next(ev.shiftKey);
+      else return !['p', 'm', '?', 'F1', 'Pause'].includes(letter);
+    }
     else if (ev.key === 'Escape') {
       if (!this.host.closeBuild()) {
         this.learn('command');
@@ -1337,15 +1540,15 @@ export class ViewControl {
     }
     else if (letter === 'o') this.toggleGlobe();
     else if (letter === 'q') this.useAbility();
-    else if (ev.code === 'Space') p.trigger = true;
+    else if (ev.code === 'Space') this.setTrigger(true);
     else if (letter === 'g') this.help();
     else if (letter === 'y') this.airlift();
     else if (letter === 'r') this.toggleCourse();
-    else if (ARMY_KEYS.has(letter)) this.host.notice('Orders to the army work from the command view (Esc)');
+    else if (ARMY_KEYS.has(letter) || (letter === 'i' && !this.crisisOn && this.host.sim.config.drones)) this.host.notice('Orders to the army work from the command view (Esc)');
     // Sound, pause, help, speed, and the unit's own deploy and unload work from here too.
     else {
-      if (letter === 'f') this.learn('deploy');
-      else if (letter === 'u') this.learn('unload');
+      const deed = letter === 'f' ? 'deploy' : letter === 'u' ? 'unload' : null;
+      if (deed && this.deed()?.what === deed) this.learn(deed);
       return false;
     }
     ev.preventDefault();
@@ -1354,7 +1557,7 @@ export class ViewControl {
 
   /** Where the last ridden unit fell, for as long as the Airlift goes back there. */
   fellPlace(): TilePos | null {
-    return performance.now() - this.fellAt.ms < FELL_RECENTLY_MS ? this.fellAt.tile : null;
+    return (this.heldMs ?? performance.now()) - this.fellAt.ms < FELL_RECENTLY_MS ? this.fellAt.tile : null;
   }
 
   /** Y: the ridden unit flies to the front, or to where the last one fell; right after a loss, another unit does with its player. */
@@ -1369,10 +1572,28 @@ export class ViewControl {
     this.host.airlift(unit.id, this.fellPlace());
   }
 
+  /** What the ridden unit does on the spot besides shooting: an MCV becomes a base, a transport sets down so many. Null = nothing, or it is not the player's to order. */
+  deed(): { what: 'deploy' | 'unload'; count: number } | null {
+    const unit = this.pilot?.unit;
+    if (!unit || this.fallen || this.host.commander(unit) !== null) return null;
+    if (unit.typeId === MCV_UNIT_ID) return { what: 'deploy', count: 1 };
+    const count = this.host.sim.passengersOf(unit.id).length;
+    return count ? { what: 'unload', count } : null;
+  }
+
+  /** The button for it. */
+  doDeed(): void {
+    const deed = this.suspended ? null : this.deed();
+    if (!deed) return;
+    this.learn(deed.what);
+    this.host[deed.what]();
+  }
+
   /** The ridden unit's ability (Q). */
   useAbility(): void {
     const p = this.pilot;
     if (!p || this.fallen || this.suspended) return;
+    if (this.sortie?.away) return void (this.sortie.boost() && this.host.changed());
     if (p.useAbility()) return this.learn('ability');
     const a = p.ability();
     if (a) this.host.notice(`${a.def.name}: ready in ${Math.ceil(a.wait)} s`);
@@ -1380,7 +1601,7 @@ export class ViewControl {
 
   onKeyUp(ev: Pick<KeyboardEvent, 'code'>): void {
     this.held.delete(ev.code);
-    if (ev.code === 'Space' && this.pilot) this.pilot.trigger = false;
+    if (ev.code === 'Space') this.setTrigger(false);
     this.applyInput();
   }
 
@@ -1408,8 +1629,8 @@ export class ViewControl {
     if (this.suspended) return true;
     if (this.fallen) return true;
     this.lock();
-    if (ev.button === 0) p.trigger = true;
-    else if (ev.button === 2) {
+    if (ev.button === 0) this.setTrigger(true);
+    else if (ev.button === 2 && !this.sortie?.away) {
       p.sight = true;
       this.learn('sight');
     }
@@ -1425,7 +1646,7 @@ export class ViewControl {
       return true;
     }
     if (!p) return false;
-    if (ev.button === 0) p.trigger = false;
+    if (ev.button === 0) this.setTrigger(false);
     else if (ev.button === 2) p.sight = false;
     return true;
   }
@@ -1442,12 +1663,12 @@ export class ViewControl {
       this.panGlobe(-dx, -dy);
       return true;
     }
+    if (Math.abs(ev.movementX) + Math.abs(ev.movementY) > 2) this.onPad = false;
     if (!p) return false;
     if (this.suspended || this.fallen) return true;
-    if (Math.abs(ev.movementX) + Math.abs(ev.movementY) > 2) this.onPad = false;
     this.lookedMs = performance.now();
     const k = MOUSE_TURN * this.sightTurn(p);
-    p.turn(ev.movementX * k, -ev.movementY * k);
+    this.turnLook(p, ev.movementX * k, -ev.movementY * k);
     return true;
   }
 
@@ -1481,6 +1702,7 @@ export class ViewControl {
       }
       return true;
     }
+    if (this.sortie?.away) return true;
     this.wheel = Math.sign(this.wheel) === -Math.sign(ev.deltaY) ? this.wheel - ev.deltaY : -ev.deltaY;
     if (Math.abs(this.wheel) < WHEEL_THROUGH * 0.6) return true;
     const closer = this.wheel > 0;
@@ -1521,23 +1743,44 @@ export class ViewControl {
       this.look = null;
       const lifted = ev.changedTouches[0];
       if (lifted && Math.hypot(lifted.clientX - x, lifted.clientY - y) > CLICK_SLACK * 2) return false;
-      this.diveAt({ clientX: x, clientY: y });
+      const p = this.host.canvasPoint({ clientX: x, clientY: y });
+      if (this.warMap && this.host.asksWhat(p.x, p.y, FINGER_PX)) return true;
+      this.diveAt({ clientX: x, clientY: y }, FINGER_PX);
       return true;
     }
     if (ev.type === 'touchend' || ev.type === 'touchcancel') {
-      for (const t of ev.changedTouches) if (t.identifier === this.look?.id) this.look = null;
+      for (const t of ev.changedTouches) {
+        if (t.identifier !== this.look?.id) continue;
+        const { from } = this.look;
+        this.look = null;
+        // A tap beside the build cards puts them away.
+        if (ev.type === 'touchend' && from && Math.hypot(t.clientX - from.x, t.clientY - from.y) <= CLICK_SLACK * 2 && this.host.building()) this.host.closeBuild();
+      }
       return true;
     }
     for (const t of ev.changedTouches) {
-      if (ev.type === 'touchstart') this.look ??= { id: t.identifier, x: t.clientX, y: t.clientY };
+      if (ev.type === 'touchstart') this.look ??= { id: t.identifier, x: t.clientX, y: t.clientY, from: { x: t.clientX, y: t.clientY } };
       else if (t.identifier === this.look?.id) {
-        const k = TOUCH_TURN * this.sightTurn(p);
-        p.turn((t.clientX - this.look.x) * k, -(t.clientY - this.look.y) * k);
+        this.dragLook(t.clientX - this.look.x, t.clientY - this.look.y);
         this.look.x = t.clientX;
         this.look.y = t.clientY;
       }
     }
     return true;
+  }
+
+  /** A finger moved this many pixels, on the picture or on the Fire button: the view turns with it. */
+  dragLook(dx: number, dy: number): void {
+    const p = this.pilot;
+    if (!p) return;
+    const k = TOUCH_TURN * this.sightTurn(p);
+    this.turnLook(p, dx * k, -dy * k, true);
+  }
+
+  private turnLook(p: Pilot, yaw: number, pitch: number, finger = false): void {
+    const by = lookBy(yaw, pitch);
+    if (this.sortie?.away) this.sortie.turn(by[0], by[1], finger);
+    else p.turn(...by);
   }
 
   /** The on-screen stick, each axis -1..1 (null = let go). */
@@ -1547,7 +1790,10 @@ export class ViewControl {
   }
 
   setTrigger(on: boolean): void {
-    if (this.pilot) this.pilot.trigger = on;
+    if (!this.pilot) return;
+    if (!this.sortie) this.pilot.trigger = on;
+    // A press is one drone: holding it does nothing more.
+    else if (on) this.fireDrone();
   }
 
   toggleSight(): void {

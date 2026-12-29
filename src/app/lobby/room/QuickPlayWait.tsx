@@ -172,13 +172,14 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           </button>
         </div>
       )}
-      <div className="flex flex-col gap-2 sm:flex-row">
+      {/* The column is as narrow on a wide screen as on a phone: what does not fit beside another stands under it. */}
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           onClick={() => deploy()}
           disabled={!canDeploy || deployed}
           aria-describedby={!self.countryId ? 'qp-nation-hint' : undefined}
-          className="menu-act menu-act-main flex-1"
+          className="menu-act menu-act-main basis-full"
         >
           {deployed ? 'Deploying…' : 'Deploy vs AI now'}
         </button>
@@ -186,7 +187,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           type="button"
           onClick={() => openInviteSheet('versus')}
           disabled={frozen}
-          className="menu-act"
+          className="menu-act flex-1 px-4!"
         >
           Invite a friend
         </button>
@@ -194,7 +195,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           <button
             type="button"
             onClick={setKeepWaiting}
-            className="menu-act menu-act-bare"
+            className="menu-act menu-act-bare flex-1 px-4!"
           >
             Keep waiting
           </button>

@@ -7,6 +7,7 @@
 import { SUBTILES_PER_TILE as S, isTilePassable, type Entity, type Simulation } from '@/engine';
 import type { PlayerId, TilePos } from '@/shared/types';
 import { unitStrength } from './hudText';
+import { structureName } from './theatre/view';
 
 export interface AttackPower {
   id: string;
@@ -50,7 +51,7 @@ export function attackPower(sim: Simulation, nationId: PlayerId, army: readonly 
         .sort((a, b) => b.worth - a.worth || a.at.id - b.at.id);
       if (!spots.length) continue;
       const { at } = spots[0];
-      const name = (at.kind === 'structure' ? sim.getStructureDef(at) : sim.getUnitDef(at))?.name ?? 'enemy';
+      const name = (at.kind === 'structure' ? structureName(sim, at) : sim.getUnitDef(at)?.name) ?? 'enemy';
       return { id: p.id, name: p.name, target: tileOf(at), why: `Hits the ${name} in your army's way` };
     }
     if (p.kind === 'repair') {
