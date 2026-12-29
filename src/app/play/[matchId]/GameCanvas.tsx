@@ -1344,7 +1344,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </div>
           )}
           {hud.crisis?.panel && ctrl.crisis && !finished && !(narrow && hud.watching) && (
-            <div data-keep className={`flex min-h-0 w-full shrink ${wideCabinet ? '' : 'max-w-[380px]'}`} style={cardsAside && !wideCabinet ? { position: 'absolute', top: 0, bottom: 54, left: CHAIR_COLUMN_W + 6, width: `calc(100% - ${CHAIR_COLUMN_W + 6 + 62}px)` } : undefined} onPointerUp={refocusBattlefield}>
+            <div data-keep className={`flex min-h-0 w-full shrink ${wideCabinet ? '' : 'max-w-[380px]'}`} style={cardsAside && !wideCabinet ? { position: 'absolute', top: 0, bottom: 54 + (hud.selection.count > 0 ? 62 : 0), left: CHAIR_COLUMN_W + 6, width: `calc(100% - ${CHAIR_COLUMN_W + 6 + 62}px)` } : undefined} onPointerUp={refocusBattlefield}>
               <SidePanel panel={hud.crisis.panel} desk={ctrl.crisis} touch={touch} twoColumns={wideCabinet} onChange={ctrl.refreshHud} />
             </div>
           )}
@@ -1634,6 +1634,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             simple={simple}
             flat={!hud.view}
             riding={riding}
+            flying={hud.view?.drone?.away === true}
             start={hud.view?.pad ? 'pad' : riding ? 'riding' : !crisis && (hud.deck.armed || sheetOpen) ? 'build' : 'command'}
             crisis={crisis}
             goal={crisis ? CRISIS_WIN : CAMPAIGN.find((op) => op.id === campaignId)?.objective}

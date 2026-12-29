@@ -260,6 +260,8 @@ interface Flight {
   level?: boolean;
   /** The map of the theatre fills the free part of the screen again. */
   fit?: boolean;
+  /** Up to the globe, or to the map of the theatre. */
+  up?: boolean;
   opening: boolean;
 }
 
@@ -361,6 +363,12 @@ export class ViewControl {
     // A short way in ends before anybody could look round up there: the HUD is the base's from the start.
     const passing = this.opening && !this.arriving && !this.crisisOn;
     return this.pilot?.mode ?? (this.battle?.overGlobe && !passing ? 'globe' : 'command');
+  }
+
+  /** Where the camera is or is on its way to: what a press on a view, or its key, goes by. The last press counts. */
+  get bound(): ViewKind {
+    if (this.pilot || !this.flight || this.opening) return this.kind;
+    return this.flight.up ? 'globe' : 'command';
   }
 
   /** World Crisis is run from a map of the whole theatre: it takes the globe's place, and orders are given from it. */
@@ -526,15 +534,15 @@ export class ViewControl {
     const { cam } = this.host;
     if (!this.battle) return this.host.notice(without3D('The globe needs'));
     this.leave();
-    const up = !this.battle.overGlobe;
+    const up = this.bound !== 'globe';
     const wide = this.crisisOn ? this.theatreOpens : this.clampZoom(0);
     const over = this.crisisOn ? this.theatreMiddleAt(wide) : this.middle();
-    if (up) this.cameFrom = this.crisisOn ? this.middle() : null;
+    if (up) this.cameFrom = this.crisisOn ? (this.flight?.over ?? this.middle()) : null;
     if (!up) this.returnTo(this.cameFrom);
     else if (this.host.reducedMotion()) {
       cam.zoom = wide;
       this.goOver(over);
-    } else this.flight = { from: cam.zoom, to: wide, startMs: performance.now(), ms: ORBIT_MS, over, start: this.crisisOn ? this.middle() : undefined, opening: false };
+    } else this.flight = { from: cam.zoom, to: wide, startMs: performance.now(), ms: ORBIT_MS, over, start: this.crisisOn ? this.middle() : undefined, up: true, opening: false };
     this.host.changed();
   }
 
@@ -684,7 +692,7 @@ export class ViewControl {
     if (!this.battle) return;
     const { cam, sim } = this.host;
     const over = home ?? { x: sim.state.width / 2, y: sim.state.height / 2 };
-    this.flight = { from: cam.zoom, to: this.battle.roundZoom(cam.viewW, cam.viewH), startMs: performance.now(), ms, over, start: from, opening: false };
+    this.flight = { from: cam.zoom, to: this.battle.roundZoom(cam.viewW, cam.viewH), startMs: performance.now(), ms, over, start: from, up: true, opening: false };
     this.host.changed();
   }
 
@@ -796,7 +804,7 @@ export class ViewControl {
     const stood = this.flight?.to ?? cam.zoom;
     const to = this.theatreOpens;
     if (stood > before * 1.02) return this.keepTheatre();
-    this.flight = { from: cam.zoom, to, startMs: performance.now(), ms: REFIT_MS, over: this.theatreMiddleAt(to), start: this.middle(), level: true, fit: true, opening: false };
+    this.flight = { from: cam.zoom, to, startMs: performance.now(), ms: REFIT_MS, over: this.theatreMiddleAt(to), start: this.middle(), level: true, fit: true, up: true, opening: false };
     if (this.host.reducedMotion()) this.land();
   }
 
@@ -1353,7 +1361,7 @@ export class ViewControl {
     const p = this.pilot;
     if (!p) {
       if (pad.pressed('view')) this.ride('third');
-      else if (pad.pressed('map') || (pad.pressed('command') && this.battle?.overGlobe)) this.toggleGlobe();
+      else if (pad.pressed('map') || (pad.pressed('command') && this.bound === 'globe')) this.toggleGlobe();
       else if (this.commanding || this.warMap) this.host.padCommand(pad, dt);
       return;
     }
@@ -1485,9 +1493,9 @@ export class ViewControl {
     }
     const p = this.pilot;
     if (!p) {
-      if (ev.key === 'Escape' && this.battle?.overGlobe) {
+      if (ev.key === 'Escape' && (this.battle?.overGlobe || this.bound === 'globe')) {
         ev.preventDefault();
-        this.toggleGlobe();
+        if (this.bound === 'globe') this.toggleGlobe();
         return true;
       }
       const deaf = performance.now() < this.deafUntil && (letter === 'e' || letter === 'v' || ev.code === 'Space');
@@ -1536,7 +1544,7 @@ export class ViewControl {
     else if (letter === 'g') this.help();
     else if (letter === 'y') this.airlift();
     else if (letter === 'r') this.toggleCourse();
-    else if (ARMY_KEYS.has(letter)) this.host.notice('Orders to the army work from the command view (Esc)');
+    else if (ARMY_KEYS.has(letter) || (letter === 'i' && !this.crisisOn && this.host.sim.config.drones)) this.host.notice('Orders to the army work from the command view (Esc)');
     // Sound, pause, help, speed, and the unit's own deploy and unload work from here too.
     else {
       const deed = letter === 'f' ? 'deploy' : letter === 'u' ? 'unload' : null;

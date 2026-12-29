@@ -1692,11 +1692,15 @@ export class GameController {
     return name;
   }
 
+  /** Fingers, before the first touch too: what a hint says to press. */
+  private get byTouch(): boolean {
+    return this.touchInput || (typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+  }
+
   /** Why an order is refused while paused, worded for the input in use (touch has no P key). */
   private pausedRefusal(): string {
     if (this.views.onPad) return PAUSED_REFUSAL_PAD;
-    const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-    return this.touchInput || coarse ? PAUSED_REFUSAL_TOUCH : PAUSED_REFUSAL;
+    return this.byTouch ? PAUSED_REFUSAL_TOUCH : PAUSED_REFUSAL;
   }
 
   /** Refuse an action on role grounds: a short HUD hint plus the invalid-action blip. */
@@ -1753,6 +1757,8 @@ export class GameController {
   private afterStep(commands: readonly GameCommand[]): void {
     if (this.startsAgain) {
       this.startsAgain = false;
+      // One thing at a time: how fast it runs stands on the clock.
+      this.speedNoticed = true;
       this.notice('The game was updated, so this battle starts again from its beginning', 10_000);
     }
     this.crisis?.afterStep(this.catchingUp, this.config.tickRateHz > 0 ? this.config.tickRateHz : TICK_RATE_HZ);
@@ -8478,7 +8484,7 @@ export class GameController {
         kills = e.kills;
         rankName = VETERANCY_RANKS[e.rank]?.name ?? null;
         if (e.rank > 0) hint = `${rankName}: ${describeRank(e.rank)}`;
-        if (this.canCommand(e)) hint = teamHint(sim, e, this.touchInput ? 'tap' : this.simpleControls ? 'click' : 'right-click') ?? hint;
+        if (this.canCommand(e)) hint = teamHint(sim, e, this.byTouch ? 'tap' : this.simpleControls ? 'click' : 'right-click') ?? hint;
       }
       const def = e.kind === 'unit' ? sim.getUnitDef(e) : sim.getStructureDef(e);
       if (sim.isTechStructure(e)) hint = def?.description ?? null;
@@ -8490,10 +8496,10 @@ export class GameController {
       rallySet = canRally && this.seatRally(e) !== null;
       const rallyName = this.setsMiningRally() ? 'mining rally point' : 'rally point';
       if (canRally)
-        hint = `${this.touchInput ? 'Tap' : this.simpleControls ? 'Click' : 'Right-click'} the ground to ${rallySet ? 'move its' : 'set a'} ${rallyName}`;
+        hint = `${this.byTouch ? 'Tap' : this.simpleControls ? 'Click' : 'Right-click'} the ground to ${rallySet ? 'move its' : 'set a'} ${rallyName}`;
       if (!this.crisis && e.ownerId === this.localNationId && e.kind === 'structure' && e.complete && sim.getStructureDef(e)?.role === 'construction' && structures.some((x) => x.permitted)) hint = 'Pick what to build from the cards';
       const cap = e.kind === 'unit' ? sim.getUnitDef(e)?.transportCapacity : undefined;
-      if (cap) hint = `${sim.passengersOf(e.id).length}/${cap} aboard · ${this.touchInput ? 'tap it with land units selected to board' : 'right-click it with land units to board, U to unload at the shore'}`;
+      if (cap) hint = `${sim.passengersOf(e.id).length}/${cap} aboard · ${this.byTouch ? 'tap it with land units selected to board' : 'right-click it with land units to board, U to unload at the shore'}`;
       const owner = e.ownerId === this.localNationId ? '' : ` (${nameOf(e.ownerId)})`;
       label = `${(e.kind === 'structure' ? structureName(sim, e) : def?.name) ?? e.typeId}${owner}`;
       const frac = e.maxHp > 0 ? e.hp / e.maxHp : 0;

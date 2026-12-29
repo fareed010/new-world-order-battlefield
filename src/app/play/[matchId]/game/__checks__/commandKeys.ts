@@ -135,6 +135,41 @@ async function main(): Promise<void> {
   };
   const pointed = () => ({ x: c.cam.viewW / 2, y: c.cam.viewH / 2 });
 
+  // While the camera flies the last press counts, by key, by gamepad and by the buttons (hud/ViewSwitch.tsx goes by the same `bound`).
+  {
+    const where = (): string => {
+      const real = performance.now;
+      const end = real.call(performance) + 60_000;
+      performance.now = () => end;
+      try {
+        views.frame(end, 16, 1);
+      } finally {
+        performance.now = real;
+      }
+      return c.cam.zoom < 0.1 ? 'globe' : 'command';
+    };
+    check(where() === 'command' && views.bound === 'command', 'setup: over the battlefield');
+    press('o');
+    check(views.bound === 'globe' && views.kind === 'command', 'on the way up the camera is not bound for the globe');
+    press('o');
+    check(views.bound === 'command' && where() === 'command', 'O twice in quick order ends on the globe');
+    press('o');
+    press('Escape');
+    check(where() === 'command' && !c.buildHudSnapshot().menuOpen, 'Esc on the way up does not lead back, or opens the menu');
+    press('o');
+    check(where() === 'globe', 'O does not lead to the globe');
+    (views.battle as { overGlobe: boolean }).overGlobe = true;
+    press('o');
+    check(views.bound === 'command', 'O over the globe does not lead down');
+    press('o');
+    check(views.bound === 'globe' && where() === 'globe', 'O on the way down does not lead up again');
+    press('Escape');
+    press('Escape');
+    check(views.bound === 'command' && !c.buildHudSnapshot().menuOpen, 'a second Esc on the way down leads up again, or opens the menu');
+    (views.battle as { overGlobe: boolean }).overGlobe = false;
+    where();
+  }
+
   pad.axes[0] = 1;
   const before = c.cam.x;
   for (let i = 0; i < 10; i++) frame();

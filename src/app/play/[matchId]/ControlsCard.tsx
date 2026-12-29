@@ -73,6 +73,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['G (riding)', 'Take over the unit under fire, or drive to the latest attack or event'],
   ['1 / 2 / 3 (riding)', 'Squad: follow me (twice: call every idle unit) / attack my target / hold here'],
   ['Z (riding)', 'Build without leaving the unit: number keys pick'],
+  ['Click as a drone team (riding)', 'Launch a drone and fly it; close to the target: strike'],
   ['Tab (riding)', 'Whole map or close up (needs radar)'],
   ['Gamepad', 'Left stick moves the map under the pointer, right stick zooms, A selects, sends, attacks and builds, B cancels, X army, Y drive a unit, LB show the fight, RB aim a power, R3 Airlift, Start menu, Back globe, D-pad left build, up base, right attack, down stop, L3 deploy'],
   ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start menu, R3 Airlift, D-pad squad, D-pad left build'],
@@ -137,6 +138,7 @@ export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Hold', 'Clear selection'],
   ['Tap, tap again', 'Place a structure'],
   ['Tap power, tap target', 'Fire a support power'],
+  ['Drones button, tap enemy', 'Send a drone'],
   ['Tap a unit card', 'Queue one of that unit'],
   ['Tap − on a unit card', 'Cancel one'],
   ['Tap ↻ on a unit card', 'Keep training it (repeat)'],
@@ -186,6 +188,7 @@ export function Column({ title, rows, caps = false }: { title: string; rows: Row
 }
 
 const RIDING = ' (riding)';
+const DRONE_ROW = /[Dd]rone/;
 /** What is pressed on a ridden unit apart from what is pressed over the battlefield. */
 function byPlace(rows: Rows): { field: Rows; riding: Rows } {
   return { field: rows.filter(([k]) => !k.endsWith(RIDING)), riding: rows.filter(([k]) => k.endsWith(RIDING)).map(([k, v]) => [k.slice(0, -RIDING.length), v] as const) };
@@ -237,6 +240,14 @@ const PAD_FIELD: Rows = [
   [PAD.airlift.name, 'Airlift'],
   [PAD.menu.name, 'Menu and pause'],
 ];
+
+/** In the air. */
+function flight(tab: 'riding' | 'pad', touch: boolean): Rows {
+  if (tab === 'pad') return [['Right stick', 'Steer'], [PAD.fire.name, 'Launch; close to the target: strike'], [PAD.ability.name, 'Boost'], [PAD.command.name, 'Let it fly on'], [PAD.menu.name, 'Menu and pause']];
+  return touch
+    ? [['Drag', 'Steer'], ['Large button', 'Launch; close to the target: strike'], ['Boost', 'Faster for 2 s'], ['Command', 'Let it fly on']]
+    : [['Mouse', 'Steer'], ['Click', 'Launch; close to the target: strike'], ['Q', 'Boost'], ['G', 'To the base when it is attacked'], ['E', 'Next unit'], ['Esc', 'Let it fly on']];
+}
 
 function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: string): Rows {
   if (touch)
@@ -291,6 +302,7 @@ export default function ControlsCard({
   flat = false,
   start = 'command',
   riding: onUnit = false,
+  flying = false,
   crisis = false,
   goal,
   onSimpleChange,
@@ -312,6 +324,8 @@ export default function ControlsCard({
   start?: ControlsTab;
   /** The player sits in a unit: the gamepad's buttons there come first. */
   riding?: boolean;
+  /** He flies a drone: that is what the riding tab tells. */
+  flying?: boolean;
   /** World Crisis has cards and talk of its own. */
   crisis?: boolean;
   /** What wins this battle, when an operation says so (else: the usual). */
@@ -364,14 +378,14 @@ export default function ControlsCard({
   useSteering(card, { anyKey: null, back: onClose });
 
   const relabel = (rows: Rows) => rows.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const);
-  const keys = relabel([...(crisis ? CRISIS_KEYS : []), ...KEYS.filter(([k]) => !crisis || !NOT_IN_CRISIS.test(k))].filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B') && (drones || crisis || k !== 'I')));
+  const keys = relabel([...(crisis ? CRISIS_KEYS : []), ...KEYS.filter(([k]) => !crisis || !NOT_IN_CRISIS.test(k))].filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B') && (drones || crisis || k !== 'I') && (drones || !DRONE_ROW.test(k))));
   const field = (touch
-    ? [...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (against the AI)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]
+    ? [...TOUCH.filter(([k]) => (drones && !crisis) || !DRONE_ROW.test(k)), ...(pause ? ([['Pause button', 'Pause / resume (against the AI)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]
     : [...byPlace(mouseRows(simple, mac)).field, ...byPlace(keys).field, ...(comms ? COMMS_KEYS : [])]).filter(([k]) => k !== 'Gamepad');
   const riding = [...byPlace(mouseRows(simple, mac)).riding, ...byPlace(keys).riding];
   const rest: Rows =
     tab === 'command' ? field.filter(([k]) => !BUILDS.test(k)) : tab === 'build' ? field.filter(([k]) => BUILDS.test(k)) : tab === 'pad' ? (flat ? [] : onUnit ? PAD_FIELD : basics('pad', touch, simple, armyKey)) : touch ? [] : riding.filter(([k]) => k !== 'Gamepad');
-  const listed = all && rest.length ? rest : crisis && tab === 'command' ? crisisBasics(touch, comms) : tab === 'pad' && !onUnit ? PAD_FIELD : basics(tab, touch, simple, armyKey);
+  const listed = flying && (tab === 'riding' || tab === 'pad') && !all ? flight(tab, touch) : all && rest.length ? rest : crisis && tab === 'command' ? crisisBasics(touch, comms) : tab === 'pad' && !onUnit ? PAD_FIELD : basics(tab, touch, simple, armyKey);
   const rows = flat ? flatRows(listed) : listed;
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--shade)] p-2" onClick={onClose}>

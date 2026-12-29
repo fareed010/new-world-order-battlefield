@@ -521,6 +521,7 @@ menu too, and counts at once. **Full screen** is under Graphics in the settings 
 | G (riding) | Take over the unit under fire, or drive to the latest attack or event |
 | 1 / 2 / 3 (riding) | Squad: follow me (twice: call every idle unit) / attack my target / hold here |
 | Z (riding) | Build without leaving the unit: number keys pick |
+| Click as a drone team (riding) | Launch a drone and fly it; close to the target: strike |
 | Tab (riding) | Whole map or close up (needs radar) |
 | Gamepad | Left stick moves the map under the pointer, right stick zooms, A selects, sends, attacks and builds, B cancels, X army, Y drive a unit, LB show the fight, RB aim a power, R3 Airlift, Start menu, Back globe, D-pad left build, up base, right attack, down stop, L3 deploy |
 | Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start menu, R3 Airlift, D-pad squad, D-pad left build |
@@ -646,6 +647,7 @@ On a phone tap a card, tap the place to see what it would mean, and tap again to
 | Hold | Clear selection |
 | Tap a structure card, then tap the map twice | Place a structure (the first tap shows where it goes, the second builds it) |
 | Tap power, tap target | Fire a support power |
+| Drones button, tap enemy | Send a drone |
 | Tap a unit card | Queue one of that unit |
 | Tap − on a unit card | Cancel one |
 | Tap ↻ on a unit card | Keep training it (repeat) |

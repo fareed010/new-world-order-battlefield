@@ -17,11 +17,11 @@ const VIEWS = [
 /** Where to look from: the Earth, the battlefield, over a unit's shoulder, through its eyes. */
 export default function ViewSwitch({ crisis = false, view, views, compact = false, column = false, watching = false, menuOpen = false, onPause, onMenu, onDone }: { /** The map of the theatre stands where the globe does. */ crisis?: boolean; view: NonNullable<HudSnapshot['view']>; views: ViewControl; compact?: boolean; column?: boolean; /** The match is over: only the Earth and the battlefield are left to look at. */ watching?: boolean; menuOpen?: boolean; /** On a unit, in a battle that can pause: the other buttons that say so are folded away. */ onPause?: () => void; /** On a unit on a touch screen, which has no key for it: beside the view buttons, on an upright phone under the round map. */ onMenu?: () => void; onDone: () => void }) {
   const go = (id: (typeof VIEWS)[number]['id']) => {
-    // Where the camera is now: the HUD hears of it a moment later, and a quick second press would do nothing.
-    const { kind } = views;
+    // Where the camera is bound for: it is there a moment later, and a quick second press would do nothing.
+    const { bound } = views;
     if (id === 'globe' || id === 'command') {
-      if (kind === 'third' || kind === 'first') views.leave();
-      if (kind !== id && (id === 'globe' || kind === 'globe')) views.toggleGlobe();
+      if (bound === 'third' || bound === 'first') views.leave();
+      if (bound !== id && (id === 'globe' || bound === 'globe')) views.toggleGlobe();
     } else views.ride(id);
     onDone();
   };
