@@ -1,6 +1,6 @@
-# Loops 1-262: what was done, how it scored, what is still weak
+# Loops 1-362: what was done, how it scored, what is still weak
 
-Written at the end of loop 100, 2026-12-23, and carried on to loop 120, 2026-12-26, to loop 132, 2026-12-27, and to loops 162 and 262, both 2026-12-28. A loop is one piece of work with a written task, done by an AI agent and
+Written at the end of loop 100, 2026-12-23, and carried on to loop 120, 2026-12-26, to loop 132, 2026-12-27, to loops 162 and 262, both 2026-12-28, and to loop 362, 2026-12-29. A loop is one piece of work with a written task, done by an AI agent and
 committed with proof. The tasks are in the numbered files beside this one; the rules they shared are in
 [00-contract.md](00-contract.md). What each loop did is taken from its commits.
 
@@ -187,6 +187,19 @@ they were worked on afterwards, and nobody has scored the mode since.
 | 249, 262 | For contributors: a test tests its own folder, a fresh clone does what the README says |
 | 250-254 | Sound: every weapon its own, a pause that is quiet, lost sounds that come back |
 | 255-259 | The campaign: three levels, stars that can be earned, an end |
+| 263, 265-272, 276 | Every nation fights with its own real weapons, in one table; a card says what a weapon is for, and a check computes what the card claims (`SIM_VERSION` 114, `PROTOCOL_VERSION` 47) |
+| 273, 274 | The Abrams stops two rockets; every nation has an air defence vehicle |
+| 275 | Fair chances with those weapons, start places for a war of many, and computers that take turns in it |
+| 277-280, 283, 284 | Models: every army's own tanks, scouts, rocket trucks, ships, helicopters, rifles, batteries and launch sites |
+| 282 | Every nation's weapons sound and fire like themselves |
+| 264, 285-290, 294 | FPV drones: sent by order or flown by hand, jammed, shot at, used and feared by the computer; five nations, five drones |
+| 291-293 | World Crisis: each side's own weapons and names, four that differ, a drone team, bots that use everything |
+| 295-305 | Menus: the size of a large screen, one name for one thing, a loading screen that tells |
+| 306-313 | Online: names that can be read, a room where the others and the talk are in sight, a Ready that holds |
+| 314-326 | World Crisis: where the lit step is, marks that say their name, a report about one's own chair |
+| 327-338 | Riding and phones: thumbs, names, compass, a screen that stays on |
+| 339-348 | From above: a factory shows what it makes, a right-click sends the units, alarms that tell good from bad |
+| 281, 349-362 | Speed of loading, menu, first ride, first climb and the engine; the last measurement is below |
 
 ## Loop 100: the majors of the last review
 
@@ -324,14 +337,19 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
   reviews, before the last changes to its orders.
 - About a third of first attacks still lose two thirds or more of the army. An army shot at on its way does not close up, and artillery does not open the attack.
 - Starting places are even over all levels together, not at each level. `npm run balance -- --mirror` reports it; no check guards it.
-- Between AIs, China wins a little too much on fresh seeds (57% at Regular, 58% at Seasoned); after loop 120 it was Iran at Regular (41%) and Russia at Seasoned (59%) that stood out. Differences of this size are close to luck.
+- With FPV drones Russia wins 7.5 points less at Regular and the United Kingdom 5 more; at Seasoned Iran 4.5 less and the USA 4 more (noise 4 to 5).
+- In a war of five computer players on the world map China has never won, and the USA wins 58% at Hard. Duels at Hard there: USA 71%, Iran 71, United Kingdom 52, China 40, Russia 17.
+- The computer reckons the total strength of a rival it has not scouted. That is accepted: strength is one sum per nation.
+- Until loop 262: between AIs, China won a little too much on fresh seeds (57% at Regular, 58% at Seasoned); after loop 120 it was Iran at Regular (41%) and Russia at Seasoned (59%) that stood out. Differences of this size are close to luck.
 - On the maps of the USA and Iran the first starting place won 70% and 67% of 160 duels between different nations; wanted 35-65%. Between equal nations it is 64% and 52% of 120 duels, so the USA map leans to its first place.
 - The step from Recruit to Regular is very large between AIs: Regular won all 100 duels.
 - Money still piles up in some campaign missions.
 
 **Commanding and driving**
 
-- All five nations still command alike: tanks are 40-48% of every army that Field orders trains.
+- The five nations have their own weapons now, but Field orders still leads them much alike.
+- Two of three FPV drone teams die in a battle. No person has judged how flying a drone feels, and it was not tried on a real phone.
+- The five drones differ by their flight and warhead, not by their model.
 - **Defend** does not call back an attack that is under way. The nation's plan is not shown in the online room.
 - A tank driven straight in, or left standing in the open among several enemies, still dies fast. That is meant, but a newcomer learns it the hard way.
 - In a large squad some hulls still overlap, most on a narrow shore.
@@ -340,22 +358,61 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
 
 **Picture and speed**
 
-- Tanks, riflemen, rocket troops and engineers differ by nation, and scout buggy, harvester and artillery carry each
-  nation's own fittings on one shared body; every other vehicle, ship and aircraft is one model for
-  all. Closed cabs are crude. Distant crags are flat, some hulls overlap slightly, and snow falls on Iran if you choose it.
+- Closed cabs are crude. Distant crags are flat, some hulls overlap slightly, and snow falls on Iran if you choose it.
 - Seen from the ground, a battle of five nations on the World War map draws about 220 calls and 1.26 M triangles in a match. With the
   whole map in sight, as during a satellite view, it is up to 318 calls and 1.53 M triangles: just over the contract's 1.5 M, so more
   detail there needs savings first.
 - The riding HUD can cover part of a fight.
 - The ground budget is nearly used up: about 950,000 of 980,000 triangles on the World War map, so more detail there needs savings first.
 - The code for windows exists twice (`glazing.ts` for houses, `structures/material.ts` for bases) and should become one.
+- Since loop 275 no nation is wiped out in the first minutes of a five-nation war on the world map, so it holds about 75% more units at minute 9 (223 for 128 at Hard).
+  A processor eight times slower draws that war at 26 frames a second with everything saved that can be; before it was 43. With equal units on the map the cost is about the same as before.
+- An invitation over 1.6 Mbit/s takes 4.5 s (wanted 3), and the longest tick of a world war is about 10 ms (wanted 8).
 - Speed was measured on one Mac. No weak laptop and no real phone was tried.
-- The live site runs loop 162, its relay the same with the memory limit of loop 214. The simulation has changed since, so relay and site must go out together
+- The live site runs loop 162, its relay the same with the memory limit of loop 214. Protocol and simulation have both changed since, so relay and site must go out together
   ([release checklist](../release-checklist.md)).
 - High contrast was seen only in Chrome's imitation of it, and gamepads were simulated.
 - Attacks on the relay from many addresses at once were not tried.
 
 ## The final runs
+
+### After loop 362
+
+On 2026-12-29. Protocol 47, simulation 114. "Before" is the last commit of loop 262, "after" is this branch, built alike and measured in turns on one quiet Mac.
+
+| Measured | Before | After |
+|---|---|---|
+| Late frames in the menu, USA / Iran | 24% / 24% | none: it draws 30 even frames a second |
+| Opening a battle: picture, first / second time | 3.1 s / 3.0 s | 2.2 s / 2.2 s |
+| The same: the first command counts | 6.1 s / 6.0 s | 5.2 s / 3.4 s |
+| The same on a processor 4 times slower: picture | 5.5 s / 5.1 s | 4.5 s / 4.1 s |
+| First visit at 1.6 Mbit/s: press to picture; bytes in all | 41.4 s; 8.6 MB | 23.6 s; 5.0 MB |
+| First visit at 8 Mbit/s, World Crisis: press to picture | 13.4 s | 11.7 s |
+| Draw calls a second in a paused battle | 8,500 | 2,400 |
+| Longest gap at the first ride, helicopter / rifleman, processor 4 times slower | 100 ms / 83 ms | 17 ms / 17 ms |
+| Longest gap at the first climb to the globe, this Mac / 4 times slower | 67 ms / 150 ms | 17 ms / 17 ms |
+| Computing time of 14 minutes of World Crisis | 5.3 s | 4.2 s |
+| A war of five on the world map at minute 9, processor 8 times slower, everything saved | 43 frames a second, 132 units | **26, 232 units** |
+
+The last row is the price of loop 275: no nation is wiped out in the first minutes any more. At the start of a battle, with equal units on the map, a frame costs 10.1 ms instead of 8.6 at that speed.
+
+| Run | Result |
+|---|---|
+| `npm run check:all`, `npm run build` | 248 of 248 parts pass; the build succeeds |
+| `npm run test:online3d`, `test:menus`, `test:crisis`, `test:fight`, `test:friends`, `test:corners` | Pass |
+| `npm run test:long` | Pass: 15 minutes with up to 234 units, never under 60 frames a second |
+| `npm run test:soak` | Pass, three matches in 331 s, 341 MB on the graphics card at the end |
+| `npm run test:play` | Pass: an AI helper won both on Recruit, one of two on Regular, neither on Seasoned |
+| `npm run test:sound`, `npm run test:war-sound` | SOUND |
+| `npm run standin`, 20 battles a level | Won on Recruit 20, on Regular 20, on Seasoned 8 |
+| `npm run crisis`, 800 wars on three seeds | USA 55%, Iran 42%, draws 3%; median about 19 min |
+
+On a Mac whose battery is nearly empty Chrome draws 30 frames a second, and `test:long` and `test:soak` fail: plug it in.
+
+**Not evened out.** Iran misses the goal of 45% by a little. A reached aim that costs its people less (`aimTaken` 90, 84, 78) gave it 43, 43 and 44%; more drones at the start (40, 48, 58%) 43, 43 and 40%: all within the error of 3, on the same 300 wars.
+
+**Attacked on purpose.** Three agents went for the screens, online play with its security, and the rules with the fog. Of 16 findings 15 are fixed: the faults of the rules and of online play with checks that fail on the code before, those of the screens replayed in a browser, two in the tests themselves. One is accepted: the computer reckons strength it has not scouted.
+Not played by people yet, and nobody has listened to the new sounds.
 
 ### After loop 262
 

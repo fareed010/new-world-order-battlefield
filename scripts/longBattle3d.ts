@@ -61,6 +61,7 @@ async function main(): Promise<void> {
       await sleep(3000);
       const quality = await ask<string>(page, 'begin()');
       let lowest = Infinity;
+      let late: string[] = [];
       const cdp = await page.context().newCDPSession(page);
       const slowBy = (rate: number) => cdp.send('Emulation.setCPUThrottlingRate', { rate });
       for (let minute = 1; minute <= MINUTES; minute++) {
@@ -76,12 +77,13 @@ async function main(): Promise<void> {
         console.log(`${String(minute).padStart(2)} min  ${String(p.fps).padStart(3)} fps (95% of frames within ${p.p95} ms, worst ${p.worst}), ${s.units} units, ${p.near} near the camera, step ${p.step} of Auto (${quality}), ${p.drawCalls} calls, ${(p.triangles / 1e6).toFixed(2)} M triangles, script ${p.cpuMs} ms`);
         if (!COSTS && p.fps < LEAST_FPS) faults.push(`minute ${minute}: ${p.fps} frames a second`);
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `minute-${minute}.jpg`), type: 'jpeg', quality: 75 });
+        // Before the costs: hiding parts of the picture one by one builds programs that no battle needs.
+        late = await ask<string[]>(page, 'late()');
         if (COSTS && minute === COSTS_AT_MINUTE) {
           for (const [name, ms] of await ask<[string, number][]>(page, `costs(${JSON.stringify(EFFORTS)})`)) console.log(`    ${ms.toFixed(2).padStart(6)} ms  ${name}`);
           break;
         }
       }
-      const late = await ask<string[]>(page, 'late()');
       console.log(`drawing programs built after the loading screen: ${late.length}`);
       if (late.length) faults.push(`built after the loading screen, where each may stop the picture: ${late.join(', ')} (game3d/warmup.ts)`);
       console.log(`lowest ${lowest} fps; ${((performance.now() - t0) / 1000).toFixed(0)} s`);

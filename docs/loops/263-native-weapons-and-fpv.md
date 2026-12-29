@@ -313,6 +313,7 @@ Saturation is the knob, not luck. At boost speed the lone drone gets past the mi
 | Won by the side with drones | 50-57% | | 52.1% (noise 2.5) | 53.0% (noise 2.0) |
 | What the switch does to a nation | 4 points at most | | -3.7 to **+5.9** (USA; noise 4.5) | -2.8 to +1.9 (noise 4 to 5) |
 
+- **Judged once more as they were switched on,** seeds 771000 and 776000, Regular / Seasoned: 7.8 / 6.0% of the losses, $2.08 / $1.66 for $1, 59 / 53% arrive, 68 / 67% of the teams die, the side with drones wins 50.7 / 53.8% (noise 2.1). What the switch does to a nation, against others and in points: USA +2.8 / +4.4, China +0.9 / -1.3, UK +4.9 / +3.5, Russia **-7.5** / -1.3, Iran -0.6 / -4.5 (noise 4 to 5). At Seasoned the five are closer together with drones (44 to 59%) than without (39 to 61%).
 - **What was not reached.** Two of three teams die, but so do 86 of a hundred other armed units, and the winner's teams as often as the loser's. More health for the crew (360), staying, running and shooting back were tried: 65 to 73%. A crew costs $160 instead. And even drones for nothing win only 54% at Seasoned, so price is no longer what holds them back.
 - **Equal money in drones and teams loses** against five main tanks with two rifle squads that come for the teams: every team dies and more than half of the tanks' worth still stands (`droneWorth.ts`).
 
