@@ -379,7 +379,7 @@ export default function SkirmishClient() {
       </section>
       <section aria-label="Battlefield" className="menu-options">
         <div className="menu-ground" data-random={map.id === 'random' || undefined}>
-          <MapThumb mapId={map.id} compact />
+          <MapThumb mapId={map.id} nations={plan.nations.length} compact />
           <p>
             <b className="menu-entry-name block">{map.name}</b>
             {map.blurb} {MAP_CLIMATE[map.id]}. Up to {map.maxPlayers} nations.

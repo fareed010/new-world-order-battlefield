@@ -112,9 +112,9 @@ The full design is [superpowers-design.md](superpowers-design.md); the step-by-s
 - **Skirmish modes** (`src/lib/skirmish.ts`, `planSkirmish`): `ffa` (the default, builds the legacy config byte
   for byte), `open`, `balanced`, `blocs`, `locked`. Online rooms use `RoomSettings.diplomacy`: `off` (default),
   `open`, `blocs`, `locked`.
-- **Starting places**: a map's `spawns`, or its `starts` in matches with `finalRules` (Brazil, China, Japan, Russia, United Kingdom), where two equal
+- **Starting places**: a map's `spawns`, or its `starts` in matches with `finalRules` (Brazil, China, Japan, Russia, United Kingdom, World War), where two equal
   nations win about as often from either of the first two. The relay draws which of them a room's first nation takes, and swaps
-  them when two nations regroup after a match.
+  them when two nations regroup after a match. World War has `manyStarts` too, for three nations or more.
 - **AI**: `src/config/ai.ts` holds four difficulty profiles, `easy`, `medium`, `normal` and `hard`, once for each generation of rules;
   `aiProfiles` picks the table, and new matches play by `FINAL_AI_DIFFICULTIES`. The AI issues
   ordinary commands through the same queue; online AI nations run on every client (LocalAIDriver) and are
@@ -271,7 +271,7 @@ Before a release, follow that checklist.
   To see the card: `/dev3d?cards=1`, with the longest words `/dev3d?cards=longest`, the Drone Team with `drones=1`; `__cardFaults()` in the console says what is cut off.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks
-  reachability and fairness, of `starts` as well. Measure the first two places with `npm run balance -- --mirror --maps=<id>`.
+  reachability and fairness, of `starts` and `manyStarts` as well. Measure the first two places with `npm run balance -- --mirror --maps=<id>`.
 - **World Crisis:** see "World Crisis" in section 1. Bump `SIM_VERSION`, run `npm run crisis` on a new seed, and correct [theatre-design.md](theatre-design.md) in the same commit.
 - **A map event:** numbers in `src/config/mapEvents.ts`, rules in `src/engine/mapEvents.ts` (own random stream; hashed only
   when `MatchConfig.mapEvents` is set), picture in `game3d/fx/prizes.ts`. To see one: `/dev3d?events=1`, then

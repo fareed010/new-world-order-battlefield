@@ -75,7 +75,7 @@ export const MAP_CONTENT_DIGESTS: Readonly<Record<EarthMapId, string>> = Object.
   rus: '4f236a11',
   chn: '10615a7b',
   irn: 'a2bc986e',
-  world: '9ed0907a',
+  world: '73bec491',
   gulf: 'b2acb076',
 });
 

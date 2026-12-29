@@ -285,7 +285,7 @@ World Crisis has a map of its own, the Gulf from Iraq to Pakistan.
 | Russia | 160×160 | 6 | Long east–west steppe belt, northern coasts and river lines. |
 | China | 128×128 | 6 | Broad plateau west, river plains and a long eastern coast. |
 | Iran | 128×128 | 6 | Rugged plateau ringed by ranges, gulf coast to the south. |
-| World War | 224×128 | 8 | The whole Earth. Nations start at home; armies cross at the real straits. |
+| World War | 224×128 | 8 | The whole Earth. Nations start at home, some elsewhere in a war of three or more; armies cross at the real straits. |
 
 Two nations of equal strength win about equally often from either of the first two starting places. In an online room the first nation's side is drawn, and
 two rivals who meet again in a new room after the battle change sides.

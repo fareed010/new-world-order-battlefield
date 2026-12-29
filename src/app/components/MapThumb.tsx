@@ -10,7 +10,7 @@ const NO_MARKERS: [] = [];
  * Small map preview for cards; 'random' is a hatched "Random map" plate. `compact` drops the
  * plate's caption (for picker tiles a few dozen pixels wide).
  */
-export default function MapThumb({ mapId, className = '', compact = false }: { mapId: string; className?: string; compact?: boolean }) {
+export default function MapThumb({ mapId, nations, className = '', compact = false }: { mapId: string; nations: number; className?: string; compact?: boolean }) {
   const { name, width, height } = getMapCatalogEntry(mapId);
   if (mapId === RANDOM_MAP_ID || !isMapId(mapId)) {
     return (
@@ -31,7 +31,7 @@ export default function MapThumb({ mapId, className = '', compact = false }: { m
     // Sea-coloured plate (TERRAIN_COLORS.water) so the map reads as one chart, not a letterbox.
     <div className={`flex items-center justify-center overflow-hidden ${className}`} style={{ background: TERRAIN_COLORS.water, containerType: 'size' }}>
       <div className="shrink-0" style={{ width: `min(100cqw, ${(100 * width) / height}cqh)` }}>
-        <MapPreview mapId={mapId} markers={NO_MARKERS} label={`${name} map`} />
+        <MapPreview mapId={mapId} nations={nations} markers={NO_MARKERS} label={`${name} map`} />
       </div>
     </div>
   );

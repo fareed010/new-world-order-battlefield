@@ -36,6 +36,7 @@ import { LockstepLoop, type LockstepTransport } from '../../src/engine/LockstepL
 import { LocalAIDriver } from '../../src/engine/ai/LocalAIDriver';
 import { isDeepStrictEqual } from 'node:util';
 import { COUNTRY_IDS, NEW_BATTLE, PLAYABLE_COUNTRY_IDS, isCountryId, isPlayableCountryId, playedTree, type CountryTechTree } from '../../src/config/countries';
+import { getMapDefinition, startsOf } from '../../src/config/maps';
 import { AIRLIFT } from '../../src/config/supportPowers';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '../../src/config/blocs';
 import { BASE_STRUCTURES } from '../../src/config/structures';
@@ -1422,6 +1423,32 @@ test("M2.5: end to end: two clients' LockstepLoops with LocalAIDriver over the r
   guest.send({ type: 'TICK_ACK', tick: b, checksum: 2, parts: rec[1].parts.slice(0, SIM_HASH_PART_COUNT) });
   eq(host.ofType('DESYNC').at(-1)?.divergedParts, [], 'parts without the ai part are ignored');
 }, NO_PACING);
+
+test('starting places: a war of many has its own on the world map, the same online and offline', 2, (relay) => {
+  const placesOf = (sim: Simulation) => sim.state.players.map((p) => `${p.countryId} ${p.spawn.x},${p.spawn.y}`).sort();
+  const listOf = (nations: number) => startsOf(getMapDefinition('world'), true, nations);
+  for (const ai of [['russia'], ['russia', 'iran'], ['russia', 'iran', 'china', 'united_kingdom']] as const) {
+    const host = new TestClient(relay);
+    create(host, 'Host', { mapId: 'world', aiNations: ai.map((countryId) => ({ countryId, difficulty: 'normal' as const })) });
+    pick(host, 'usa');
+    host.send({ type: 'SET_READY', ready: true });
+    const online = host.ofType('START_MATCH')[0]?.config;
+    assert(online, 'started');
+    // What a battle alone is played by (createSkirmish): no seats, and the same nations.
+    const { matchId, matchSeed, tickRateHz, mapId } = online;
+    const offline: MatchConfig = { matchId, matchSeed, tickRateHz, mapId, inputDelayTicks: 1, mapEvents: true, ...NEW_BATTLE, players: online.players.map(({ id, name, slot, countryId }) => ({ id, name, slot, countryId })) };
+    const want = listOf(1 + ai.length).filter((s) => s.home === 'usa' || ai.some((c) => c === s.home)).map((s) => `${s.home} ${s.x},${s.y}`).sort();
+    eq(placesOf(new Simulation(online)), want, `${1 + ai.length} nations online`);
+    eq(placesOf(new Simulation(offline)), want, `${1 + ai.length} nations offline`);
+    const [there, here] = [new Simulation(online), new Simulation(offline)];
+    const entities = (sim: Simulation) => sim.stateHashParts()[STATE_HASH_PARTS.indexOf('entities')];
+    eq(entities(there), entities(here), 'the same bases and units');
+    const again = new Simulation(JSON.parse(JSON.stringify(online)) as MatchConfig);
+    for (let t = 0; t < 200; t++) for (const sim of [there, again]) sim.step([]);
+    eq(there.checksum(), again.checksum(), 'two clients agree after ten seconds');
+  }
+  assert(listOf(2) !== listOf(3), 'the world map has places for a war of many');
+});
 
 
 // --- M2.6 multi-seat nations ---

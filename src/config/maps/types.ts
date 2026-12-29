@@ -90,6 +90,8 @@ export interface MapDefinition {
   spawns: MapSpawn[];
   /** Where nations start with MatchConfig.finalRules, if not at `spawns` (startsOf): there two equal nations win as often. */
   starts?: MapSpawn[];
+  /** The same for three nations or more, if a war of many needs other places than a duel. */
+  manyStarts?: MapSpawn[];
   oreFields: MapOreField[];
   /** Named sea crossings (the world map). */
   crossings?: MapCrossing[];

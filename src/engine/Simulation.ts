@@ -412,10 +412,12 @@ export class Simulation {
   constructor(config: MatchConfig) {
     this.config = config;
     this.prng = new Mulberry32(config.matchSeed >>> 0);
+    const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const nations = sorted.filter((p, i) => p.id !== NEUTRAL_OWNER_ID && sorted.findIndex((o) => o.id === p.id) === i);
     // Country maps are static data; anything else (incl. unknown ids) falls back to the seeded procedural map.
     const map =
       isMapId(config.mapId) && config.mapId !== RANDOM_MAP_ID
-        ? loadMapDefinition(getMapDefinition(config.mapId), startsOf(getMapDefinition(config.mapId), config.finalRules === true))
+        ? loadMapDefinition(getMapDefinition(config.mapId), startsOf(getMapDefinition(config.mapId), config.finalRules === true, nations.length))
         : generateMap(this.prng, MAP_WIDTH, MAP_HEIGHT);
     const n = map.width * map.height;
     this.pathfinder = new Pathfinder(map.width, map.height);
@@ -527,8 +529,6 @@ export class Simulation {
       });
     }
 
-    const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    const nations = sorted.filter((p, i) => p.id !== NEUTRAL_OWNER_ID && sorted.findIndex((o) => o.id === p.id) === i);
     const spawnOf = assignSpawns(map.spawns, nations);
     if (config.lastingOre === true) enrichHomeOre(map, nations.map((_, i) => map.spawns[spawnOf[i]]), HOME_ORE_REACH_TILES, config.finalRules === true ? HOME_ORE_FINAL : HOME_ORE_LASTING);
     const rules = techRulesOf(config);

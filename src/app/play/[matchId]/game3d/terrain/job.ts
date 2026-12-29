@@ -16,7 +16,8 @@ function seedOf(mapId: string): number {
 
 /** Every place on land a nation may start at, in matches of today and in recorded ones. A side of World Crisis may be at home at sea. */
 function startsOf(def: MapDefinition): MapDefinition['spawns'] {
-  return [...def.spawns, ...(def.starts ?? []).filter((s) => !def.spawns.some((o) => o.x === s.x && o.y === s.y))].filter((s) => def.rows[s.y][s.x] !== 'W');
+  const all = [...def.spawns, ...(def.starts ?? []), ...(def.manyStarts ?? [])];
+  return all.filter((s, i) => all.findIndex((o) => o.x === s.x && o.y === s.y) === i && def.rows[s.y][s.x] !== 'W');
 }
 
 /**
