@@ -180,7 +180,7 @@ export interface Airspace {
   unitDef(e: Entity): ResolvedUnit | undefined;
   structureDef(e: Entity): ResolvedStructure | undefined;
   isHostile(a: PlayerId, b: PlayerId): boolean;
-  /** That nation sees it now. */
+  /** That nation sees it now: no launcher that hides on ground in sight. */
   sees(nation: PlayerId, e: Entity): boolean;
   /** Something a weapon may be aimed at: alive, not aboard, no building that only changes hands. */
   isTarget(e: Entity): boolean;
@@ -196,8 +196,9 @@ export interface Airspace {
   giveBack(team: Entity, seatIndex: number): void;
 }
 
-/** A drone in the air whose target `t` is no more: destroyed, or aboard something. */
-export const isOrphan = (d: Pick<Entity, 'flight'>, t: Entity | undefined): boolean => !!d.flight && !d.flight.end && !(t && t.hp > 0 && t.transportId === null);
+/** A drone in the air whose target `t` is one no more: destroyed, aboard something, or on its own side now. */
+export const isOrphan = (d: Pick<Entity, 'flight' | 'ownerId'>, t: Entity | undefined, isHostile: (a: PlayerId, b: PlayerId) => boolean): boolean =>
+  !!d.flight && !d.flight.end && !(t && t.hp > 0 && t.transportId === null && isHostile(d.ownerId, t.ownerId));
 
 const isJammer = (def: Pick<ResolvedUnit | ResolvedStructure, 'jamsTiles'> | undefined): def is { jamsTiles: number } => def?.jamsTiles !== undefined;
 
@@ -325,7 +326,7 @@ export class Drones {
   /** Its target is gone: it circles there, and goes at what its crew is ordered to attack next. It never chooses for itself. */
   private nextOrder(d: Entity): void {
     const { air } = this;
-    if (!isOrphan(d, air.entity(d.targetId!))) return;
+    if (!isOrphan(d, air.entity(d.targetId!), air.isHostile)) return;
     const f = d.flight!;
     f.committed = false;
     const team = air.entity(f.teamId);

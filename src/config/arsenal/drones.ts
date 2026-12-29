@@ -199,6 +199,7 @@ const COMMON_GUNS: Readonly<Record<UnitTypeId, AgainstDrones>> = {
 };
 /** What a nation's own weapon has instead; the Safir carries a missile and no gun. */
 const OWN_GUNS: Readonly<Partial<Record<PlayableCountryId, Readonly<Record<UnitTypeId, AgainstDrones>>>>> = {
+  usa: { heavy_tank: { gun: ROOF_GUN, says: 'The same charges stop drones.' } },
   china: { air_guard: { gun: { damage: 30, ticks: 20, reachTiles: 7, splashTiles: 2 }, jamsTiles: 7, says: 'Its shells burst among drones and hit all that fly close together. It jams radio drones close by.' } },
   united_kingdom: {
     air_guard: { gun: { damage: 60, ticks: 56, reachTiles: 9 }, says: 'It also shoots down drones from far away, one at a time. It has no jammer.' },

@@ -379,7 +379,7 @@ for (nation of [...(Object.keys(DRONE_ROWS) as PlayableCountryId[]), 'japan'] as
         if (c.type !== 'ATTACK') return;
         const t = sim.getEntity(c.targetId)!;
         spent += sim.getUnitDef(sim.getEntity(c.unitIds[0])!)!.weapon!.sends!.cost * teams;
-        const paid = sim.state.entities.some((e) => e.flight && (c.unitIds as number[]).includes(e.flight.teamId) && isOrphan(e, sim.getEntity(e.targetId!)));
+        const paid = sim.state.entities.some((e) => e.flight && (c.unitIds as number[]).includes(e.flight.teamId) && isOrphan(e, sim.getEntity(e.targetId!), (a, b) => sim.isHostile(a, b)));
         assert.ok(sim.canSee(`n-${i}`, t) && (paid || credits - spent >= AI_DRONE_BANK), `unseen, or out of an empty bank: ${where}`);
         assert.ok(c.unitIds.every((id) => sim.droneForecast(id, t.id)?.jammed === false), `it will be jammed: ${where}`);
         const harvesters = sim.state.entities.filter((e) => e.ownerId === t.ownerId && e.hp > 0 && e.cargoCapacity > 0).length;

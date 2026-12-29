@@ -45,7 +45,7 @@ export const usa: NationalArms = {
       name: 'M1A2 Abrams',
       plural: 'M1A2 Abrams',
       trait: 'Stops two rockets',
-      description: 'Shoots two rockets or drones out of the air; both charges come back once nobody hits it for a while. Shells get through. Dear: bring it home for repairs.',
+      description: 'Shoots two rockets out of the air; both charges come back once nobody hits it for a while. Shells get through. Dear: bring it home for repairs.',
       cost: 1340,
       hp: 770,
       armor: 40,

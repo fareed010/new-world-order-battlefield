@@ -93,7 +93,7 @@ import { MapEvents, type MapEventNews } from './mapEvents';
 import { Objective, validObjective, type ObjectiveStatus } from './objective';
 import { placeTechSites } from './techSites';
 import type { Intercept } from './theatre/airDefence';
-import type { SideIndex } from './theatre/state';
+import { otherSide, type SideIndex } from './theatre/state';
 import { Theatre, isDown, type TheatreOrder, type TheatreOutcome } from './theatre/Theatre';
 import type { TheatreNews } from './theatre/news';
 import type { TheatreView } from './theatre/view';
@@ -342,6 +342,8 @@ export class Simulation {
   private readonly visibility = new Map<PlayerId, Uint8Array>();
   /** Buildings each nation has seen: they stay where they were, so it may order an attack on them later. Not hashed: it follows from the fog. */
   private readonly sighted = new Map<PlayerId, Set<EntityId>>();
+  /** Hostile buildings that jam drones, as each nation last saw them: one that is gone stays until its place is seen again. */
+  private readonly jamSites = new Map<PlayerId, Map<EntityId, { readonly place: Entity; readonly owner: PlayerId; readonly circle: Circle }>>();
   /** The free unit each building brought. Not hashed: it follows from the entities, which are. */
   private readonly freeUnitOf = new Map<EntityId, EntityId>();
   /** Territory owner per tile: 0 = nobody / contested, else player index + 1. */
@@ -518,7 +520,7 @@ export class Simulation {
         unitDef: (e) => this.getUnitDef(e),
         structureDef: (e) => this.getStructureDef(e),
         isHostile: (a, b) => this.isHostile(a, b),
-        sees: (nation, e) => this.seenBy(nation, e),
+        sees: (nation, e) => this.seenBy(nation, e) && !this.isHiddenFrom(nation, e),
         isTarget: (e) => e.hp > 0 && e.transportId === null && !this.isTechStructure(e),
         inSmoke: (e) => this.inSmoke(e),
         isFlown: (e) => this.isFlown(e),
@@ -4263,7 +4265,7 @@ export class Simulation {
     let n = 0;
     for (const e of this.st.entities) {
       if (e.ownerId !== p.id || e.hp <= 0) continue;
-      if (e.kind === 'unit') n++;
+      if (e.kind === 'unit') n += e.flight ? 0 : 1;
       else for (const u of e.productionQueue) n += unitSize(p.techTree.units[u]);
     }
     return n;
@@ -5298,20 +5300,45 @@ export class Simulation {
   }
 
   /**
-   * The jammers this nation knows of: units it sees, buildings it has seen. One out of sight counts as working: what has become of it
-   * is not known. A drone is jammed up to half a tile further out than `tiles`, as every weapon reaches.
+   * The jammers this nation knows of: units it sees, buildings it has seen (in a crisis: those it has a contact of). One out of sight
+   * counts as working: what has become of it, or that it is gone, is not known. A drone is jammed up to half a tile further out than `tiles`, as every weapon reaches.
    */
   knownJammers(nationId: PlayerId): Circle[] {
     const { drones } = this;
     if (!drones) return [];
     const out: Circle[] = [];
     for (const e of this.st.entities) {
-      const circle = e.hp > 0 && e.transportId === null && e.ownerId !== NEUTRAL_OWNER_ID && this.isHostile(nationId, e.ownerId) ? drones.circleOf(e) : null;
-      if (!circle) continue;
-      const sees = this.canSee(nationId, e);
-      if (sees ? e.complete : e.kind === 'structure' && this.mayKnowOf(nationId, e)) out.push(circle);
+      if (e.hp <= 0 || !e.complete || e.transportId !== null || e.ownerId === NEUTRAL_OWNER_ID || !this.isHostile(nationId, e.ownerId)) continue;
+      const circle = drones.circleOf(e);
+      if (circle && this.canSee(nationId, e)) out.push(circle);
     }
+    if (this.theatre) return [...out, ...this.contactJammers(nationId, this.theatre)];
+    for (const { place, owner, circle } of this.jamSites.get(nationId)?.values() ?? []) if (this.isHostile(nationId, owner) && !this.seenBy(nationId, place)) out.push(circle);
     return out;
+  }
+
+  /** In a crisis, those out of sight: from the contact alone, so that nothing changes when the battery behind it does. */
+  private contactJammers(nationId: PlayerId, theatre: Theatre): Circle[] {
+    const side = this.st.players.findIndex((p) => p.id === nationId);
+    if (side < 0) return [];
+    const enemy = this.st.players[otherSide(side as SideIndex)];
+    return theatre.s.sides[side as SideIndex].contacts.flatMap(({ id, typeId, x, y }) => {
+      const def = enemy.techTree.structures[typeId];
+      const live = this.byId.get(id);
+      if (def?.jamsTiles === undefined || (live && this.canSee(nationId, live))) return [];
+      const { w, h } = def.footprint; // the contact is the tile of its middle
+      return [{ x: x * S + (w % 2) * HALF, y: y * S + (h % 2) * HALF, tiles: def.jamsTiles }];
+    });
+  }
+
+  private rememberJammers(nationId: PlayerId, drones: Drones): void {
+    let known = this.jamSites.get(nationId);
+    if (!known) this.jamSites.set(nationId, (known = new Map()));
+    for (const [id, { place }] of known) if (this.seenBy(nationId, place)) known.delete(id);
+    for (const e of this.st.entities) {
+      const circle = e.kind === 'structure' && e.hp > 0 && e.ownerId !== NEUTRAL_OWNER_ID && this.isHostile(nationId, e.ownerId) ? drones.circleOf(e) : null;
+      if (circle && this.seenBy(nationId, e)) known.set(e.id, { place: e, owner: e.ownerId, circle });
+    }
   }
 
   /**
@@ -6582,6 +6609,7 @@ export class Simulation {
       let known = this.sighted.get(p.id);
       if (!known) this.sighted.set(p.id, (known = new Set()));
       for (const e of st.entities) if (e.kind === 'structure' && !known.has(e.id) && this.seenBy(p.id, e)) known.add(e.id);
+      if (this.drones && !this.theatre) this.rememberJammers(p.id, this.drones);
     }
   }
 

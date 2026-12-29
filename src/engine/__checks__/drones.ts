@@ -523,6 +523,47 @@ for (const early of [6, 12]) {
   assert.equal(f.sim.droneForecast(team.id, t.id), null, 'it tells of a target nobody sees');
 }
 
+// ---- A jammer out of sight that is destroyed or sold: nothing tells, until somebody looks at the place again ----
+for (const how of ['destroyed', 'sold'] as const) {
+  const f = new Sky();
+  const { team, t } = f.scene();
+  const site = f.wall(f.b, 45, 12);
+  f.b.techTree = { ...f.b.techTree, structures: { ...f.b.techTree.structures, [site.typeId]: { ...f.b.techTree.structures[site.typeId], jamsTiles: 60 } } };
+  const spy = f.still(f.a, 'engineer', 43, 12);
+  f.silence(8);
+  const told = (): unknown[] => [f.sim.knownJammers('n-0'), f.sim.droneForecast(team.id, t.id)];
+  assert.equal(f.sim.knownJammers('n-0').length, 1, 'setup: he does not see it');
+  spy.hp = 0;
+  f.silence(8);
+  assert.ok(!f.sim.canSee('n-0', site), 'setup: still in sight');
+  const before = told();
+  assert.equal((before[0] as unknown[]).length, 1, 'a jammer out of sight is forgotten');
+  if (how === 'destroyed') site.hp = 0;
+  else f.step(['n-1', { type: 'SELL', structureId: site.id }]);
+  f.silence(60);
+  assert.ok(!(f.sim.getEntity(site.id)?.hp), `setup: not ${how}`);
+  assert.deepEqual(told(), before, `${how} out of sight, and the circle says so`);
+  f.still(f.a, 'engineer', 43, 12);
+  f.silence(8);
+  assert.deepEqual(f.sim.knownJammers('n-0'), [], 'the place is in sight again, and empty');
+}
+
+// ---- A paid drone whose target is one no more gets another, however the first one ended ----
+for (const how of ['destroyed', 'captured'] as const) {
+  const f = new Sky();
+  const { team, t } = f.scene();
+  const next = f.still(f.b, 'harvester', 40, 36);
+  next.order = 'idle';
+  f.silence(3);
+  const d = f.launch(team, t);
+  f.silence(30);
+  if (how === 'destroyed') t.hp = 0;
+  else t.ownerId = 'n-0';
+  f.silence(3);
+  f.step(attack(team, next));
+  assert.deepEqual([f.end(d)?.why, d.flight!.end!.otherId], ['hit', next.id], `its target was ${how}, and it circles until its battery is empty`);
+}
+
 // ---- Junk in every field of every order that reaches a drone or its team; and the same orders in another order ----
 {
   const junk: unknown[] = [undefined, null, NaN, Infinity, -1, 0.5, 1e12, '1', '', true, [], {}, { x: 1 }, { x: NaN, y: 0 }, { x: 1e9, y: 1e9 }, [[]], () => 0];

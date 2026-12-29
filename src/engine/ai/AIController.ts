@@ -1579,6 +1579,8 @@ export class AIController {
    * fell one after the other and the outer two had the war between them.
    * - A rival who leads by far comes first. Otherwise they take turns by seat, so that each of them is the next of only one other.
    * - Nobody marches at a rival whom AI_CROWD others are at already.
+   * The strength of a nation is one sum over everything it has, seen or not, as a report of the war would give it: which nation leads, never
+   * where anything stands.
    * - A weak nation is left alone until AI_FINISH_WEAK_TICK, and by all but the strongest after it. A person is never too weak.
    */
   private worthAttacking(me: PlayerState, own: readonly Entity[], enemies: readonly Entity[]): { next: PlayerId | null; finish: ReadonlySet<PlayerId>; weak: readonly PlayerState[] } | null {

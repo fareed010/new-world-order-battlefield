@@ -282,7 +282,7 @@ export class DroneForce {
     const { sim } = this;
     const busy = new Set<Entity>();
     for (const team of teams) {
-      const flock = own.filter((e) => e.flight?.teamId === team.id && isOrphan(e, sim.getEntity(e.targetId!)));
+      const flock = own.filter((e) => e.flight?.teamId === team.id && isOrphan(e, sim.getEntity(e.targetId!), (a, b) => sim.isHostile(a, b)));
       if (!flock.length || (team.order === 'attack' && sim.getEntity(team.targetId!)?.hp)) continue;
       const [lead] = flock;
       const range = (lead.flight!.launchedTick + arms.drone.flight!.ticks - sim.tick) * arms.drone.speed;
