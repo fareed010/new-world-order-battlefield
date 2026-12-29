@@ -16,7 +16,7 @@
  *   sky=match              weather and start hour from the seed, as in a match (default: a clear day from 9:00)
  *   events=1               supply drops, a satellite, convoys (MatchConfig.mapEvents)
  *   arms=0                 the common weapons of battles before loop 276 (default: every nation's own, MatchConfig.nativeArms)
- *   drones=1               FPV drones and what stops them (MatchConfig.drones), before new battles have them
+ *   drones=0               without FPV drones and what stops them (MatchConfig.drones); drones=1 makes room for `staged` teams
  *   cards=1                no battle: the build cards and unit cards of `country` (arms=0: the common ones);
  *                          cards=longest: made-up ones with the longest words a card may carry
  *   fog=0                  see the whole map
@@ -139,7 +139,7 @@ export function parseParams(search: string): Dev3DParams {
     fog: q.get('fog') !== '0',
     events: q.get('events') === '1',
     arms: q.get('arms') !== '0',
-    drones: q.get('drones') === '1',
+    drones: q.get('drones') !== '0',
     cards: q.get('cards') === '1' || q.get('cards') === 'longest',
     longestCards: q.get('cards') === 'longest',
     view: pick('view', isViewMode, 'command', ['globe', 'command', 'third', 'first']),

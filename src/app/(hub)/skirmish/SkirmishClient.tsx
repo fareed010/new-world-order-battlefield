@@ -51,9 +51,10 @@ const ALLY_HINTS: Readonly<Record<AIDifficulty, string>> = AI_ALLY_BRIEF;
 
 interface BattleConditions extends Conditions {
   mapEvents: boolean;
+  drones: boolean;
 }
 const AS_EVER = { value: null, label: 'As it comes' } as const;
-const AS_IT_COMES: BattleConditions = { mapEvents: true };
+const AS_IT_COMES: BattleConditions = { mapEvents: true, drones: true };
 /** Without the fields that are undefined, so they never overwrite others. */
 const given = <T extends object>(o: T): { [K in keyof T]?: NonNullable<T[K]> } => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as { [K in keyof T]?: NonNullable<T[K]> };
 
@@ -73,7 +74,7 @@ function withQuery<T extends { countryId: string; mapId: string; opponents: Skir
     mode: q.mode ?? base.mode,
     partners: q.partners ?? (q.opponents ? [] : base.partners),
     // A roster is a whole setup: what it does not say is as it comes.
-    conditions: { ...(q.opponents ? AS_IT_COMES : base.conditions), ...given({ mapEvents: q.mapEvents, weather: q.weather, time: q.time }) },
+    conditions: { ...(q.opponents ? AS_IT_COMES : base.conditions), ...given({ mapEvents: q.mapEvents, drones: q.drones, weather: q.weather, time: q.time }) },
   };
 }
 
@@ -89,7 +90,7 @@ function defaults() {
     // Newcomers start in the plain free-for-all (backlog M4.5); a returning player keeps their mode.
     mode: (last?.mode ?? 'ffa') as SkirmishMode,
     partners: (last?.partners ?? []) as SkirmishOpponent[],
-    conditions: { mapEvents: last?.mapEvents ?? true, weather: last?.weather, time: last?.time } as BattleConditions,
+    conditions: { mapEvents: last?.mapEvents ?? true, drones: last?.drones ?? true, weather: last?.weather, time: last?.time } as BattleConditions,
   };
 }
 
@@ -413,6 +414,13 @@ export default function SkirmishClient() {
           note="Supply drops, satellites and convoys: first there, first paid"
           value={conditions.mapEvents}
           onChange={(mapEvents) => setConditions((c) => ({ ...c, mapEvents }))}
+        />
+        <Toggle
+          id="skirmish-drones"
+          label="FPV drones"
+          note="Teams that fly a bomb into a target; you can steer it yourself"
+          value={conditions.drones}
+          onChange={(drones) => setConditions((c) => ({ ...c, drones }))}
         />
       </section>
       <Fold id="skirmish-advanced" label="Enemies and allies" note={advanced ? against : `${against}. Add more, or an ally`} open={advanced} onOpen={setAdvanced}>

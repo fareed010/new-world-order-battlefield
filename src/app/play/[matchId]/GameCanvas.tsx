@@ -1630,6 +1630,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             comms={!isSkirmish}
             pause={isSkirmish}
             diplomacy
+            drones={config.drones === true}
             simple={simple}
             flat={!hud.view}
             riding={riding}

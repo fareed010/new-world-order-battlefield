@@ -25,9 +25,9 @@ assert.equal(timeOf(seedFor('bra', { weather: 'snow', time: 'night' }, roll)), '
 
 const setup = { countryId: 'iran' as const, mapId: 'irn', opponents: [{ countryId: 'usa' as const, difficulty: 'easy' as const }] };
 const read = (q: string) => parseSkirmishQuery((k) => new URLSearchParams(q).get(k));
-const wished = read(skirmishSetupQuery({ ...setup, mapEvents: false, weather: 'dust', time: 'night' }));
-assert.deepEqual([wished.mapEvents, wished.weather, wished.time], [false, 'dust', 'night'], 'a link carries the conditions');
-assert.ok(!/events|weather|time/.test(skirmishSetupQuery(setup)), 'a plain setup has a plain link');
+const wished = read(skirmishSetupQuery({ ...setup, mapEvents: false, drones: false, weather: 'dust', time: 'night' }));
+assert.deepEqual([wished.mapEvents, wished.drones, wished.weather, wished.time], [false, false, 'dust', 'night'], 'a link carries the conditions');
+assert.ok(!/events|drones|weather|time/.test(skirmishSetupQuery(setup)), 'a plain setup has a plain link');
 assert.deepEqual([read('weather=frogs&time=noon').weather, read('weather=frogs&time=noon').time], [undefined, undefined], 'junk is ignored');
 
 console.log(`battle conditions: ${wishes} wishes granted`);

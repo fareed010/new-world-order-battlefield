@@ -180,7 +180,8 @@ const row: Arms = { report: 'weapon_naval_gun', shot: LONG_ROD, running: RUNNING
 const table = ARMS as Record<string, Record<string, Arms>>;
 const before = table.russia;
 table.russia = { heavy_tank: row };
-const tanks = { russia: native('russia', madeUpArms('russia')).heavy_tank, japan: native('japan', madeUpArms('japan')).heavy_tank, off: common('russia').heavy_tank };
+const madeUpTank = (nation: PlayableCountryId) => native(nation, { units: { heavy_tank: madeUpArms(nation).units.heavy_tank } }).heavy_tank;
+const tanks = { russia: madeUpTank('russia'), japan: madeUpTank('japan'), off: common('russia').heavy_tank };
 const changed = heard(tanks.russia);
 assert.equal(changed, 'jet, weapon_naval_gun, shot 3.2 3.2');
 assert.match(drawn(iconOf(tanks.russia)), /M0 0h64v29H0Z/);

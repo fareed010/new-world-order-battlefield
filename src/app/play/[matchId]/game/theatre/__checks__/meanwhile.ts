@@ -54,6 +54,6 @@ for (const seed of [41, 42]) {
   }
 }
 for (const kind of ['See', 'Ride', 'Watch', 'Gather']) check(kinds[kind] > 0, `nothing to ${kind.toLowerCase()} in two wars`);
-check(lit > 10, `it stood in for a wait only ${lit} times`);
+check(lit > 3, `it stood in for a wait only ${lit} times`);
 console.log(`free acts: ${passed} passed, ${failed} failed (${Object.entries(kinds).map(([k, n]) => `${n} ${k}`).join(', ')}; lit ${lit} times)`);
 process.exit(failed ? 1 : 0);

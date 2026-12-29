@@ -27,7 +27,7 @@ async function main(): Promise<void> {
     }
     said.push(guard.name);
   }
-  assert.equal(droneOrder(getCountryTechTree('usa', null, NEW_MATCH_RULES), false), null, 'it speaks of drones where there are none');
+  assert.equal(droneOrder(getCountryTechTree('usa', null, { ...NEW_MATCH_RULES, drones: false }), false), null, 'it speaks of drones where there are none');
 
   const RULES: Partial<MatchConfig> = { steadyWar: true, spacing: true, longGuns: true, bigFights: true, finalRules: true, nativeArms: true, drones: true };
   /** A battle in which his tank is hunted; what he is told each half second, read at once or never. */

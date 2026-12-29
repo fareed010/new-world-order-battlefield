@@ -88,7 +88,7 @@ function skirmish(params: Dev3DParams): Match {
     ...(params.events ? { mapEvents: true } : {}),
     ...NEW_BATTLE,
     ...(params.arms ? {} : { nativeArms: false }),
-    ...(params.drones ? { drones: true } : {}),
+    ...(params.drones ? {} : { drones: false }),
   });
   return { sim, localId: HUMAN_PLAYER_ID, host: new SkirmishHost(sim, HUMAN_PLAYER_ID, [{ playerId: HUMAN_PLAYER_ID, difficulty }, ...bots]) };
 }

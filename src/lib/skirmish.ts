@@ -118,6 +118,8 @@ export interface SkirmishSetup extends Conditions {
   partners?: SkirmishOpponent[];
   /** Events on the map: supply drops, a satellite, convoys (absent = on). */
   mapEvents?: boolean;
+  /** FPV drones (absent = as in every new battle). */
+  drones?: boolean;
   /**
    * A one-off challenge (the homepage Daily Operation, or a Rematch with its drawn nations pinned):
    * never stored as the player's last setup, so it does not become the default for PLAY vs AI, Quick
@@ -133,7 +135,7 @@ export interface SkirmishSetup extends Conditions {
 }
 
 /** The part of a setup a /skirmish link can carry (polish loop 63). */
-export type SkirmishQuerySetup = Pick<SkirmishSetup, 'countryId' | 'mapId' | 'opponents' | 'mode' | 'partners' | 'mapEvents' | keyof Conditions>;
+export type SkirmishQuerySetup = Pick<SkirmishSetup, 'countryId' | 'mapId' | 'opponents' | 'mode' | 'partners' | 'mapEvents' | 'drones' | keyof Conditions>;
 /** Most AI rows a /skirmish link may carry (no map has more spawns). */
 const MAX_QUERY_ROWS = 8;
 
@@ -147,6 +149,7 @@ export function skirmishSetupQuery(s: SkirmishQuerySetup): string {
   const q = new URLSearchParams({ country: s.countryId, map: s.mapId, ai: rows(s.opponents), mode: s.mode ?? 'ffa' });
   if (s.partners?.length) q.set('partners', rows(s.partners));
   if (s.mapEvents === false) q.set('events', 'off');
+  if (s.drones === false) q.set('drones', 'off');
   if (s.weather) q.set('weather', s.weather);
   if (s.time) q.set('time', s.time);
   return q.toString();
@@ -155,7 +158,7 @@ export function skirmishSetupQuery(s: SkirmishQuerySetup): string {
 /**
  * The validated fields of a /skirmish query (anything missing or invalid is left out): `country` a
  * playable nation, `map` a catalog map, `ai` / `partners` rows of a known country (or 'random') and
- * difficulty, `mode` a skirmish mode, `events=off`, `weather` and `time` the conditions.
+ * difficulty, `mode` a skirmish mode, `events=off`, `drones=off`, `weather` and `time` the conditions.
  */
 export function parseSkirmishQuery(get: (key: string) => string | null): Partial<SkirmishQuerySetup> {
   const out: Partial<SkirmishQuerySetup> = {};
@@ -181,6 +184,7 @@ export function parseSkirmishQuery(get: (key: string) => string | null): Partial
   if (isSkirmishMode(mode)) out.mode = mode;
   const [weather, time] = [get('weather'), get('time')];
   if (get('events') === 'off') out.mapEvents = false;
+  if (get('drones') === 'off') out.drones = false;
   if (isWeather(weather)) out.weather = weather;
   if (isDayTime(time)) out.time = time;
   return out;
@@ -499,6 +503,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       ...(plan.diplomacy ? { diplomacy: plan.diplomacy } : {}),
       ...(setup.mapEvents === false ? {} : { mapEvents: true }),
       ...NEW_BATTLE,
+      ...(setup.drones === false ? { drones: false } : {}),
       ...(goal ? { objective: matchObjective(goal, HUMAN_PLAYER_ID) } : {}),
     },
   };

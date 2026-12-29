@@ -2,6 +2,7 @@
  * With closed eyes a player hears which nation fires, with open eyes he sees which weapon it is:
  * - in every slot any two nations with weapons of their own differ in the report of the gun, by more than chance makes of it, and in what is seen of the shot;
  * - a launcher fires as many rockets as the row says, each out of a tube of its own, and what is heard keeps their rhythm;
+ * - a drone and its team fire no shot: what is heard and seen of them is their flight (app/audio/__checks__/space.ts);
  * - a burst is put together from single rounds only.
  */
 import assert from 'node:assert/strict';
@@ -53,7 +54,7 @@ const slots = new Map<string, { nation: PlayableCountryId; unit: ResolvedUnit }[
 for (const nation of NATIONS)
   for (const unit of tree(nation)) {
     const role = ROLES[unit.id as SlotId];
-    if (unit.native && unit.weapon && role) slots.set(role, [...(slots.get(role) ?? []), { nation, unit }]);
+    if (unit.native && unit.weapon && !unit.weapon.sends && !unit.flight && role) slots.set(role, [...(slots.get(role) ?? []), { nation, unit }]);
   }
 
 const alike: string[] = [];

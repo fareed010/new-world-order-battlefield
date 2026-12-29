@@ -5,6 +5,7 @@ import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { compareCommands, type GameCommand } from '@/shared/types';
 import { gateCommand } from '../../roleGate';
 import { CrisisDesk } from '../desk';
+import { ownStep } from '../nextStep';
 import { distance } from '../view';
 
 let passed = 0;
@@ -25,6 +26,7 @@ let repeated = 0;
 let raises = 0;
 let circles = 0;
 let convoys = 0;
+let shown = 0;
 let clock = 0;
 let looks = 0;
 for (const side of [0, 1] as const)
@@ -50,13 +52,19 @@ for (const side of [0, 1] as const)
       const next = desk.hud()?.next;
       looks++;
       const sails = c.view.ops.find((o) => o.op === 'convoy');
+      // Mostly something free that helps now stands in for this wait (../meanwhile.ts).
+      const own = ownStep(c);
+      if (sails && own?.wait && /^Our convoy/.test(own.text)) {
+        convoys++;
+        check(/\$\d/.test(own.text), `${who}: "${own.text}" says not what it brings`);
+      }
       if (next?.wait && /convoy/i.test(next.text)) {
         clock++;
         if (sails && /^Our convoy/.test(next.text)) {
-          convoys++;
-          check(/\$\d/.test(next.text) && next.look, `${who}: "${next.text}" says not what it brings, or cannot be watched`);
+          shown++;
+          check(next.look, `${who}: "${next.text}" cannot be watched`);
           check(desk.nextPlace && distance(desk.nextPlace.at, sails.target) <= 1, `${who}: the ring of the convoy is elsewhere`);
-          if (convoys % 40 === 1) {
+          if (shown % 40 === 1) {
             const from = went.length;
             desk.lookNext();
             check(went.length > from && distance(went.at(-1)!, sails.target) <= 1, `${who}: Look does not go to the convoy`);
@@ -87,7 +95,7 @@ for (const side of [0, 1] as const)
 check(presses > 200 && repeated < presses * 0.15, `${repeated} of ${presses} presses gave the same service money twice within 90 s`);
 check(raises > 10, `a larger share was offered ${raises} times`);
 check(circles === 0, `${circles} shares were taken back within 90 s`);
-check(convoys > 10, `the convoy under way was shown ${convoys} times`);
+check(convoys > 50 && shown > 0, `the convoy under way was the step ${convoys} times and shown ${shown}`);
 check(clock < looks * 0.09, `he looks at the clock of a convoy for ${Math.round((clock * 100) / looks)}% of the war`);
 console.log(`funds: ${passed} passed, ${failed} failed (${presses} presses, ${gifts} gifts, ${repeated} to the same service within 90 s, ${raises} larger shares, ${Math.round((clock * 1000) / looks) / 10}% of the time at the convoy clock)`);
 process.exit(failed ? 1 : 0);

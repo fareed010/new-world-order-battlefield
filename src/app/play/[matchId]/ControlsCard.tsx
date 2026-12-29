@@ -43,6 +43,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['J / K / L', 'Aim a support power'],
   ['Y', 'Airlift: a unit to a place you pick; riding: you, to the front or back to where you fell'],
   ['T', 'Aim the next ready power (superweapon first)'],
+  ['I', 'Send a drone: then click an enemy'],
   ['X', 'Stop: hold position'],
   ['Ctrl / Alt + 1-9', 'Assign group'],
   ['1-9', 'Select group (twice: centre)'],
@@ -85,8 +86,8 @@ export const CRISIS_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['U', 'Neighbours (with a loaded transport: unload)'],
   ['7-9', 'Select group (twice: centre)'],
 ];
-/** What a World Crisis does not have: Field orders, support powers, groups on 1-6. */
-const NOT_IN_CRISIS = /^(?:E|Shift \+ E|J \/ K \/ L|Y|T|1-9|Z|B|U)$/;
+/** What a World Crisis does not have, or has another key's work for: Field orders, support powers, groups on 1-6. */
+const NOT_IN_CRISIS = /^(?:E|Shift \+ E|J \/ K \/ L|Y|T|1-9|Z|B|U|I)$/;
 /** Simple controls (setting): what changes in the mouse column. */
 export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
   // Units selected. A ground click is an attack-move, not a plain move (playtest 6).
@@ -285,6 +286,7 @@ export default function ControlsCard({
   comms = false,
   pause = false,
   diplomacy = true,
+  drones = true,
   simple = false,
   flat = false,
   start = 'command',
@@ -300,6 +302,8 @@ export default function ControlsCard({
   pause?: boolean;
   /** The match has diplomacy (alliance modes): list the B key. Off in a free-for-all (playtest 5: B did nothing). */
   diplomacy?: boolean;
+  /** The match has FPV drones: list the I key. */
+  drones?: boolean;
   /** Simple controls are on (desktop): left-click gives orders. */
   simple?: boolean;
   /** The battle is drawn as a flat map: nothing to ride and no globe. */
@@ -360,7 +364,7 @@ export default function ControlsCard({
   useSteering(card, { anyKey: null, back: onClose });
 
   const relabel = (rows: Rows) => rows.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const);
-  const keys = relabel([...(crisis ? CRISIS_KEYS : []), ...KEYS.filter(([k]) => !crisis || !NOT_IN_CRISIS.test(k))].filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
+  const keys = relabel([...(crisis ? CRISIS_KEYS : []), ...KEYS.filter(([k]) => !crisis || !NOT_IN_CRISIS.test(k))].filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B') && (drones || crisis || k !== 'I')));
   const field = (touch
     ? [...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (against the AI)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]
     : [...byPlace(mouseRows(simple, mac)).field, ...byPlace(keys).field, ...(comms ? COMMS_KEYS : [])]).filter(([k]) => k !== 'Gamepad');

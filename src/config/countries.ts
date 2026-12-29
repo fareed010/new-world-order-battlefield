@@ -1092,7 +1092,7 @@ export const OLD_MATCH_RULES: TechRules = Object.freeze(techRulesOf({}));
 type Setting = { [K in keyof MatchConfig]-?: NonNullable<MatchConfig[K]> extends boolean ? K : never }[keyof MatchConfig];
 /**
  * The rules of every new battle, alone, in the campaign and online: whoever makes a MatchConfig spreads this (ESLint
- * `frontline/new-battle`). A new setting has to be decided here. The host chooses `mapEvents` himself, and World Crisis has rules
+ * `frontline/new-battle`). A new setting has to be decided here. The host chooses `mapEvents` himself, a custom battle may do without `drones`, and World Crisis has rules
  * and forces of its own (src/config/theatre/match.ts). A battle that has begun keeps the config it began with.
  */
 export const NEW_BATTLE = Object.freeze({
@@ -1106,8 +1106,7 @@ export const NEW_BATTLE = Object.freeze({
   bigFights: true,
   finalRules: true,
   nativeArms: true,
-  // Not before they are fair, and the computer has learnt to use and to fear them.
-  drones: false,
+  drones: true,
 } satisfies Record<Exclude<Setting, 'mapEvents'>, boolean>);
 /** What a nation builds in one; menus show playedTree. */
 export const NEW_MATCH_RULES: TechRules = Object.freeze(techRulesOf(NEW_BATTLE));

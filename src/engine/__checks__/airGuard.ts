@@ -7,7 +7,7 @@
  * - what it can not fire at does not leave it behind: it stays with its wave.
  */
 import assert from 'node:assert/strict';
-import { aiProfiles, type AIDifficulty } from '@/config/ai';
+import { AI_AIR_GUARD_AGAIN_TICKS, aiProfiles, type AIDifficulty } from '@/config/ai';
 import { AIR_GUARD, ARSENALS } from '@/config/arsenal';
 import { COUNTRY_IDS, NEW_MATCH_RULES, OLD_MATCH_RULES, PLAYABLE_COUNTRY_IDS, getCountryTechTree, type PlayableCountryId } from '@/config/countries';
 import { AIController } from '../ai/AIController';
@@ -158,7 +158,10 @@ for (const level of LEVELS) {
   b.add(1, ID);
   assert.equal(b.think(), 0, `${level}: orders a second for ten units`);
   b.add(1, 'light_tank');
+  assert.equal(b.think(4), 0, `${level}: a second one right after the first`);
+  (b.sim.state as { tick: number }).tick += AI_AIR_GUARD_AGAIN_TICKS;
   assert.ok(b.think(4) >= 1, `${level}: eleven units and no second one`);
+  (b.sim.state as { tick: number }).tick += AI_AIR_GUARD_AGAIN_TICKS;
   b.sim.state.entities.find((e) => e.ownerId === b.me.id && e.typeId === 'war_factory')!.productionQueue.push(ID);
   assert.equal(b.think(), 0, `${level}: does not count the one being built`);
 }

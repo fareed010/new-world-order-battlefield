@@ -116,7 +116,7 @@ for (const side of [0, 1] as const)
     };
     const lost = () => {
       const v = t.sim.theatreView(t.nation)!.willLost[side];
-      return ['forces', 'bases'].reduce((n, w) => n + v[WILL_CAUSES.indexOf(w as never)], 0);
+      return ['forces', 'bases', 'crews'].reduce((n, w) => n + v[WILL_CAUSES.indexOf(w as never)], 0);
     };
     t.run(9_600, () => {
       told = [...said.values()].reduce((a, b) => a + b, 0);

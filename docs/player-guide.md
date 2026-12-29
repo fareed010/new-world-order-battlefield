@@ -126,6 +126,8 @@ card shows the kind large, the real name under it, and what is special about it:
 | Attack helicopter | AH-64E Apache (heavy missiles) | Z-10 Attack Helicopter (narrow and fast) | Wildcat with Martlet (hits aircraft too) | Ka-52 (longest reach) | Toufan (cheapest gunship) |
 | Patrol boat | Mark VI Patrol Boat (rapid guns) | Type 022 Missile Boat (hardest hit) | River-class Patrol Ship (slow but tough) | Raptor Patrol Boat (armoured cabin) | Seraj Speedboat (fastest boat) |
 | Warship | Arleigh Burke Destroyer (guns and missiles) | Type 055 Destroyer (toughest ship) | Type 45 Destroyer (guards the sky) | Admiral Gorshkov Frigate (longest reach) | Moudge Frigate (cheapest warship) |
+| Drone team | Archer FPV Team (deep into jamming) | FPV Flight Team (sends three) | Strike FPV Team (fastest drones) | KVN Drone Team (nothing jams it) | Army FPV Team (cheapest to send) |
+| Its drone | Archer FPV (deep into jamming) | Flight FPV (comes in threes) | Strike FPV (fastest drone) | KVN "Prince Vandal" (nothing jams it) | Army FPV (cheap to lose) |
 | Missile battery | Patriot Battery | Hongqi-9 Battery | Sky Sabre Battery | S-400 Battery | 3rd Khordad Battery |
 
 The names are of real types, the numbers are the game's own. In a World Crisis each side has the names and the looks of its own
@@ -139,6 +141,18 @@ light vehicles and a missile at main tanks; that missile an Abrams stops too.
 **Air defence vehicles** (War Factory, after the Radar Dome) shoot at aircraft from further away than most helicopters can fire. Two among your tanks
 are enough. Only China's PGZ-09 also fires at soldiers on the ground; the others need tanks beside them, and Field orders does not
 count them for an attack. AI nations build some once they have seen your aircraft.
+
+**FPV drones.** The Barracks trains a drone team after the Radar Dome: one, and with the Tech Center three (China two). Each launch
+costs money, about $85, and somebody on your side has to see the target.
+- **From above:** press **I** or the **Drones** button and click an enemy, or select a team and right-click him. The nearest ready team
+  answers. The words at the cursor say beforehand how it will go, from what you know: "Gets through", "Will be jammed" or how far too
+  far it is. After three launches at one target the team waits for your word. It never sends a drone by itself.
+- **By hand:** ride the team (**V**) and fire. The drone goes where you look and always flies on; **Q** is a boost. Close to the target
+  fire again to strike: from then on nothing can jam it and the side it hits counts, the rear most, but it hardly turns any more. **Esc** lets it fly on alone.
+- **Against drones:** an air defence vehicle shoots them down, and Sgt Stout, PGZ-09 and Pantsir-S1 also jam them close by. A Radar Dome jams in
+  a wide circle, riflemen, scouts and gun turrets fire at them, and an Abrams stops one as it stops a rocket. The Russian drone flies on a thread of glass, which no
+  jammer stops. Best of all, find the crew: it is slow and weak.
+- Recruit AIs have no drones. A custom battle can be fought without: **FPV drones** in its settings.
 
 **Partner countries.** Germany, Japan, Australia and Brazil are not playable, but they take part in two ways:
 - **Partner grant** (online rooms with "Partners" on): your nation's President picks one small bonus in the
@@ -378,6 +392,7 @@ grey only says what you wait for, or what your war aim still takes, and **Look**
 | | United States | Iran |
 |---|---|---|
 | Scout (no card: the Ground Forces order it in their list of troops) | JLTV: takes many hits, a machine gun for soldiers | Safir Jeep: cheap and fast, its rockets hunt tanks and fear soldiers |
+| Drone team (no card: Order and Send in the same list) | Archer FPV Team | Army FPV Team, with the same numbers |
 | Main tank | M1A2 Abrams: stops two rockets, then needs 20 s of rest | Karrar: cheaper, so there are more of them |
 | Missile boat | Mark VI: slower, with thicker sides | Zolfaghar: fast, a little cheaper, with thin sides |
 | Point defence | Sgt Stout: many shots at once, best against a swarm of drones | Majid: fewer shots, but it reaches further out; helicopters pass it |
@@ -476,6 +491,7 @@ menu too, and counts at once. **Full screen** is under Graphics in the settings 
 | J / K / L | Aim a support power, or the superweapon (L) |
 | Y | Airlift: a unit to a place you pick; riding: you, to the front or back to where you fell |
 | T | Aim the next ready power (superweapon first) (T again: the next one) |
+| I | Send a drone: then click an enemy (Esc or right-click: not after all) |
 | X | Stop: hold position |
 | Ctrl / Alt + 1-9 | Assign group |
 | 1-9 | Select group (twice: centre) |

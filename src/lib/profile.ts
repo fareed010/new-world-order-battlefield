@@ -42,6 +42,8 @@ export interface LastSkirmish extends Conditions {
   partners?: Array<{ countryId: CountryId | 'random'; difficulty: AIDifficultyId }>;
   /** Events on the map; absent = on. */
   mapEvents?: false;
+  /** FPV drones; absent = on. */
+  drones?: false;
 }
 
 export interface ProfilePrefs {
@@ -132,6 +134,7 @@ function validSkirmish(raw: unknown): LastSkirmish | null {
     ...(isSkirmishMode(raw.mode) && raw.mode !== 'ffa' ? { mode: raw.mode } : {}),
     ...(partners.length ? { partners } : {}),
     ...(raw.mapEvents === false ? { mapEvents: false } : {}),
+    ...(raw.drones === false ? { drones: false } : {}),
     ...(isWeather(raw.weather) ? { weather: raw.weather } : {}),
     ...(isDayTime(raw.time) ? { time: raw.time } : {}),
   };

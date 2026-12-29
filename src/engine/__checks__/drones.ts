@@ -72,7 +72,7 @@ const gap = (a: Entity, b: Entity): number => Math.hypot(a.x - b.x, a.y - b.y);
 
 // ---- The data ----
 for (const c of COUNTRY_IDS) {
-  const off = getCountryTechTree(c, null, NEW_MATCH_RULES);
+  const off = getCountryTechTree(c, null, { ...NEW_MATCH_RULES, drones: false });
   const on = getCountryTechTree(c, null, { ...NEW_MATCH_RULES, drones: true });
   assert.ok(![...Object.values(off.units), ...Object.values(off.structures)].some((u) => 'flight' in u || 'droneGun' in u || 'jamsTiles' in u || 'mostOwned' in u), `${c}: drones without the setting`);
   assert.deepEqual(Object.keys(on.units).filter((id) => !off.units[id]).sort(), [DRONE_TEAM.id, FPV_DRONE.id].sort(), c);

@@ -1,5 +1,5 @@
 /**
- * FPV drones for the workbench (`/dev3d?drones=1&staged=1`). The bots do not train Drone Teams, so without this no drone ever
+ * FPV drones for the workbench (`/dev3d?drones=1&staged=1`). In a battle it takes minutes until the first team, so without this no drone soon
  * flies there. Every nation gets three teams near the local base and three targets on the far side of it, which do not die; the
  * teams are sent again whenever they are done. With eight nations that is 24 drones in the air, the most of a full battle.
  */

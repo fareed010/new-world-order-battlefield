@@ -133,7 +133,7 @@ The full design is [superpowers-design.md](superpowers-design.md); the step-by-s
 go into a file of their own in `src/config`. Every new battle spreads `NEW_BATTLE` (`countries.ts`), the one place where a setting is
 switched on: `airlift`, `raids`, `navies`, `steadyWar`, `longGuns`, `spacing`, `lastingOre`, `bigFights` (`bigFights.ts`), `finalRules` (`finalRules.ts`: gunners who need
 time to find a driver's range, road speed, the long war; the nations' present bonuses, even starting places and AI levels depend on it too), `nativeArms`
-(`src/config/arsenal`: each nation's own weapons) and `drones` (FPV drones; still off, so `--with=drones` and `/dev3d?drones=1`). A new setting does not compile until it is decided there, and ESLint (`frontline/new-battle`) refuses a config that leaves
+(`src/config/arsenal`: each nation's own weapons) and `drones` (FPV drones; a custom battle can go without). A new setting does not compile until it is decided there, and ESLint (`frontline/new-battle`) refuses a config that leaves
 `NEW_BATTLE` out. `mapEvents` is the host's choice. A battle that has begun keeps its config, also when it is reloaded or rejoined. World Crisis has `theatre` instead and builds its
 config in one place, `src/config/theatre/match.ts`: both sides have the common weapons there, but for the pairs of `SIDE_NUMBERS` (`config/theatre/forces.ts`); its FPV drones follow `drones` too, with numbers of their own (`config/theatre/drones.ts`). A setting that changes what a nation builds
 is also named in `TECH_RULES` (`countries.ts`); menus show `playedTree`. To see what one changes: `npm run balance -- --without=nativeArms`, `npm run standin -- --without=nativeArms`,
@@ -269,7 +269,7 @@ Before a release, follow that checklist.
   when a blow falls outside the circle, or when what is seen and what is heard differ. To see one: `/dev3d?module=fx,terrain&scene=russia.airstrike`.
   The names of both are in the nation's file in `src/config/arsenal` (`structures`, `superweapon`: words, no numbers). The battery's shape is in `game3d/structures/modelsBattery.ts`, one muzzle to a tube; the launch site keeps
   that of everybody unless `OWN_MECHANISMS` in `silo.ts` has another, as many leaving as fall. `batteries.ts` in `__checks__` fails when two batteries look alike from above. To see them: `/dev3d?module=structures&scene=batteries`, `scene=ownLaunches`.
-  To see the card: `/dev3d?cards=1`, with the longest words `/dev3d?cards=longest`, the Drone Team with `drones=1`; `__cardFaults()` in the console says what is cut off.
+  To see the card: `/dev3d?cards=1`, with the longest words `/dev3d?cards=longest`; `__cardFaults()` in the console says what is cut off.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks
   reachability and fairness, of `starts` and `manyStarts` as well. Measure the first two places with `npm run balance -- --mirror --maps=<id>`.
