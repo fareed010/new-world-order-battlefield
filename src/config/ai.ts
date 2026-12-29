@@ -541,6 +541,8 @@ export const AI_PARTNER_JOIN_MIN_UNITS = 3;
 
 /** With `nativeArms`, once an enemy aircraft has been in sight: one air defence vehicle for so many other armed units, or part of so many. */
 export const AI_UNITS_PER_AIR_GUARD = 10;
+/** With `drones`, not before so many ticks after the last one: it cannot fire at the ground, and whoever lost one for every cheap drone in sight had no money left for an army. */
+export const AI_AIR_GUARD_AGAIN_TICKS = TICK_RATE_HZ * 120;
 /** With `nativeArms`, an army cap (maxArmy, capArmyAtWave) counts so much money as one unit: about what one costs on average over the nations. */
 export const AI_ARMY_UNIT_PRICE = 270;
 /** One that has nothing to fire at stays this near to a unit of its wave. */

@@ -70,6 +70,7 @@ import {
   AI_SIEGE_UNITS,
   AI_SPARE_PCT,
   AI_TURN_TICKS,
+  AI_AIR_GUARD_AGAIN_TICKS,
   AI_UNITS_PER_AIR_GUARD,
   type AIDifficulty,
   type DifficultyProfile,
@@ -206,6 +207,8 @@ export class AIController {
   private seenUnits: Entity[] = [];
   /** An enemy aircraft or drone has been in sight (MatchConfig.nativeArms): from then on air defence vehicles come along. */
   private airSeen = false;
+  /** When it last ordered an air defence vehicle (MatchConfig.drones). */
+  private guardTick = -1;
   /** Structures whose crew the below-reserve vital rule started (SIM_VERSION 59): kept on up to 70% hp. */
   private readonly vitalCrews = new Set<number>();
   /** Structure the build-order reserve currently saves for, and the tick saving began (SIM_VERSION 36). */
@@ -304,6 +307,7 @@ export class AIController {
       for (const id of seen) h = hashInt(h, id);
     }
     if (this.airSeen) h = hashInt(h, 0x4149);
+    if (this.guardTick >= 0) h = hashInt(hashInt(h, 0x4147), this.guardTick);
     return finalizeHash(h);
   }
 
@@ -990,6 +994,7 @@ export class AIController {
       if (guard && guard.producedBy === sdef.productionQueue) {
         if (spendable < 0) continue;
         out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: guard.id });
+        if (this.sim.config.drones) this.guardTick = this.sim.tick;
         guard = null;
         continue;
       }
@@ -1971,6 +1976,7 @@ export class AIController {
     let guards = 0;
     for (const e of own) for (const id of e.kind === 'unit' ? [e.typeId] : e.productionQueue) if (id === guard.id) guards++;
     const others = this.armyOf(own).filter((e) => e.typeId !== guard.id).length;
+    if (this.sim.config.drones && this.guardTick >= 0 && this.sim.tick - this.guardTick < AI_AIR_GUARD_AGAIN_TICKS) return null;
     return guards * AI_UNITS_PER_AIR_GUARD < others ? guard : null;
   }
 

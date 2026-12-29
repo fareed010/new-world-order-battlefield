@@ -11,7 +11,7 @@
  * How many arrive and who wins: droneMatches.ts.
  */
 import assert from 'node:assert/strict';
-import { AI_DRONES, AI_DRONE_ARMY, AI_DRONE_BANK, AI_DRONE_BEHIND_TILES, AI_DRONE_COMPANY, AI_DRONE_FOUND_TILES, AI_DRONE_FRONT_UNITS, aiProfiles, type AIDifficulty } from '@/config/ai';
+import { AI_AIR_GUARD_AGAIN_TICKS, AI_DRONES, AI_DRONE_ARMY, AI_DRONE_BANK, AI_DRONE_BEHIND_TILES, AI_DRONE_COMPANY, AI_DRONE_FOUND_TILES, AI_DRONE_FRONT_UNITS, aiProfiles, type AIDifficulty } from '@/config/ai';
 import { AIR_GUARD, DRONE_ROWS, DRONE_TEAM, POSTS_AGAINST_DRONES, dronesOf } from '@/config/arsenal';
 import { NEW_BATTLE, NEW_MATCH_RULES, getCountryTechTree, type PlayableCountryId } from '@/config/countries';
 import { compareCommands, type GameCommand } from '@/shared/types';
@@ -337,6 +337,12 @@ function keepsTheRules(): void {
     for (let i = 0; i < 200 && !d.sim.canSee('n-0', drone); i++) d.step();
     assert.ok(d.sim.canSee('n-0', drone) && !drone.flight!.end, 'setup: the drone is not in sight');
     assert.ok(orders(d.think(5, () => (d.a.credits = 20_000)), AIR_GUARD.id) > 0, `${level}: has seen a drone and orders none`);
+    // It is lost at once. A cheap drone must not cost its victim one vehicle after the other.
+    const later = (ticks: number) => void ((d.sim.state as { tick: number }).tick += ticks);
+    assert.equal(orders(d.think(5, () => (d.a.credits = 20_000)), AIR_GUARD.id), 0, `${level}: another one right after the last`);
+    later(AI_AIR_GUARD_AGAIN_TICKS);
+    assert.ok(orders(d.think(5, () => (d.a.credits = 20_000)), AIR_GUARD.id) > 0, `${level}: none in the place of a lost one`);
+    later(AI_AIR_GUARD_AGAIN_TICKS);
     d.unit(d.a, AIR_GUARD.id, 32, 30);
     for (const e of d.sim.state.entities) if (e.typeId === 'light_tank') e.hp = 0;
     assert.equal(orders(d.think(5, () => (d.a.credits = 20_000)), AIR_GUARD.id), 0, `${level}: a second one for ten units`);
