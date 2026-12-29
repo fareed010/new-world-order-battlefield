@@ -47,9 +47,10 @@ const STARTS: Readonly<Partial<Record<CountryId, { x: number; y: number }>>> = {
 /**
  * The same for three nations or more (MapDefinition.manyStarts). From their places in a duel Russia and Iran, 22 tiles apart, wiped each
  * other out by minute 4 of a war of five; from these, Russia wins nine duels in ten. The USA has a longer way to the Bering Strait: at
- * Ruthless it won 90% of 20 wars of five from its place in a duel and 65% from here, but none at Regular from 186,60.
+ * Ruthless it won 90% of 20 wars of five from its place in a duel and 65% from here, but none at Regular from 186,60. China lies on
+ * everybody's way: at Ruthless it won 4% of 60 from its spawn, and 25% from here with the poorer ore of MANY_POORER.
  */
-const MANY_STARTS: typeof STARTS = { ...STARTS, usa: { x: 184, y: 56 }, russia: { x: 68, y: 26 }, iran: { x: 50, y: 66 } };
+const MANY_STARTS: typeof STARTS = { ...STARTS, usa: { x: 184, y: 56 }, china: { x: 96, y: 48 }, russia: { x: 68, y: 26 }, iran: { x: 50, y: 66 } };
 const BASE_RADIUS = 5;
 
 /** Straits an army can cross, as the line it wades along. */
@@ -88,6 +89,8 @@ const DEPOSITS: readonly LonLat[] = [
 ];
 const HOME_ORE_AMOUNT = 500;
 const DEPOSIT_AMOUNT = 1000;
+/** Deposits with less for each nation in a war of many: no rival starts near this one, and the United Kingdom had it to itself. */
+const MANY_POORER: readonly { at: LonLat; amount: number }[] = [{ at: [25, 48], amount: 500 }];
 
 /** A tile is a mountain above this height (metres), or where the ground within it is this rugged. */
 const HIGH = { metres: 1500, spread: 520 };
@@ -198,6 +201,8 @@ function placeOre(spawns: readonly MapSpawn[]): MapOreField[] {
       continue;
     }
     fields.push({ x: best.x, y: best.y, tiles: drawOre(best.x, best.y, 3, clear), amountPerTile: DEPOSIT_AMOUNT, nearSlot: null });
+    const poorer = MANY_POORER.find((p) => p.at[0] === at[0] && p.at[1] === at[1]);
+    if (poorer) fields[fields.length - 1].manyAmountPerTile = poorer.amount;
   }
   return fields;
 }

@@ -62,6 +62,7 @@ export function validateMapDefinition(map: MapDefinition): string[] {
   for (const o of map.oreFields) {
     if (tileAt(o.x, o.y) !== MAP_TILE_CHARS.ORE) errors.push(`ore field center ${o.x},${o.y} is not ORE`);
     if (!Number.isInteger(o.amountPerTile) || o.amountPerTile <= 0) errors.push(`ore field ${o.x},${o.y} has bad amountPerTile`);
+    if (o.manyAmountPerTile !== undefined && (!Number.isInteger(o.manyAmountPerTile) || o.manyAmountPerTile <= 0)) errors.push(`ore field ${o.x},${o.y} has bad manyAmountPerTile`);
   }
 
   // Playability: every base reaches every other base and every ore field by ground.

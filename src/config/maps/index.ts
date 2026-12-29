@@ -26,7 +26,7 @@ import usa from './usa.json';
 import world from './world.json';
 
 export * from './catalog';
-export { assignSpawns, startsOf } from './spawns';
+export { assignSpawns, fieldsOf, startsOf } from './spawns';
 export type { MapDefinition } from './types';
 
 const DEFINITIONS: Readonly<Record<EarthMapId, MapDefinition>> = {

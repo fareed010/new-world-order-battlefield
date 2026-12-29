@@ -1,6 +1,6 @@
 /** Which spawn each nation of a match starts at. Used by the simulation and by every map preview, so they agree. */
 
-import type { MapDefinition, MapSpawn } from './types';
+import type { MapDefinition, MapOreField, MapSpawn } from './types';
 
 /** From this many nations on a match is a war of many (MapDefinition.manyStarts). */
 export const MANY_NATIONS = 3;
@@ -9,6 +9,12 @@ export const MANY_NATIONS = 3;
 export function startsOf(def: Pick<MapDefinition, 'spawns' | 'starts' | 'manyStarts'>, finalRules: boolean, nations: number): MapSpawn[] {
   if (!finalRules) return def.spawns;
   return (nations >= MANY_NATIONS && def.manyStarts) || def.starts || def.spawns;
+}
+
+/** The ore fields of a match between so many nations, chosen as startsOf chooses the starts. */
+export function fieldsOf(def: Pick<MapDefinition, 'oreFields'>, finalRules: boolean, nations: number): readonly MapOreField[] {
+  if (!finalRules || nations < MANY_NATIONS) return def.oreFields;
+  return def.oreFields.map((f) => (f.manyAmountPerTile === undefined ? f : { ...f, amountPerTile: f.manyAmountPerTile }));
 }
 
 export interface SpawnSeeker {

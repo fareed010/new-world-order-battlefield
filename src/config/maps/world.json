@@ -241,8 +241,8 @@
     },
     {
       "slot": 1,
-      "x": 87,
-      "y": 62,
+      "x": 96,
+      "y": 48,
       "home": "china"
     },
     {
@@ -413,7 +413,8 @@
       "y": 47,
       "tiles": 29,
       "amountPerTile": 1000,
-      "nearSlot": null
+      "nearSlot": null,
+      "manyAmountPerTile": 500
     },
     {
       "x": 198,

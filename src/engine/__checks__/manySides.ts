@@ -22,6 +22,8 @@ interface SimPriv {
 interface AiPriv {
   attackers: Set<number>;
   worthAttacking(me: PlayerState, own: readonly Entity[], enemies: readonly Entity[]): { next: PlayerId | null; finish: ReadonlySet<PlayerId>; weak: readonly PlayerState[] } | null;
+  formUp(wave: Entity[], target: { x: number; y: number }, out: LocalCommand[]): boolean;
+  sendFormed(army: Entity[], launched: Set<number>, out: LocalCommand[]): void;
   breakOff(me: PlayerState, army: Entity[], worth: { weak: readonly PlayerState[] } | null, out: LocalCommand[]): void;
 }
 
@@ -89,6 +91,29 @@ function war(nations: number, seed = 5, humans: readonly PlayerId[] = []) {
   for (const i of [0, 1, 3, 4]) assert.equal(w.worth(i)!.next, 'n-2', `${w.all[i].id} does not go for the leader`);
   for (const i of [0, 1]) for (const u of w.arm(i, AI_SIEGE_UNITS * 2, 2)) assert.ok(Math.abs(u.x - w.all[2].spawn.x * S) < 12 * S, 'setup: the party stands at the base');
   for (const i of [3, 4]) assert.notEqual(w.worth(i)!.next, 'n-2', `${w.all[i].id} is the third at one base`);
+}
+
+{
+  // A wave marches past the nations on its road. Attack-moving, it fought each of them, and China, in the middle, won 2% of 60 wars at Ruthless.
+  const orders = (nations: number): LocalCommand[] => {
+    const w = war(nations);
+    const wave = w.arm(0, 60);
+    const plane = wave.pop()!;
+    plane.layer = 'air';
+    const ai = w.ais[0] as unknown as AiPriv;
+    for (const u of [...wave, plane]) ai.attackers.add(u.id);
+    const out: LocalCommand[] = [];
+    assert.ok(ai.formUp([...wave, plane], w.all[1].spawn, out), 'setup: the wave forms up');
+    const launched = out.splice(0);
+    w.at(100_000);
+    ai.sendFormed([...wave, plane], new Set(), out);
+    const sent = out.find((c) => c.type === 'MOVE' && c.unitIds.includes(plane.id));
+    assert.ok(sent?.type === 'MOVE' && launched.length > 0);
+    assert.equal(sent.attackMove === true, nations === 2, `aircraft in a war of ${nations}`);
+    return launched;
+  };
+  assert.ok(orders(3).every((c) => c.type === 'MOVE' && !c.attackMove), 'among many a wave stops to fight whoever lives on its road');
+  assert.ok(orders(2).every((c) => c.type === 'MOVE' && c.attackMove), 'in a duel it fights its way');
 }
 
 const alive = [1, 2].map((seed) => {

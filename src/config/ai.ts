@@ -92,6 +92,8 @@ export interface DifficultyProfile {
   extraHarvestersPerRefinery: number;
   /** Extra harvesters whatever the number of refineries, once one stands. Absent = none. */
   extraHarvesters?: number;
+  /** The same in a war that began with three nations or more (MANY_NATIONS). Absent = the same number. */
+  extraHarvestersAmongMany?: number;
   usePowers: boolean;
   /**
    * As a partner AI (allied with a live human-led nation), the army cap a banked surplus lifts maxArmy
@@ -394,7 +396,8 @@ export const FINAL_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   // army cap changed nothing. One more harvester: 76% of 100.
   normal: { ...BIG_AI_DIFFICULTIES.normal, starves: true, pressPct: 200, firstWave: 14, waveIntervalTicks: (MINUTE * 5) / 2, extraHarvesters: 1 },
   // The same two means against that Seasoned: 48% of 100 without them, 61% with the harvesters, 66% with the waves, 72% with both.
-  hard: { ...BIG_AI_DIFFICULTIES.hard, starves: true, pressPct: 200, pressLeastPct: 200, firstWave: 18, waveIntervalTicks: (MINUTE * 5) / 2, extraHarvesters: 4, thinkIntervalTicks: 7 },
+  // Among many two harvesters, not four: with four the USA, whom nobody reaches early, won 60% of 60 wars of five on the world map.
+  hard: { ...BIG_AI_DIFFICULTIES.hard, starves: true, pressPct: 200, pressLeastPct: 200, firstWave: 18, waveIntervalTicks: (MINUTE * 5) / 2, extraHarvesters: 4, extraHarvestersAmongMany: 2, thinkIntervalTicks: 7 },
 };
 
 /** A wave of at least AI_FORM_UP_LEAST gathers in a line this far (tiles) from its target, so many abreast, and attacks together. */
