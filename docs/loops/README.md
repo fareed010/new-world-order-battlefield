@@ -403,7 +403,7 @@ The last row is the price of loop 275: no nation is wiped out in the first minut
 | `npm run test:long` | Pass: 15 minutes with up to 234 units, never under 60 frames a second |
 | `npm run test:soak` | Pass, three matches in 331 s, 341 MB on the graphics card at the end |
 | `npm run test:play` | Pass: an AI helper won both on Recruit, one of two on Regular, neither on Seasoned |
-| `npm run test:sound`, `npm run test:war-sound` | SOUND |
+| `npm run test:sound`, `npm run test:war-sound` | Pass: the war map is 13.3 dB quieter than the target (median of five wars) |
 | `npm run standin`, 20 battles a level | Won on Recruit 20, on Regular 20, on Seasoned 8 |
 | `npm run crisis`, 800 wars on three seeds | USA 55%, Iran 42%, draws 3%; median about 19 min |
 
