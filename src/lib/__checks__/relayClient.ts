@@ -25,7 +25,7 @@ import { createRelay, DISCONNECT_GRACE_MS, PARKED_HOLD_MS, type Relay, type Rela
 import { SOCKET_OPEN, type RelaySocket } from '../../../server/socket';
 import { RelayClient, friendsStillHere, getRelay, loadRejoin, type RegroupFailure } from '../relayClient';
 import { isMuted, mutesInRoom, toggleMuted } from '../muted';
-import { askBeforeJoinLeaves, awaitReopen, joinAndSeat, quickPlay } from '../quickPlay';
+import { JOIN_ANSWER_MS, askBeforeJoinLeaves, awaitReopen, createPrivateBriefing, joinAndSeat, quickPlay } from '../quickPlay';
 import { ERROR_COPY, TERMINAL_CODES } from '@/app/lobby/errors';
 import { readFileSync } from 'node:fs';
 import { join as joinPath } from 'node:path';
@@ -1228,6 +1228,36 @@ async function main() {
     const lobby = a.getSnapshot().lobby;
     assert(lobby?.phase === 'waiting' && a.isSquadBriefing(lobby.matchId), 'the new room is a squad room');
   });
+
+  for (const how of ['quick match', 'code', 'create'] as const) {
+    await test(`an answer that comes after "the game server did not answer" leaves nobody in a room (${how})`, async (r) => {
+      const host = client();
+      await host.connect();
+      host.createRoom('HOST', { listed: true });
+      await settle();
+      const code = host.getSnapshot().lobby!.matchId;
+      const late = getRelay();
+      await late.ensureConnected(1000);
+      await settle();
+      net.latencyMs = JOIN_ANSWER_MS + 300;
+      const went: string[] = [];
+      dismissAllToasts();
+      if (how === 'quick match') await quickPlay((url) => went.push(url));
+      else if (how === 'code') await joinAndSeat({ code }, (url) => went.push(url));
+      else await createPrivateBriefing();
+      assert(toastStore.getSnapshot().some((x) => x.title === 'The game server did not answer'), 'he is told that nobody answered');
+      net.latencyMs = 0;
+      await settle(900);
+      const there = host.getSnapshot().lobby!.players.map((p) => p.name);
+      assert(r.roomCount === 1 && there.join() === 'HOST', `only the host waits in a room (${r.roomCount} rooms, ${there})`);
+      assert(late.getSnapshot().lobby === null && !went.length, `and his own page knows of no room (${late.getSnapshot().lobby?.matchId}, ${went})`);
+      // The next try is an ordinary one.
+      await joinAndSeat({ code }, (url) => went.push(url));
+      assert(late.getSnapshot().lobby?.matchId === code && went.join() === '/lobby', 'the next try gets him in');
+      dismissAllToasts();
+      late.disconnect();
+    });
+  }
 
   await test('polish 62: PLAY while hosting a waiting room asks first and sends no QUICK_PLAY until confirmed', async () => {
     const relay = getRelay();

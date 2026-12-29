@@ -97,13 +97,19 @@ const JOIN_ERRORS: ReadonlySet<ErrorCode> = new Set([
   'BAD_MESSAGE',
 ]);
 
+/** So long a join may take before the player is told that nobody answers. */
+export const JOIN_ANSWER_MS = 8000;
+
 function awaitJoin(): Promise<JoinOutcome> {
   return waitFor<JoinOutcome>((m) => {
     if (m.type === 'LOBBY_STATE' && m.lobby.phase === 'waiting') return { lobby: m.lobby };
     if (m.type === 'REJOINED' && m.joined) return { running: `/play/${encodeURIComponent(m.config.matchId)}?player=${encodeURIComponent(m.playerId)}&seed=${m.config.matchSeed}` };
     if (m.type === 'ERROR' && JOIN_ERRORS.has(m.code)) return { error: m.code };
     return undefined;
-  }, 8000).then((v) => v ?? { error: 'TIMEOUT' });
+  }, JOIN_ANSWER_MS).then((v) => {
+    if (!v) getRelay().giveUpJoin();
+    return v ?? { error: 'TIMEOUT' };
+  });
 }
 
 /**

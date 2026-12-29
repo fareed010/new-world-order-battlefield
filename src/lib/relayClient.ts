@@ -149,6 +149,8 @@ const LAST_ROOM_KEY = 'rts.lastRoom';
  * /lobby takes it back (REJOIN), and quick play offers it to the relay so PLAY never seats this tab
  * next to its own offline ghost. Same shape as StoredRejoin; only fresh entries (REJOIN_OFFER_MS) count.
  */
+/** Messages that ask the relay for a seat. */
+const JOINS: ReadonlySet<ClientMessage['type']> = new Set(['CREATE_ROOM', 'JOIN_ROOM', 'QUICK_PLAY', 'REJOIN', 'REGROUP']);
 const LOBBY_SEAT_KEY = 'rts.lobbySeat';
 
 /** What the lobby stores for /play so a page can at least identify the match after a reload. */
@@ -372,6 +374,8 @@ export class RelayClient {
    * the old play page still sends in between would land in the new briefing (WRONG_PHASE toast).
    */
   private leavingMatch = false;
+  /** The last join was given up (giveUpJoin): a seat it still gets is left at once, until the next join goes out. */
+  private gaveUpJoin = false;
   /**
    * Lockstep traffic (SUBMIT_COMMANDS / TICK_ACK) sent while leavingMatch: held, not dropped, because
    * the move may be refused (WRONG_PHASE, ROOM_FULL, RATE_LIMITED) or answered with a REGROUP_OFFER,
@@ -1043,6 +1047,7 @@ export class RelayClient {
   }
 
   send(msg: ClientMessage) {
+    if (JOINS.has(msg.type)) this.gaveUpJoin = false;
     // Counted even when the socket is down: on REJOIN the relay treats lost submissions as empty.
     if (msg.type === 'SUBMIT_COMMANDS') this.lastSubmitTick = Math.max(this.lastSubmitTick, msg.tick);
     // Replaying after a reload: the relay already holds these submissions / compared these acks.
@@ -1318,6 +1323,11 @@ export class RelayClient {
    * Leave the current room. The server sends nothing back to the leaver, so the local
    * lobby snapshot is cleared here.
    */
+  /** The player was told that the game server did not answer. If it seats him after all, somebody would wait there for nobody. */
+  giveUpJoin() {
+    this.gaveUpJoin = true;
+  }
+
   leaveRoom() {
     this.send({ type: 'LEAVE_ROOM' });
     clearLastRoom();
@@ -1467,9 +1477,10 @@ export class RelayClient {
         break;
       case 'REJOINED': {
         // A join that led into a running crisis: a new seat whose whole match is replayed, like after a reload.
-        const joined = msg.joined === true && !this.leaveAfterRejoin;
-        const restoring = joined || (!this.leaveAfterRejoin && !this.snapshot.match && this.snapshot.restoring === msg.config.matchId);
-        const leaving = this.leaveAfterRejoin || (!this.snapshot.match && !restoring);
+        const unwanted = this.leaveAfterRejoin || this.gaveUpJoin;
+        const joined = msg.joined === true && !unwanted;
+        const restoring = joined || (!unwanted && !this.snapshot.match && this.snapshot.restoring === msg.config.matchId);
+        const leaving = unwanted || (!this.snapshot.match && !restoring);
         this.stopResume();
         this.rejoinWelcome = null; // the seat is back: no stale connection identity to adopt later
         this.reconnectToken = msg.reconnectToken;
@@ -1524,6 +1535,10 @@ export class RelayClient {
         break;
       }
       case 'LOBBY_STATE':
+        if (this.gaveUpJoin && msg.lobby.matchId !== this.snapshot.lobby?.matchId) {
+          this.leaveRoom();
+          return;
+        }
         if (msg.lobby.phase === 'waiting') saveLastRoom(msg.lobby.matchId);
         mutesInRoom(msg.lobby.matchId, msg.lobby.players);
         // Moved on from a finished match (Regroup / Play again / a regroup offer): the relay already
