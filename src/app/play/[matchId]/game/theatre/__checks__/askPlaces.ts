@@ -115,7 +115,11 @@ for (const side of [0, 1] as const)
       check(known(desk.now()!, to), `${who}: a press on ${placeName(desk.now()!, middleOf(base))} marks "${desk.hud()!.mark!.name}"`);
     }
     // A press far from every name keeps its own ground.
-    check(desk.mark(EMPTY, (p) => distance(p, EMPTY), 2)!.x === EMPTY.x && !/undefined|open/.test(desk.hud()!.mark!.name), `${who}: open ground is "${desk.hud()!.mark?.name}"`);
+    const now = desk.now()!;
+    const things = [...now.own, ...now.foes].map(middleOf);
+    const gap = (p: { x: number; y: number }) => Math.min(...things.map((q) => distance(p, q)));
+    const lone = [...Array(20)].flatMap((_, x) => [...Array(16)].map((__, y) => ({ x: 20 + 10 * x, y: 20 + 10 * y }))).filter((p) => p.x < sim.state.width - 20 && p.y < sim.state.height - 20).reduce((a, b) => (gap(b) > gap(a) ? b : a));
+    check(desk.mark(lone, (p) => distance(p, lone), 2)!.x === lone.x && !/undefined|open/.test(desk.hud()!.mark!.name), `${who}: open ground is "${desk.hud()!.mark?.name}"`);
     desk.mark(null);
     check(desk.hud()!.mark === null, `${who}: the board is closed and its ring stays`);
     check(!refused.length, `${who}: refused: ${refused.join(' | ')}`);

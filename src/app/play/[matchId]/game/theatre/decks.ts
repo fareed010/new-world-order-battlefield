@@ -330,7 +330,7 @@ function op(id: OpId, label: string, text: string, target: { ask: string; radius
       order.targetId = foe.id;
       order.target = middleOf(foe);
     } else if (target?.wants === 'crew') {
-      const crew = c.view.crews.find((q) => distance(q, at) <= 4);
+      const crew = c.view.crews.filter((q) => distance(q, at) <= 4).sort((a, b) => distance(a, at) - distance(b, at))[0];
       if (!crew) return target.ask;
       order.targetId = crew.id;
       order.target = { x: crew.x, y: crew.y };

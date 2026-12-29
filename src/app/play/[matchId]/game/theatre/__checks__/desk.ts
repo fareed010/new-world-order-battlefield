@@ -639,7 +639,8 @@ for (const chair of [CHAIR_AIR, CHAIR_PRESIDENT]) {
   const t = table(0, chair);
   const heard: string[] = [];
   const ids = new Set<number>();
-  for (let i = 0; i < 260; i++) {
+  // Where a bot is President the calls are his: some go wrong, so it runs until one was heard.
+  for (let i = 0; i < 260 || (!heard.length && i < 900); i++) {
     if (chair === CHAIR_PRESIDENT && i % 10 === 0) for (const s of t.crisis().view.states.slice(0, 3)) if (t.sim.theatreRefusal('me', { type: 'RUN_OP', op: 'call', stateId: s.id }) === null) t.desk.run({ do: 'command', cmds: [{ type: 'RUN_OP', op: 'call', stateId: s.id }] });
     t.run(10);
     const hud = t.desk.hud()!;

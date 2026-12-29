@@ -63,6 +63,8 @@ interface Result {
   steps: Record<string, number>;
   /** With `--press`: looks at which the chair only waited, and those of them at which it was for money. */
   waits: [number, number];
+  /** By side: units of each type that came after the start, trained or sent by the homeland. */
+  came: Record<string, number>[];
   /** By side: when it reached 'strait', or -1. */
   strait: number[];
   /** By side: looks at the Defence purse after minute three, and those at which it could pay for the cheapest battery. */
@@ -164,6 +166,8 @@ function play(seed: number, weak: number): Result {
   const lit: Result['lit'] = [0, 0, 0];
   const steps: Result['steps'] = {};
   const waits: Result['waits'] = [0, 0];
+  const came: Result['came'] = [{}, {}];
+  const known = new Set(sim.state.entities.map((e) => e.id));
   const strait = [-1, -1];
   const purse: Result['purse'] = [[0, 0], [0, 0]];
   const pace: number[] = [];
@@ -219,6 +223,12 @@ function play(seed: number, weak: number): Result {
           const name = (e && siteAt({ view: v }, e)?.id) ?? e?.typeId ?? 'other';
           shots[side][name] = (shots[side][name] ?? 0) + f.launched;
         }
+      }
+      for (const e of sim.state.entities) {
+        if (e.kind !== 'unit' || known.has(e.id)) continue;
+        known.add(e.id);
+        const side = sim.state.players.findIndex((p) => p.id === e.ownerId);
+        if (came[side]) came[side][e.typeId] = (came[side][e.typeId] ?? 0) + 1;
       }
       for (const e of sim.state.entities) if (e.typeId === 'carrier') carrier = Math.min(carrier, Math.ceil((e.hp * 100) / e.maxHp));
     }
@@ -280,6 +290,7 @@ function play(seed: number, weak: number): Result {
     lit,
     steps,
     waits,
+    came,
     strait,
     purse,
     pace: Array.from(pace, (n) => n ?? 0),
@@ -354,6 +365,10 @@ function report(results: readonly Result[]): void {
   const earliest = AIM_COUNT_FROM_TICK + AIMS.strait.ticks + EARLY_TICKS;
   const fell = names.map((_, i) => full.filter((r) => r.strait[i] >= 0));
   const early = full.filter((r) => r.strait.some((t) => t >= 0 && t <= earliest));
+  names.forEach((n, i) => {
+    const types = [...new Set(results.flatMap((r) => Object.keys(r.came[i])))].map((t) => [t, sum(results, (r) => r.came[i][t] ?? 0) / results.length] as const).sort((a, b) => b[1] - a[1]);
+    console.log(`  ${n} got after the start, a match: ${types.map(([t, k]) => `${k.toFixed(1)} ${t}`).join(', ')}`);
+  });
   console.log(`  the strait fell to ${names.map((n, i) => `${n} in ${pct(fell[i].length, full.length)}`).join(' and ')}, at the first minute it can in ${pct(early.length, full.length)} (${names.map((n, i) => `${n} ${pct(early.filter((r) => r.strait[i] >= 0 && r.strait[i] <= earliest).length, full.length)}`).join(', ')}); the Defence Minister could pay for a battery ${names.map((n, i) => `${pct(sum(full, (r) => r.purse[i][1]), sum(full, (r) => r.purse[i][0]))} of the time (${n})`).join(' and ')}`);
   console.log(`  warships besides the carrier, two at least: ${FLEET_TICKS.map((t, k) => `at ${t / 1_200}:00 ${names.map((n, i) => `${n} in ${pct(fleetHas(k, i), full.filter((r) => r.fleets[k]).length)} (median ${median(full.flatMap((r) => (r.fleets[k] ? [r.fleets[k][i]] : [])))})`).join(' and ')}`).join(', ')}; an aim stood still while another would have counted for ${names.map((n, i) => `${Math.round(Math.max(...full.map((r) => r.stalled[i])) / 20)} s at most (${n}, over ${STALL_TICKS / 20} s in ${pct(full.filter((r) => r.stalled[i] > STALL_TICKS).length, full.length)})`).join(' and ')}`);
   console.log(`  sabotage that worked: ${names.map((n, i) => `${n} ${(sum(full, (r) => r.sabotage[i][0]) / full.length).toFixed(1)} of ${(sum(full, (r) => r.sabotage[i][0] + r.sabotage[i][1]) / full.length).toFixed(1)}`).join(', ')}; ballistic missiles unfired at the end: 15 or more in ${pct(full.filter((r) => r.unfired[1][0] >= 15).length, full.length)}, with launchers ${median(full.map((r) => r.unfired[1][1]))}`);

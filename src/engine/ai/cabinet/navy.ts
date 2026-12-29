@@ -18,6 +18,8 @@ const NAVY_REST_TICKS = 700;
 const JOIN_TICKS = 200;
 /** The fleet is brought back to what the side began with before anything else is bought, and never beyond this. */
 const SHIPS_WANTED = 9;
+/** Boats every fleet should have, also one that began without. */
+const BOATS_LEAST = 2;
 const MISSILES_LEAST = 2;
 const WORTH_PCT = 30;
 /** A group with this much of the strength it knows of in the lane goes in: it brings missiles, and fighters over it. */
@@ -189,6 +191,7 @@ export function shipWanted({ view, sim, nationId }: ChairContext, ships: readonl
   const coming = sim.state.entities.flatMap((e) => (e.ownerId === nationId ? e.productionQueue : []));
   const began = new Map<string, number>();
   for (const u of view.def.sides[view.side].units) if (LANE_WEIGHTS[u.typeId] && u.typeId !== 'carrier') began.set(u.typeId, (began.get(u.typeId) ?? 0) + u.count);
+  began.set('missile_boat', Math.max(BOATS_LEAST, began.get('missile_boat') ?? 0));
   let best: string | null = null;
   let most = 0;
   for (const [typeId, count] of began) {

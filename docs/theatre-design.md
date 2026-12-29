@@ -294,7 +294,7 @@ shown: `usableCards(view, chair)` hides a card with no source on the map now and
 | `sam_long` | DEFENCE | 2,400 | 500 | 700 / 15 | 2x2 | 7 | battery |
 | `forward_base` | DEFENCE | 2,200 | 500 | 1,200 / 20 | 3x2 | 6 | holds 3 strike_jet, 2 fighter, 1 recon_drone, 6 drone; builds ground forces and launchers |
 
-**The four pairs** (`SIDE_NUMBERS`), of equal worth; what is not named is as above. The scout has no card: the list "Ground forces" orders it. No bot buys a scout or a main tank, and only Iran's buys missile boats.
+**The four pairs** (`SIDE_NUMBERS`), of equal worth; what is not named is as above. The scout has no card: the list "Ground forces" orders it. The bots buy all of it: main tanks, scouts and missile boats too (`ARMY_MIX`, `ARMOUR_LEAST` in `ai/cabinet/ground.ts`, `BOATS_LEAST` in `navy.ts`; `theatreArsenal.ts` checks it).
 
 | Slot | USA | Iran |
 |---|---|---|

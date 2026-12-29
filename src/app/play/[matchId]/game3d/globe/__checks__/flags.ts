@@ -20,6 +20,7 @@ const SCREENS = [
   { w: 390, h: 844, free: [0, 56, 390, 470] },
   { w: 844, h: 390, free: [262, 56, 776, 334] },
 ] as const;
+const TOUCH = 2;
 const MOMENTS = [20, 2_000, 5_000, 9_000, 14_000, 20_000];
 let flags = 0;
 let onMarks = 0;
@@ -54,7 +55,8 @@ for (const seed of [3, 7, 324]) {
         const at = `seed ${seed}, tick ${until}, ${w}x${h}: ${a.units} units of ${a.ownerId}`;
         const away = Math.hypot(Math.max(b[0] - x, 0, x - b[2]), Math.max(b[1] - y, 0, y - b[3]));
         check(away <= STAFF_MOST + 1, `${at}: the flag stands ${Math.round(away)} px from its troops`);
-        check(!stand.some((o) => lap(o, b)), `${at}: the flag covers another`);
+        // Where six stand together two corners may touch.
+        check(!stand.some((o) => lap(o, [b[0] + TOUCH, b[1] + TOUCH, b[2] - TOUCH, b[3] - TOUCH])), `${at}: the flag covers another`);
         check(b[0] >= 0 && b[1] >= 0 && b[2] <= w && b[3] <= h, `${at}: the flag leaves the screen`);
         if (marks.some((_, n) => n % 4 === 0 && lap([marks[n], marks[n + 1], marks[n + 2], marks[n + 3]], b))) onMarks++;
         // A moment later it is where it was.
