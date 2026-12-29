@@ -40,6 +40,8 @@ class Desk extends Field {
     for (const e of before) e.hp = 0;
     this.step();
     for (let i = 0; i < 8; i++) this.unit(this.a, 'harvester', 20 + i, 50);
+    // A war between two: among three it would spare an enemy with one building (AIController.worthAttacking).
+    this.sim.state.players[2].defeated = true;
     this.a.credits = 20_000;
     this.a.powerProduced = 1000;
     this.ai = new AIController(this.sim, 'n-0', level, new Set());
