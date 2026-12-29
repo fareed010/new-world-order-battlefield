@@ -50,8 +50,10 @@ A rule that nothing enforces gets broken. When a mistake comes back, or somebody
 | Nothing a client sends is trusted: look at a field before using it | `server/inbound.ts`: every field is `unknown`; junk in every field: `server/__checks__/crisisAbuse.ts`, case 24 |
 | Nothing the fog hides is shown, said or aimed at: `ownEntities`, `seenEntities` | ESLint `frontline/known-entities` (`tools/eslintRules.mjs`); old reads are counted in `eslint-suppressions.json` and may only get fewer |
 | The simulation is the same everywhere: no `Math.random`, no rounding that differs, no clock, no page, no nation by name | ESLint for `src/engine`, `src/shared`, `src/config` (`eslint.config.mjs`); `src/engine/__checks__/determinism.ts` |
+| Every battle is made with the same rules: spread `...NEW_BATTLE` from `src/config/countries.ts` into its config | ESLint `frontline/new-battle` (`tools/eslintRules.mjs`) |
 | A 3D module imports three, its own folder and the shared files, never another module | `src/app/play/[matchId]/game3d/__checks__/imports.ts` |
 | A change of the simulation or the messages raises `SIM_VERSION` or `PROTOCOL_VERSION` | The golden baseline and the content hash in `determinism.ts`; `scripts/releaseChecks.ts` |
+| What a deployed file imports is deployed too: nothing from a folder in `.vercelignore` | `scripts/__checks__/deployFiles.ts` |
 | A new page, browser test or report gets its place in the skills, and they name only what exists | `scripts/__checks__/agentKit.ts` |
 | No exception to these ESLint rules without a reason, an end date and a person's approval, on the line itself: `-- reason; until 2027-01-31, approved by NAME` | `scripts/__checks__/ruleTable.ts` |
 | No unit positions, health or ticks in React state | Nothing yet: judge it yourself |

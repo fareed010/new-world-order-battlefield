@@ -338,7 +338,7 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
 - About a third of first attacks still lose two thirds or more of the army. An army shot at on its way does not close up, and artillery does not open the attack.
 - Starting places are even over all levels together, not at each level. `npm run balance -- --mirror` reports it; no check guards it.
 - With FPV drones Russia wins 7.5 points less at Regular and the United Kingdom 5 more; at Seasoned Iran 4.5 less and the USA 4 more (noise 4 to 5).
-- In a war of five computer players on the world map China has never won, and the USA wins 58% at Hard. Duels at Hard there: USA 71%, Iran 71, United Kingdom 52, China 40, Russia 17.
+- Duels on the world map stay uneven: of 200 at Ruthless the USA wins 71%, Iran 64, the United Kingdom 46, China 41, Russia 28. Other starting places only moved the trouble to another nation (see "The world map, evened out" below).
 - The computer reckons the total strength of a rival it has not scouted. That is accepted: strength is one sum per nation.
 - Until loop 262: between AIs, China won a little too much on fresh seeds (57% at Regular, 58% at Seasoned); after loop 120 it was Iran at Regular (41%) and Russia at Seasoned (59%) that stood out. Differences of this size are close to luck.
 - On the maps of the USA and Iran the first starting place won 70% and 67% of 160 duels between different nations; wanted 35-65%. Between equal nations it is 64% and 52% of 120 duels, so the USA map leans to its first place.
@@ -375,6 +375,28 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
 - Attacks on the relay from many addresses at once were not tried.
 
 ## The final runs
+
+### The world map, evened out
+
+On 2026-12-30, protocol 47, simulation 115. Wars of five computer players on the world map, 60 at each level, on seeds nobody had used for tuning (5001-5060), the version before and this one alike. Share won by each nation; an even share is 20%, noise 5:
+
+| | USA | China | United Kingdom | Russia | Iran | No winner by minute 30 | Median |
+|---|---|---|---|---|---|---|---|
+| Ruthless, before | **60** | **2** | 22 | **5** | 12 | 5 of 60 | 21.9 min |
+| Ruthless, after | 31 | 25 | 20 | 13 | 11 | 19 of 60 | 26.4 min |
+| Regular, before | 20 | **7** | 35 | 19 | 19 | 11 of 60 | 27.0 min |
+| Regular, after | 17 | 29 | 12 | 25 | 17 | 16 of 60 | 27.1 min |
+
+A war without a winner counts for everybody still in it, in equal parts. Seeds 701-760, where this version was chosen among four, gave 32, 19, 17, 10, 22 at Ruthless and 14, 27, 14, 22, 24 at Regular.
+
+- **The cause.** Waves attack-moved across the map and fought every nation on their road, so whoever lives in the middle was wrecked by armies sent against somebody else. They now march past, aircraft too.
+- Ruthless buys two extra harvesters in such a war, not four: the USA, far from everybody, gained most from them.
+- China starts at 96,48 in such a war, and the ore field at 37,47 holds half: no rival starts near it, and the United Kingdom had it to itself.
+- **What it costs.** Even wars take longer: at Ruthless 19 of 60 had no winner after 30 minutes, 5 before.
+- **Duels are untouched**, on this map and every other: 100 of 100 replayed the same. On the world map they stay uneven, see "What still falls short". Eleven other places for four nations were tried; over both levels together, none of those measured on 200 duels a level was better.
+- Tried without effect: more money for China, guarding harvesters, one attacker at a time, a later end for the weak. Two harvesters in duels as well moved the USA to 59% and China to 42% of 400 duels on the other five maps, so they stay at four there.
+- 20 wars or 80 duels are too few to choose by: one setting gave the USA 59% of 80 duels, and 84% of the next 80.
+- Not measured: Recruit, Seasoned, and wars of three or four nations.
 
 ### After loop 362
 

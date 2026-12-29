@@ -2,7 +2,7 @@
  * Deterministic procedural map generation from the match seed (Mulberry32 only).
  */
 
-import { MAP_TILE_CHARS, type MapDefinition, type MapSpawn } from '@/config/maps/types';
+import { MAP_TILE_CHARS, type MapDefinition, type MapOreField, type MapSpawn } from '@/config/maps/types';
 import type { TilePos } from '@/shared/types';
 import { BASE_CLEAR_RADIUS, MAX_SPAWNS } from './constants';
 import type { Mulberry32 } from './prng';
@@ -54,7 +54,7 @@ const CHAR_TO_TERRAIN: Readonly<Record<string, number>> = {
  * Build the engine grid from a static map definition (scripts/generateCountryMap.ts output).
  * Pure integer data; consumes no randomness. Ore tiles get their field's amountPerTile, scaled.
  */
-export function loadMapDefinition(def: MapDefinition, starts: readonly MapSpawn[] = def.spawns): GeneratedMap {
+export function loadMapDefinition(def: MapDefinition, starts: readonly MapSpawn[] = def.spawns, fields: readonly MapOreField[] = def.oreFields): GeneratedMap {
   const { width, height } = def;
   const tiles = new Uint8Array(width * height);
   const ore = new Uint16Array(width * height);
@@ -63,7 +63,6 @@ export function loadMapDefinition(def: MapDefinition, starts: readonly MapSpawn[
     for (let x = 0; x < width; x++) tiles[y * width + x] = CHAR_TO_TERRAIN[row[x]] ?? Terrain.Water;
   }
   // Each ore tile takes the amount of the nearest field centre (integer squared distance, ties -> first field).
-  const fields = def.oreFields;
   for (let i = 0; i < tiles.length; i++) {
     if (tiles[i] !== Terrain.Ore) continue;
     const x = i % width;

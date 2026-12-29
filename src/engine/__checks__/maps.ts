@@ -16,7 +16,7 @@
 
 import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
 import { MAP_GLOBE_LOCATIONS } from '@/config/countryFacts';
-import { COUNTRY_MAP_IDS, MAP_CONTENT_DIGESTS, WORLD_MAP_ID, assignSpawns, getMapCatalogEntry, getMapDefinition, startsOf, type CountryMapId, type MapDefinition } from '@/config/maps';
+import { COUNTRY_MAP_IDS, MAP_CONTENT_DIGESTS, WORLD_MAP_ID, assignSpawns, getMapCatalogEntry, getMapDefinition, fieldsOf, startsOf, type CountryMapId, type MapDefinition } from '@/config/maps';
 import type { MapSpawn } from '@/config/maps/types';
 import { PASSABLE_MAP_TILES } from '@/config/maps/types';
 import { analyzeMapFairness, MAP_FAIRNESS_RULES, reachableFrom, validateMapDefinition } from '@/config/maps/validate';
@@ -63,6 +63,10 @@ function checkStarts(id: CountryMapId, def: MapDefinition): void {
   for (const [nations, want] of [[2, duel], [3, many], [5, many]] as const)
     if (startsOf(def, true, nations) !== want || startsOf(def, false, nations) !== def.spawns) fail(`${id}: startsOf mixes up matches between ${nations}`);
   for (const starts of new Set([duel, many])) checkPlaces(id, def, starts);
+  for (const [finalRules, nations] of [[true, 2], [false, 5], [true, 3]] as const) {
+    const poorer = fieldsOf(def, finalRules, nations).some((f, i) => f.amountPerTile !== def.oreFields[i].amountPerTile);
+    if (poorer !== (finalRules && nations > 2 && def.oreFields.some((f) => f.manyAmountPerTile !== undefined))) fail(`${id}: fieldsOf mixes up matches between ${nations}`);
+  }
   const at = (finalRules: boolean, nations: number) => {
     const sim = new Simulation({ matchId: 'STARTS', matchSeed: 1, tickRateHz: 20, inputDelayTicks: 1, mapId: id, finalRules, players: Array.from({ length: nations }, (_, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId: 'usa' as const })) });
     return sim.state.players.map((p) => `${p.spawn.x},${p.spawn.y}`).join(' ');

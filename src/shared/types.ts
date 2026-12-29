@@ -414,8 +414,11 @@ export const PARKED_HOLD_MS = 45_000;
  * 113: (loop 276) searches for a way share a budget in tiles (PATH_TILES_PER_TICK), not only in number, and whoever looked for a
  *     tile to fire from gets his way there in the same tick: of a large group sent far the last set off up to a second later.
  * 114: (loop 285) FPV drones (MatchConfig.drones, src/engine/drones.ts). Matches without the setting play as before.
+ * 115: in a war of three nations or more a wave of the computer marches past the others to where it forms up, and its aircraft fly
+ *     there first; Ruthless buys two extra harvesters there, not four; on the world map China starts elsewhere in such a war and one ore
+ *     field holds less (fieldsOf).
  */
-export const SIM_VERSION = 114;
+export const SIM_VERSION = 115;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

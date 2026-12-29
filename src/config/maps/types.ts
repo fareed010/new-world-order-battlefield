@@ -59,6 +59,8 @@ export interface MapOreField {
   tiles: number;
   /** Ore amount per tile (integer). */
   amountPerTile: number;
+  /** The same in a war of three nations or more (fieldsOf), if it must be another. */
+  manyAmountPerTile?: number;
   /** Spawn slot this field is next to, or null for contested neutral fields. */
   nearSlot: number | null;
 }

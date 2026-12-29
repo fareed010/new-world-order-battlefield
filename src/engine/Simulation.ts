@@ -173,7 +173,7 @@ import {
   UNLOAD_TICKS,
 } from './constants';
 import { enrichHomeOre, generateMap, loadMapDefinition } from './map';
-import { assignSpawns, getMapDefinition, isMapId, RANDOM_MAP_ID, startsOf } from '@/config/maps';
+import { assignSpawns, fieldsOf, getMapDefinition, isMapId, RANDOM_MAP_ID, startsOf } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Nearby } from './nearby';
 import { Drones, forecast, hashFlight, hashLaunches, type Circle, type Forecast, type HitSide } from './drones';
@@ -419,7 +419,11 @@ export class Simulation {
     // Country maps are static data; anything else (incl. unknown ids) falls back to the seeded procedural map.
     const map =
       isMapId(config.mapId) && config.mapId !== RANDOM_MAP_ID
-        ? loadMapDefinition(getMapDefinition(config.mapId), startsOf(getMapDefinition(config.mapId), config.finalRules === true, nations.length))
+        ? loadMapDefinition(
+            getMapDefinition(config.mapId),
+            startsOf(getMapDefinition(config.mapId), config.finalRules === true, nations.length),
+            fieldsOf(getMapDefinition(config.mapId), config.finalRules === true, nations.length),
+          )
         : generateMap(this.prng, MAP_WIDTH, MAP_HEIGHT);
     const n = map.width * map.height;
     this.pathfinder = new Pathfinder(map.width, map.height);

@@ -82,6 +82,7 @@ import { mayHit, plainReach, reachTo, reachToBuildings } from '@/config/reach';
 import { AIRLIFT } from '@/config/supportPowers';
 import type { UnitDefinition, WeaponDefinition } from '@/config/units';
 import { airliftRefusal, airliftUnit, landingSpot, onOwnLand } from '../airlift';
+import { MANY_NATIONS } from '@/config/maps/spawns';
 import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND, NEUTRAL_OWNER_ID, PROPOSAL_TTL } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
 import { DroneForce, isDroneTeam } from './DroneForce';
@@ -878,7 +879,9 @@ export class AIController {
     }
     // Credits not yet committed to a harvester queued in this think (two factories never share them).
     let budget = me.credits;
-    const wantHarvesters = refineries * (1 + this.profile.extraHarvestersPerRefinery) + (refineries ? (this.profile.extraHarvesters ?? 0) : 0);
+    const { extraHarvestersPerRefinery, extraHarvesters = 0, extraHarvestersAmongMany = extraHarvesters } = this.profile;
+    const many = this.sim.state.players.filter((p) => p.id !== NEUTRAL_OWNER_ID).length >= MANY_NATIONS;
+    const wantHarvesters = refineries * (1 + extraHarvestersPerRefinery) + (refineries ? (many ? extraHarvestersAmongMany : extraHarvesters) : 0);
     const { nextId, reserve } = this.reserve(me, own);
     // Credits above the reserve not yet committed in this think (SIM_VERSION 30): every unit queued
     // below spends from it, so several idle factories together cannot eat the reserve.
@@ -1501,7 +1504,7 @@ export class AIController {
         this.attackers.add(id);
         launched.add(id);
       }
-      out.push({ type: 'MOVE', unitIds: ids, target: this.centerOf(last), attackMove: true });
+      if (!(worth && this.formUp(home.slice(0, MAX_UNITS_PER_COMMAND), this.centerOf(last), out))) out.push({ type: 'MOVE', unitIds: ids, target: this.centerOf(last), attackMove: true });
       this.lastWaveTick = sim.tick;
     }
     // A Recruit partner sends no waves of its own (SIM_VERSION 49): it defends and joins its ally's fights.
@@ -1735,7 +1738,9 @@ export class AIController {
     const slowest = Math.min(...ground.map((u) => Math.max(1, sim.getUnitDef(u)?.speed ?? 1)));
     const road = Math.floor((len * S * AI_RAID_ROAD_PERCENT) / (100 * slowest));
     this.forming = { places, target, until: sim.tick + road + AI_FORM_UP_PATIENCE_TICKS };
-    for (const [id, spot] of places) out.push({ type: 'MOVE', unitIds: [id], target: spot, attackMove: true });
+    // Among many it marches past the others: attack-moving, it stopped at every nation on its road and wrecked whoever lives in the middle.
+    const past = this.manySided(sim.findPlayer(this.playerId)!);
+    for (const [id, spot] of places) out.push({ type: 'MOVE', unitIds: [id], target: spot, ...(past ? {} : { attackMove: true }) });
     return true;
   }
 
@@ -1812,7 +1817,13 @@ export class AIController {
     // Whoever is in a fight goes on with it, the others come up beside him.
     const ids = [...this.attackers].filter((id) => wave.some((u) => u.id === id && u.order !== 'attack')).sort((a, b) => a - b);
     for (const u of wave) launched.add(u.id);
-    if (ids.length) out.push({ type: 'MOVE', unitIds: ids.slice(0, MAX_UNITS_PER_COMMAND), target, attackMove: true });
+    // Among many, aircraft fly past the others to the line first, and attack from there (they are idle then, and get a target).
+    const [gather] = places.values();
+    const flying = this.manySided(this.sim.findPlayer(this.playerId)!) ? new Set(wave.filter((u) => u.layer === 'air').map((u) => u.id)) : new Set<number>();
+    const ground = ids.filter((id) => !flying.has(id)).slice(0, MAX_UNITS_PER_COMMAND);
+    const air = ids.filter((id) => flying.has(id)).slice(0, MAX_UNITS_PER_COMMAND);
+    if (ground.length) out.push({ type: 'MOVE', unitIds: ground, target, attackMove: true });
+    if (air.length) out.push({ type: 'MOVE', unitIds: air, target: gather ?? target });
   }
 
   /** Home units beyond the size of the next wave follow the one that is out, to where its foremost unit fights. */
