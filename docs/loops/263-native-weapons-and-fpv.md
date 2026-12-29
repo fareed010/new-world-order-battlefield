@@ -316,6 +316,20 @@ Saturation is the knob, not luck. At boost speed the lone drone gets past the mi
 - **What was not reached.** Two of three teams die, but so do 86 of a hundred other armed units, and the winner's teams as often as the loser's. More health for the crew (360), staying, running and shooting back were tried: 65 to 73%. A crew costs $160 instead. And even drones for nothing win only 54% at Seasoned, so price is no longer what holds them back.
 - **Equal money in drones and teams loses** against five main tanks with two rifle squads that come for the teams: every team dies and more than half of the tanks' worth still stands (`droneWorth.ts`).
 
+### A good hand (round 32)
+A stand-in player flies every launch himself, late by 200 to 300 ms, at the dearest thing in sight and into its rear where he can: `droneHand.ts` in `game/__checks__`, all five nations. Seasoned and Hard, 20 battles each a row.
+
+| | Must be | Seasoned | Hard |
+|---|---|---|---|
+| Won with drones and a few guards | 35% / 15% at most | 0 of 20 | 0 of 20 |
+| The same, with every other credit in turrets and missile posts | | 0 of 20 | 0 of 20 |
+| Launches that hit, without an army | | 23% | 23% |
+| Tanks that drones destroy in a minute, without an army | | 0.1 to 0.2 | 0.05 to 0.1 |
+
+- **With an army, he wins more often, but not by what his drones destroy.** With $7,500 to start with, where the stand-in wins about half: 57.5% without drones, 77.5% with them, and 82.5% with drones that do no damage at all (80 battles each, noise 5). The computer bought 10 air defence vehicles a battle instead of 0.5, one for each it lost, and they cannot fire at the ground. With two minutes between two of them he wins 58.8%. **That limit is not in yet:** it belongs in `AIController.airGuardWanted`.
+- **How far the first two rows can be trusted.** This player has nothing to finish a base with: drones that were nearly free, ten times as strong and hardly to be shot down held Seasoned off in one of two battles and won neither. The rows say that good flying does not save him, not that nobody could do better.
+- **Other tricks** (`droneAbuse.ts`): 200 launches at once are one a reload, each paid for. A drone looks around for 20 seconds at most. A crew aboard a hovercraft launches nothing, but may board while its drone flies. The enemy, or a seat without the army, gets at neither crew nor drone. A harvester ($1,400) falls to two hits in the rear ($170), a building costs about what it is worth.
+
 ### World Crisis
 - **Chair:** Ground Forces trains the team at an Army Base or Forward Base. Everybody may mark targets as today. Long-range drones (LUCAS, Shahed 136) stay flights of the Air chair.
 - **Targets:** vehicles, launchers, air defence, garrisons, boats near the shore. Not capitals, oil terminals or anything in a neutral state.

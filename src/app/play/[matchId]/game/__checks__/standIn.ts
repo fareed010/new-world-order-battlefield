@@ -23,6 +23,7 @@ import { NEW_BATTLE, PLAYABLE_COUNTRY_IDS, techRule, type TechRule } from '@/con
 import type { SkirmishBot } from '@/engine';
 import { campaignSetup } from '@/lib/campaign';
 import { createSkirmish } from '@/lib/skirmish';
+import type { GameController } from '../controller';
 import { Panel } from './panel';
 import { TICK_RATE_HZ, isAIDifficultyId, type CountryId, type MatchConfig } from '@/shared/types';
 
@@ -35,7 +36,7 @@ const AFTERMATH_S = 240;
 /** Where the goal is to hold buildings it presses Send army once the panel says to take them, and again this long after. */
 const PARTY_AGAIN_S = 60;
 
-interface Battle {
+export interface Battle {
   mapId: string;
   seed: number;
   nation: string;
@@ -113,7 +114,18 @@ function duel(b: Battle): Seats {
   };
 }
 
-export async function playOrders(b: Battle): Promise<StandInResult> {
+/** What another check adds to the stand-in (droneHand.ts). */
+export interface Aid {
+  rules: Partial<MatchConfig>;
+  /** Game time between two looks at the battle. */
+  frameMs: number;
+  /** Buttons that this player never presses. */
+  leaves(label: string): boolean;
+  /** Once, before the battle, and then after every frame. */
+  begin(seat: { ctrl: GameController; me: string; issue(cmd: unknown): boolean; place(): void }): () => void;
+}
+
+export async function playOrders(b: Battle, aid?: Aid): Promise<StandInResult> {
   const g = globalThis as unknown as Record<string, unknown>;
   g.window ??= globalThis;
   g.addEventListener ??= () => undefined;
@@ -127,6 +139,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
   const { config, bots, playerId: me } = op ? campaignBattle(op, b) : duel(b);
   for (const key of b.without) Reflect.deleteProperty(config, key);
   for (const key of b.added) config[key] = true;
+  Object.assign(config, aid?.rules);
   const ctrl = new GameController(config, me, bots);
   const inside = ctrl as unknown as { frame(now: number): void; phone: { matches: boolean }; placement: { typeId: string; suggest: { x: number; y: number } | null } | null; issue(c: unknown): boolean };
   inside.phone = { matches: false };
@@ -169,13 +182,15 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
     out.sent.push(log);
     watched.push({ log, ids: army.map((e) => e.id), buildings: standing(), until: clock + AFTERMATH_S * 1000 });
   };
+  const help = aid?.begin({ ctrl, me, issue: (cmd) => inside.issue(cmd), place });
   let next = 6 * 1000 + clock;
   let scouted = -Infinity;
   let sent = -Infinity;
   const last = b.minutes * 60 * TICK_RATE_HZ;
   while (sim.state.phase !== 'finished' && sim.tick < last) {
-    clock += FRAME_MS;
+    clock += aid?.frameMs ?? FRAME_MS;
     inside.frame(clock);
+    help?.();
     judge(false);
     if (sim.tick % 2400 === 0 || sim.tick % 2400 === 1) {
       const k = Math.floor(sim.tick / 2400);
@@ -189,7 +204,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
     const hud = ctrl.buildHudSnapshot();
     const of = (type: string) => hud.unitGroups.filter((u) => u.producerType === type).flatMap((u) => u.units);
     const goal = goalOrder(sim.objectiveStatus);
-    const buttons = panel.look({
+    const all = panel.look({
       ...hud,
       units: hud.unitGroups.flatMap((u) => u.units),
       factoryUnits: of('war_factory'),
@@ -217,6 +232,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
       onSellSpare: (id: string) => ctrl.sellSpare(id),
       onNextStructure: (id: string | null) => { asked = id; },
     });
+    const buttons = aid ? all.filter((x) => !aid.leaves(x.label)) : all;
     ctrl.setRepeatGoal(asked, null);
     const site = nextGoalSite(sim, me);
     if (site && goal && panel.words.includes(goal.text) && clock - sent > PARTY_AGAIN_S * 1000) {

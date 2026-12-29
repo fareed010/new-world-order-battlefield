@@ -256,7 +256,8 @@ Before a release, follow that checklist.
   How a computer player uses them is in `src/engine/ai/DroneForce.ts`, its numbers in `src/config/ai.ts` (`AI_DRONES`). `npx tsx src/engine/__checks__/droneMatches.ts --table --seed=<a new one> --jobs=3` plays about 3,400 whole matches
   and prints everything that must come out beside its bounds: losses by worth and by number, what a launch and a team bring back, arrival, dead teams, who wins with drones against without, and what the switch does to
   each nation. `--play=both,one,nations`, `--levels=` and `--matches=` take a part of it; `--why` says how teams die and drones miss. Tune on some seeds, judge on others. `droneWorth.ts` keeps what equal money and one
-  launch do; `droneAi.ts` keeps the rules of the orders. The one Field order about the first enemy drone is `game/droneLesson.ts`.
+  launch do; `droneAi.ts` keeps the rules of the orders. `droneAbuse.ts` keeps what tricks do not bring, and `droneHand.ts` in
+  `game/__checks__` lets a stand-in fly every launch by hand in whole battles (its flags are in its head). The one Field order about the first enemy drone is `game/droneLesson.ts`.
 - **A nation's own weapon** (`nativeArms`): `russia` is the example. Its name, numbers, `trait` and `plural` go into the nation's file in `src/config/arsenal`, its sound, shot and
   silhouette into the nation's block in the file of its slot in `src/app/arsenal` (`foot`, `tracks`, `wheels`, `guards`, `air`, `sea`), where whatever is left out stays common; `at` is a second gun
   against one class of target, `every` gives it only one shot in so many. A `report` takes a sound and its rate, a dry end (`cutS`), what follows it (`then`), and with `each` one take for every round of the `shot`: picture and sound share
