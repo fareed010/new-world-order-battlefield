@@ -5,10 +5,11 @@
  * `--press=air` plays that chair on one side as a newcomer who does nothing but take the lit next step (the Z key) every 4 seconds.
  * Beside who wins it reports what the strikes went to, what air defence stopped, whether a carrier was hit, and, with `--press`,
  * how much of the time that chair had a step lit, and how much of it it only waited, for money or for something else.
+ * `--drones` plays with FPV drones and says how they ended, what they hit and what share of the losses they caused.
  * `--train=light_tank:heavy_tank` has both bots train the second type whenever they would the first: for what their own programs never buy.
  * `--alike=missile_boat,sam_point` or `--alike=all` gives both sides the common numbers in these pairs of SIDE_NUMBERS: what a pair is worth, on the same seeds.
  * `--check` fails unless the match ran and the bots fought; with 40 matches or more also when strikes pile up on one base, no
- * carrier is ever hit, or an aim that is often chosen is never reached, and with `--press` when nothing is lit for half a minute; `--each` prints every match.
+ * carrier is ever hit, or an aim that is often chosen is never reached, and with `--press` when there is nothing to do for half a minute; `--each` prints every match.
  */
 import { spawn } from 'node:child_process';
 import { AIMS, AIM_COUNT_FROM_TICK, LANE_WEIGHTS, CHAIR_DEFENCE, CHAIR_KEYS, CHAIR_ORDER, FLIGHTS, OP_IDS, PEOPLE_PER_SIDE, SIDE_NUMBERS, THEATRE_STRUCTURES, TIME_LIMIT_TICKS, WILL_CAUSES, chairIndex, getTheatre, matchConfigFor, type ChairKey, type FlightKind } from '../src/config/theatre';
@@ -58,13 +59,17 @@ interface Result {
   carrier: number;
   /** By neighbour: the side that used its bases at the end, or -1. */
   camps: Record<string, number>;
-  /** With `--press`: looks at the chair, those with a decision of its own lit, and the longest wait without any step in ticks. */
+  /** With `--press`: looks at the chair, those with a decision of its own lit, and the longest time with nothing to do, in ticks: no step at all, or one that only says what it waits for. */
   lit: [number, number, number];
   steps: Record<string, number>;
   /** With `--press`: looks at which the chair only waited, and those of them at which it was for money. */
   waits: [number, number];
+  /** With `--press`: what stood there while there was nothing to do, by its first words. */
+  idle: Record<string, number>;
   /** By side: units of each type that came after the start, trained or sent by the homeland. */
   came: Record<string, number>[];
+  /** By side, with `--drones`: how its FPV drones ended, the worth of what it lost to theirs, and of all that it lost; all by what it lost of its health. `units`: the same without bases, which are mended. */
+  fpv: { ends: Record<string, number>; hit: Record<string, number>; lost: number; all: number; units: [number, number] }[];
   /** By side: when it reached 'strait', or -1. */
   strait: number[];
   /** By side: looks at the Defence purse after minute three, and those at which it could pay for the cheapest battery. */
@@ -93,6 +98,7 @@ const PRESS_TICKS = 80;
   const rows = Object.values(SIDE_NUMBERS).flatMap((row) => (row ? [row.units, row.structures] : [])) as Record<string, unknown>[];
   for (const row of rows) for (const id of Object.keys(row)) if (alike.includes('all') || alike.includes(id)) delete row[id];
 }
+const DRONES = has('drones');
 const [TRAIN_FOR, TRAIN] = arg('train', '').split(':');
 const LOOK_TICKS = 20;
 /** So many munitions in a match are an attack on a carrier and no stray shot. */
@@ -119,6 +125,8 @@ const FLEET_TICKS: readonly number[] = [8_400, 14_400];
 const FLEET_LEAST = 2;
 /** `--check`: no bot stays longer with an aim that does not come nearer while another would count. */
 const STALL_TICKS = 2_400;
+/** `--check --press`: a chair has nothing to do for less than this much of the time. */
+const WAITS_MOST_PCT = 15;
 /** `--check --press`: a chair has a decision of its own, no request and no waiting, for this much of the time. */
 const LIT_LEAST_PCT = 35;
 const THEATRE = arg('theatre', 'gulf') as TheatreId;
@@ -134,6 +142,7 @@ function play(seed: number, weak: number): Result {
     inputDelayTicks: 4,
     // A person who does nothing keeps the chair from the bot.
     people: weak >= 0 ? [{ id: 'nobody', name: 'Nobody', countryId: def.sides[weak].countryId, chairs: idle }] : [],
+    ...(DRONES && { drones: true }),
     vacantIds: def.sides.map((q, i) => Array.from({ length: PEOPLE_PER_SIDE - (i === weak ? 1 : 0) }, (_, k) => `v-${q.countryId}-${k}`)) as [string[], string[]],
   });
   const sim = new Simulation(config);
@@ -166,7 +175,11 @@ function play(seed: number, weak: number): Result {
   const lit: Result['lit'] = [0, 0, 0];
   const steps: Result['steps'] = {};
   const waits: Result['waits'] = [0, 0];
+  const idleAt: Result['idle'] = {};
   const came: Result['came'] = [{}, {}];
+  const fpv: Result['fpv'] = [0, 1].map(() => ({ ends: {}, hit: {}, lost: 0, all: 0, units: [0, 0] }));
+  /** All that stood a tick ago: whose it was and what it is worth. */
+  let stood = new Map<number, { side: number; worth: number; hp: number; unit: boolean }>();
   const known = new Set(sim.state.entities.map((e) => e.id));
   const strait = [-1, -1];
   const purse: Result['purse'] = [[0, 0], [0, 0]];
@@ -188,8 +201,12 @@ function play(seed: number, weak: number): Result {
         waits[0]++;
         if (/\$[\d,]+ of \$|Money comes in/.test(step.text)) waits[1]++;
       }
-      if (step) since = tick;
-      else lit[2] = Math.max(lit[2], tick - since);
+      if (step && !step.wait) since = tick;
+      else {
+        lit[2] = Math.max(lit[2], tick - since);
+        const what = step ? step.text.replace(/[$\d].*/, '').split(' ').slice(0, 3).join(' ') : 'nothing';
+        idleAt[what] = (idleAt[what] ?? 0) + 1;
+      }
       if (step && tick % PRESS_TICKS === 0) {
         const what = step.text.split(' ').slice(0, 2).join(' ');
         steps[what] = (steps[what] ?? 0) + 1;
@@ -201,6 +218,34 @@ function play(seed: number, weak: number): Result {
     sim.step(TRAIN ? all.map((c) => (c.type === 'BUILD_UNIT' && c.unitTypeId === TRAIN_FOR ? { ...c, unitTypeId: TRAIN } : c)) : all);
     bots.afterStep(tick);
     desk?.afterStep(true, 20);
+    if (DRONES) {
+      const stands: typeof stood = new Map();
+      const struck = new Set<number>();
+      for (const e of sim.state.entities) {
+        const side = sim.state.players.findIndex((p) => p.id === e.ownerId);
+        if (side < 0) continue;
+        if (!e.flight) {
+          if (e.hp > 0) stands.set(e.id, { side, worth: ((e.kind === 'unit' ? sim.getUnitDef(e)?.cost : sim.getStructureDef(e)?.cost) ?? 0) / e.maxHp, hp: e.hp, unit: e.kind === 'unit' });
+          continue;
+        }
+        const { end } = e.flight;
+        if (end?.tick !== sim.state.tick) continue;
+        fpv[side].ends[end.why] = (fpv[side].ends[end.why] ?? 0) + 1;
+        if (end.why !== 'hit' || end.otherId === undefined) continue;
+        struck.add(end.otherId);
+        const what = sim.getEntity(end.otherId)?.typeId ?? 'gone';
+        fpv[side].hit[what] = (fpv[side].hit[what] ?? 0) + 1;
+      }
+      for (const [id, { side, worth, hp, unit }] of stood) {
+        const harm = Math.max(0, hp - (stands.get(id)?.hp ?? 0)) * worth;
+        fpv[side].all += harm;
+        if (struck.has(id)) fpv[side].lost += harm;
+        if (!unit) continue;
+        fpv[side].units[1] += harm;
+        if (struck.has(id)) fpv[side].units[0] += harm;
+      }
+      stood = stands;
+    }
     if (tick % LOOK_TICKS === 0) {
       for (const side of [0, 1]) {
         const v = sim.theatreView(sim.state.players[side].id)!;
@@ -290,7 +335,9 @@ function play(seed: number, weak: number): Result {
     lit,
     steps,
     waits,
+    idle: idleAt,
     came,
+    fpv,
     strait,
     purse,
     pace: Array.from(pace, (n) => n ?? 0),
@@ -365,6 +412,11 @@ function report(results: readonly Result[]): void {
   const earliest = AIM_COUNT_FROM_TICK + AIMS.strait.ticks + EARLY_TICKS;
   const fell = names.map((_, i) => full.filter((r) => r.strait[i] >= 0));
   const early = full.filter((r) => r.strait.some((t) => t >= 0 && t <= earliest));
+  if (DRONES)
+    names.forEach((n, i) => {
+      const kinds = (pick: (r: Result) => Record<string, number>) => [...new Set(results.flatMap((r) => Object.keys(pick(r))))].map((k) => [k, sum(results, (r) => pick(r)[k] ?? 0) / results.length] as const).sort((a, b) => b[1] - a[1]).map(([k, m]) => `${m.toFixed(1)} ${k}`).join(', ');
+      console.log(`  ${n}, FPV drones a match: ${kinds((r) => r.fpv[i].ends)}; hit: ${kinds((r) => r.fpv[i].hit)}; ${pct(sum(results, (r) => r.fpv[i].lost), sum(results, (r) => r.fpv[i].all))} of its own losses by worth were to theirs, ${pct(sum(results, (r) => r.fpv[i].units[0]), sum(results, (r) => r.fpv[i].units[1]))} of its units'`);
+    });
   names.forEach((n, i) => {
     const types = [...new Set(results.flatMap((r) => Object.keys(r.came[i])))].map((t) => [t, sum(results, (r) => r.came[i][t] ?? 0) / results.length] as const).sort((a, b) => b[1] - a[1]);
     console.log(`  ${n} got after the start, a match: ${types.map(([t, k]) => `${k.toFixed(1)} ${t}`).join(', ')}`);
@@ -388,7 +440,7 @@ function report(results: readonly Result[]): void {
       names.forEach((n, i) => {
         const own = weak.filter((r) => r.weak === i);
         const steps = [...new Set(own.flatMap((r) => Object.keys(r.steps)))].map((k) => [k, sum(own, (r) => r.steps[k] ?? 0)] as const).sort((a, b) => b[1] - a[1]);
-        console.log(`  ${n}, ${PRESS}: a decision of its own was lit ${pct(sum(own, (r) => r.lit[1]), sum(own, (r) => r.lit[0]))} of the time, it only waited ${pct(sum(own, (r) => r.waits[0]), sum(own, (r) => r.lit[0]))} (for money ${pct(sum(own, (r) => r.waits[1]), sum(own, (r) => r.lit[0]))}), the longest time with no line at all was ${Math.round(Math.max(0, ...own.map((r) => r.lit[2])) / 20)} s; pressed a match: ${steps.slice(0, 12).map(([k, m]) => `${k} ${(m / Math.max(1, own.length)).toFixed(1)}`).join(', ')}`);
+        console.log(`  ${n}, ${PRESS}: a decision of its own was lit ${pct(sum(own, (r) => r.lit[1]), sum(own, (r) => r.lit[0]))} of the time, it only waited ${pct(sum(own, (r) => r.waits[0]), sum(own, (r) => r.lit[0]))} (for money ${pct(sum(own, (r) => r.waits[1]), sum(own, (r) => r.lit[0]))}), the longest time with nothing to do was ${Math.round(Math.max(0, ...own.map((r) => r.lit[2])) / 20)} s; it waited with: ${[...new Set(own.flatMap((r) => Object.keys(r.idle)))].map((k) => [k, sum(own, (r) => r.idle[k] ?? 0)] as const).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, m]) => `${k} ${pct(m, sum(own, (r) => r.lit[0]))}`).join(', ')}; pressed a match: ${steps.slice(0, 12).map(([k, m]) => `${k} ${(m / Math.max(1, own.length)).toFixed(1)}`).join(', ')}`);
       });
   }
   if (has('check')) {
@@ -397,6 +449,7 @@ function report(results: readonly Result[]): void {
     for (const [i, n] of names.entries()) if (full.some((r) => r.stalled[i] > STALL_TICKS)) wrong.push(`${n} stayed with an aim that stood still for more than ${STALL_TICKS / 20} s while another would have counted`);
     if (PRESS && results.some((r) => r.weak >= 0) && full.length >= 6) for (const [i, n] of names.entries()) {
       const own = full.filter((r) => r.weak === i);
+      if (sum(own, (r) => r.waits[0]) * 100 >= sum(own, (r) => r.lit[0]) * WAITS_MOST_PCT) wrong.push(`${n}, ${PRESS}: it only waited for ${WAITS_MOST_PCT}% of the time or more`);
       if (sum(own, (r) => r.lit[1]) * 100 < sum(own, (r) => r.lit[0]) * LIT_LEAST_PCT) wrong.push(`${n}, ${PRESS}: a decision of its own was lit less than ${LIT_LEAST_PCT}% of the time`);
     }
     // Shares of a handful of matches say nothing.
@@ -413,7 +466,7 @@ function report(results: readonly Result[]): void {
       for (const [i, n] of names.entries()) if (sum(full, (r) => r.purse[i][1]) * 100 < sum(full, (r) => r.purse[i][0]) * PURSE_LEAST_PCT) wrong.push(`the Defence Minister of ${n} could pay for a battery less than ${PURSE_LEAST_PCT}% of the time`);
       for (const [i, n] of names.entries()) if (full.filter((r) => r.winner === i).length * 100 < full.length * LEAST_WINS_PCT) wrong.push(`${n} won too few`);
     }
-    if (PRESS && results.some((r) => r.weak >= 0 && r.ticks > 12_000 && r.lit[2] > LONGEST_WAIT_TICKS)) wrong.push(`nothing was lit for more than ${LONGEST_WAIT_TICKS / 20} s`);
+    if (PRESS && results.some((r) => r.weak >= 0 && r.ticks > 12_000 && r.lit[2] > LONGEST_WAIT_TICKS)) wrong.push(`${PRESS}: nothing to do for more than ${LONGEST_WAIT_TICKS / 20} s at a time`);
     if (wrong.length) {
       console.error(`FAIL: crisis: ${wrong.join('; ')}`);
       process.exit(1);

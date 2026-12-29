@@ -15,7 +15,7 @@ import { drawDroneMarks } from '../droneMarks';
 import { gridToScreen, type Camera } from '../iso';
 import { mapWord } from '../keepOut';
 import { droneLine } from '../results';
-import { DroneWatch, answers, calledBy, dronesHud, endWords, fallsInside, forecastWords, readyTeams, teamHint, type DroneNews } from '../droneDesk';
+import { DroneWatch, answers, calledBy, droneScene, dronesHud, endWords, fallsInside, forecastWords, readyTeams, teamHint, type DroneNews } from '../droneDesk';
 
 const priceOf = (nation: PlayableCountryId): number => getCountryTechTree(nation, null, { ...NEW_MATCH_RULES, drones: true }).units[DRONE_TEAM.id].weapon!.sends!.cost;
 
@@ -72,6 +72,12 @@ assert.deepEqual(
   assert.deepEqual(teams.map((e) => e.id), [far.id, near.id]);
   assert.equal(answers(f.sim, teams, t)?.team.id, near.id, 'the team far away answers');
   assert.equal(answers(f.sim, [far], t)?.forecast.says, 'far');
+  assert.equal(droneScene(f.sim, 'n-0', any)?.id, answers(f.sim, teams, t)?.forecast.says === 'through' ? t.id : far.id, 'the list shows no ground where a drone can be sent');
+  const close = f.put('b', 'harvester', 28, 32);
+  for (let i = 0; i < 10; i++) f.step();
+  assert.equal(droneScene(f.sim, 'n-0', any)?.id, close.id, 'the list shows another enemy than the nearest');
+  close.hp = 0;
+  assert.equal(droneScene(f.sim, 'n-0', () => false), null);
   assert.deepEqual([dronesHud(f.sim, 'n-0', any, false)?.ready, dronesHud(f.sim, 'n-0', any, false)?.all], [2, 2]);
   assert.equal(dronesHud(f.sim, 'n-0', () => false, false), null, 'a seat without the duty has the button');
   f.a.credits = 0;

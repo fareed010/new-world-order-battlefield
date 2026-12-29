@@ -1066,6 +1066,8 @@ export interface CountryTechTree {
   startingUnits: readonly StartingUnit[];
   /** World Crisis: what each kind of base produces, instead of UnitDefinition.producedBy (theatreTechTree). */
   builds?: Readonly<Record<StructureTypeId, readonly UnitTypeId[]>>;
+  /** The same where such a base stands in a state that opened it. */
+  buildsAbroad?: Readonly<Record<StructureTypeId, readonly UnitTypeId[]>>;
 }
 
 /** The settings of a match (MatchConfig) that change what a nation builds. */
@@ -1260,7 +1262,7 @@ export function commonUnits(ids: readonly UnitTypeId[]): Record<UnitTypeId, Reso
   );
 }
 
-const armedAgainstDrones = <U extends { description: string }>(u: U, { gun, jamsTiles, says }: AgainstDrones = {}): U => ({
+export const armedAgainstDrones = <U extends { description: string }>(u: U, { gun, jamsTiles, says }: AgainstDrones = {}): U => ({
   ...u, ...(gun && { droneGun: gun }), ...(jamsTiles !== undefined && { jamsTiles }), ...(says !== undefined && { description: `${u.description} ${says}` }),
 });
 

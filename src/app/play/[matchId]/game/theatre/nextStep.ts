@@ -27,9 +27,10 @@ import { harmTo, planAttack, raidOdds, raidWay, slowed } from './preview';
 import { countOf, flightWords, defendersAt, distance, foeWords, isDown, lacksMoney, launchers, middleOf, money, nameOf, nearWords, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe, inSentence } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
-import { coverOf, isBare, spotBeside, type Cover } from './cover';
+import { WORTH, coverOf, isBare, spotBeside, worthCovering, type Cover } from './cover';
 import { blowComing, comingBack, loadedIn, mending, savedIn } from './waits';
 import { isFresh, raisedShares } from './funds';
+import { meanwhile } from './meanwhile';
 import { withBusy } from '../known';
 import { counters, dealTerms, dealTitle, describe, fitShips, march, service, wishStep, wishes, type Wish } from './advice';
 
@@ -40,6 +41,8 @@ export interface NextStep {
   card?: string;
   /** Nothing to order now: this is what the chair waits for, and no button. */
   wait?: boolean;
+  /** A free act stands in for a wait: the card that is saved for. */
+  saves?: string;
 }
 
 const step = (text: string, cmd: LocalCommand, card?: string, said?: string): NextStep => ({ text, act: { do: 'command', cmds: [cmd], said }, card });
@@ -55,7 +58,6 @@ export interface Aimed {
 }
 
 /** What is worth hitting first: what launches, then what sees and guards, then the rest. */
-const WORTH: Readonly<Record<string, number>> = { carrier: 95, missile_garrison: 90, air_base: 80, ballistic_launcher: 78, cruise_launcher: 75, drone_launcher: 72, forward_base: 60, destroyer: 45, submarine: 40, missile_boat: 20, early_radar: 70, naval_base: 60, fleet_anchorage: 60, command_centre: 55, oil_terminal: 40, sam_medium: 35, sam_point: 25, army_base: 30, sam_long: 20 };
 
 /** The enemy's known bases, ships and launchers, the best target first: by the aim, by what guards them, and how near they are. */
 export function targetsOf(c: Crisis): { e: Foe; guards: number; score: number }[] {
@@ -149,8 +151,8 @@ function freeStep(c: Crisis, think: (ctx: ChairContext) => void): NextStep | nul
 function fromBot(c: Crisis, think: (ctx: ChairContext) => void, not: readonly LocalCommand['type'][] = []): NextStep | null {
   for (const o of botOrders(c, think)) {
     if (isFree(o)) continue;
-    // Strikes are weighed for a person by attack(): no wave of one or two.
-    const said = not.includes(o.type) || (o.type === 'LAUNCH' && FLIGHTS[o.weapon].damage > 0) ? null : describe(c, o);
+    // Strikes are weighed for a person by attack(): no wave of one or two; a rescue by special(): a bot dares more.
+    const said = not.includes(o.type) || (o.type === 'RUN_OP' && o.op === 'rescue') || (o.type === 'LAUNCH' && FLIGHTS[o.weapon].damage > 0) ? null : describe(c, o);
     if (said && refusal(c, o as TheatreOrder) === null) return step(said.text, o, cardOf(c.chair, said.card ?? null)?.id);
   }
   return null;
@@ -331,12 +333,11 @@ function give(c: Crisis, chair: number, amount: number, why: string): NextStep |
 }
 
 /** A base worth striking that nothing guards, and a Defence Minister who cannot pay for a battery there. */
-const COVER_WORTH = 55;
 function coverGift(c: Crisis): NextStep | null {
   const price = c.sim.findPlayer(c.nationId)?.techTree.structures.sam_medium?.cost ?? 0;
   const lacks = Math.ceil((price - purseOf(c, CHAIR_DEFENCE)) / GRANT_MIN) * GRANT_MIN;
   if (lacks <= 0 || lacks > c.view.treasury) return null;
-  const bare = c.own.filter((e) => e.kind === 'structure' && (WORTH[e.typeId] ?? 0) >= COVER_WORTH && isBare(c, e)).sort((a, b) => WORTH[b.typeId] - WORTH[a.typeId] || a.id - b.id)[0];
+  const bare = worthCovering(c);
   return bare ? give(c, CHAIR_DEFENCE, lacks, `${nameOf(c, bare)} has no cover`) : null;
 }
 
@@ -801,5 +802,12 @@ const STEPS: Readonly<Record<number, (c: Crisis, hold: Aimed | null, goal: strin
   [CHAIR_INTEL]: intel,
 };
 
-/** What this chair should do now, or null when waiting is right. `hold`: the target offered a moment ago is offered on while it can be struck. `goal`: the card the chair saves for. */
-export const nextStep = (c: Crisis, hold: Aimed | null = null, goal: string | null = null): NextStep | null => (chairIndex(c.chair) < 0 || c.sim.state.phase !== 'running' ? null : (STEPS[c.chair]?.(c, hold, goal) ?? saving(c, goal) ?? held(c)));
+/** The chair's own work, or what it waits for. */
+export const ownStep = (c: Crisis, hold: Aimed | null = null, goal: string | null = null): NextStep | null => (chairIndex(c.chair) < 0 || c.sim.state.phase !== 'running' ? null : (STEPS[c.chair]?.(c, hold, goal) ?? saving(c, goal) ?? held(c)));
+/** What this chair should do now. `hold`: the target offered a moment ago is offered on while it can be struck. `goal`: the card the chair saves for. */
+export const nextStep = (c: Crisis, hold: Aimed | null = null, goal: string | null = null): NextStep | null => orMeanwhile(c, ownStep(c, hold, goal));
+/** Whoever only waits gets something that helps now, if there is anything. */
+function orMeanwhile(c: Crisis, s: NextStep | null): NextStep | null {
+  const free = s?.wait ? meanwhile(c) : null;
+  return free ? { ...free, ...(s?.card && { saves: s.card }) } : s;
+}

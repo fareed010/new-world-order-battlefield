@@ -49,6 +49,10 @@ export type Act =
   | { do: 'look'; at: TilePos; ids?: number[] }
   /** The Navy's money goes to new ships before damaged ones, or the other way round. */
   | { do: 'ships_first'; on: boolean }
+  /** Into the seat of this unit. */
+  | { do: 'ride'; id: number }
+  /** The next click on an enemy sends an FPV drone. */
+  | { do: 'drones' }
   | { do: 'mute'; name: string; seatId: string }
   | { do: 'remove'; name: string; seatId: string }
   | { do: 'why'; text: string };

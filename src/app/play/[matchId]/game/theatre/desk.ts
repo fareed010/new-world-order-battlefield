@@ -13,6 +13,7 @@ import { FundsMemory } from './funds';
 import { Posts } from './posts';
 import { berthFor, mending, yardOf } from './waits';
 import { SteadyStep } from './steady';
+import type { DroneTally } from '../droneDesk';
 import { WillToll } from './toll';
 import { MAP_MARKS, type MapMark, type PlayerId, type TilePos } from '@/shared/types';
 import type { QuickId } from '@/shared/talk';
@@ -51,6 +52,10 @@ export interface DeskHost {
   look(): TilePos;
   /** Shows a place, and selects what is there. */
   goTo(at: TilePos, ids?: readonly number[]): void;
+  /** Puts the player into this unit. */
+  ride?(id: number): void;
+  /** FPV drones: the next click on an enemy sends one; what became of those of this nation. */
+  drones?: { aim(): void; tally(): DroneTally };
   /** Asks the relay to take somebody out of the war. */
   remove(seatId: PlayerId): void;
   /** Somebody spoke, or somebody wants an answer. */
@@ -239,7 +244,7 @@ export class CrisisDesk {
     const key = `${tick}/${this.chair}/${this.roles}/${look.x}/${look.y}/${weapon ?? ''}/${this.shipsFirst}`;
     if (this.shown?.key !== key) {
       const at = crisisFor(this.host.sim, this.host.seatId, this.chair, look);
-      this.shown = at && { key, at: { ...at, weapon, posted: this.guards.held(at), funds: this.funds, shipsFirst: this.shipsFirst } };
+      this.shown = at && { key, at: { ...at, weapon, posted: this.guards.held(at), funds: this.funds, shipsFirst: this.shipsFirst, drones: this.host.drones?.tally() } };
     }
     return this.shown?.at ?? null;
   }
@@ -369,6 +374,16 @@ export class CrisisDesk {
       }
       case 'look':
         this.host.goTo(act.at, act.ids);
+        return true;
+      case 'ride':
+        this.setPanel(null);
+        this.disarm();
+        this.host.ride?.(act.id);
+        return true;
+      case 'drones':
+        this.setPanel(null);
+        this.disarm();
+        this.host.drones?.aim();
         return true;
       case 'ships_first':
         return this.putFirst(act.on);

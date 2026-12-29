@@ -20,7 +20,11 @@ export function nearest<T extends Readonly<TilePos>>(from: Readonly<TilePos>, li
 }
 
 export const isUp = (e: Entity): boolean => e.complete && e.hp > 0 && !isDown(e);
-export const own = ({ sim, nationId }: ChairContext): Entity[] => sim.state.entities.filter((e) => e.ownerId === nationId && e.hp > 0 && e.transportId === null);
+/** The one look at all that exists: only the two questions below may ask it. */
+const living = ({ sim }: ChairContext, which: (e: Entity) => boolean): Entity[] => sim.state.entities.filter((e) => e.hp > 0 && e.transportId === null && which(e));
+export const own = (ctx: ChairContext): Entity[] => living(ctx, (e) => e.ownerId === ctx.nationId);
+/** Hostile units, bases and FPV drones that the side sees now. */
+export const seenEnemies = (ctx: ChairContext): Entity[] => living(ctx, (e) => ctx.sim.isHostile(ctx.nationId, e.ownerId) && ctx.sim.canSee(ctx.nationId, e));
 export const idle = (e: Entity): boolean => e.order === 'idle' && !e.drive;
 
 /** A live request to this chair. `since`: only one that came after this tick, because what was done then answered the others. */

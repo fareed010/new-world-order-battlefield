@@ -36,7 +36,8 @@ export class SteadyStep {
     const { held } = this;
     const hold = held && held.chair === c.chair && c.view.tick - held.since < HOLD_TICKS ? held : null;
     const fresh = nextStep(c, hold && aimedAt(hold.step), this.goal?.chair === c.chair ? this.goal.card : null);
-    if (fresh?.wait && fresh.card) this.goal = { chair: c.chair, card: fresh.card };
+    const goal = fresh?.saves ?? (fresh?.wait ? fresh.card : undefined);
+    if (goal) this.goal = { chair: c.chair, card: goal };
     const key = fresh && keyOf(fresh);
     if (this.taken && c.view.tick - this.taken.tick < TAKEN_TICKS && key === this.taken.key) {
       this.held = null;

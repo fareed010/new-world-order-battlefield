@@ -5,6 +5,7 @@ import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { compareCommands, type GameCommand } from '@/shared/types';
 import { gateCommand } from '../../roleGate';
 import { CrisisDesk } from '../desk';
+import { ownStep } from '../nextStep';
 import { purseOf } from '../view';
 
 let passed = 0;
@@ -32,7 +33,7 @@ function table(side: 0 | 1, chair: number, seed: number) {
   let seq = 0;
   let look = { x: 0, y: 0 };
   const nation = sim.nationOfSeat('me')!.id;
-  const desk = new CrisisDesk({ sim, seatId: 'me', issue: (cmd) => gateCommand(sim, 'me', nation, cmd) === null && queue.push(cmd) > 0, notice: () => {}, refuse: () => {}, place: () => {}, look: () => look, goTo: () => {}, remove: () => {}, cue: () => {} });
+  const desk = new CrisisDesk({ sim, seatId: 'me', issue: (cmd) => gateCommand(sim, 'me', nation, cmd) === null && queue.push(cmd) > 0, notice: () => {}, refuse: () => {}, place: () => {}, look: () => look, goTo: (at) => void (look = at), remove: () => {}, cue: () => {} });
   look = desk.home() ?? look;
   const step = () => {
     const tick = sim.state.tick + 1;
@@ -62,7 +63,9 @@ for (const side of [0, 1] as const)
         t.step();
         const tick = t.sim.state.tick;
         if (tick % LOOK) continue;
-        const next = t.desk.hud()?.next;
+        const lit = t.desk.hud()?.next;
+        // A free act may stand over the wait: what is told once it is done has to be right all the same.
+        const next = ownStep(t.desk.now()!);
         const purse = purseOf(t.desk.now()!, chair);
         const saving = !!next?.wait && /\$[\d,]+ of \$/.test(next.text);
         if (next?.wait) check(hasEnd(next.text), `${who}, ${tick / 20} s: waits without an end: "${next.text}"`);
@@ -84,7 +87,7 @@ for (const side of [0, 1] as const)
         const m = next?.wait ? /^(.* again) in (\d+) s$|^(More .*|The next .*) in (\d+) s$/.exec(next.text) : null;
         const words = m && (m[1] ?? m[3]);
         if (m && words && !due.some((d) => d.text === words)) due.push({ text: words, at: tick + Number(m[2] ?? m[4]) * 20 + 40 });
-        if (tick % PRESS || !next || next.wait) continue;
+        if (tick % PRESS || !lit || lit.wait) continue;
         const from = t.queue.length;
         t.desk.doNext();
         t.desk.disarm();

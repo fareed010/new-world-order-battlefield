@@ -4,6 +4,7 @@ import type { EntityId, TilePos, UnitTypeId } from '@/shared/types';
 import { isTerrainNavigable, type Entity } from '../../types';
 import { asked, build, distSq, idle, isOpen, near, nearest, own, seaNear, stateOf, tileOf } from './field';
 import { may } from './court';
+import { huntCrews, isTeam, thinkDrones } from './drones';
 import type { ChairContext } from './index';
 
 const GUARDS = 2;
@@ -35,7 +36,7 @@ export function thinkGround(ctx: ChairContext): void {
   const { sim, view, plan } = ctx;
   const mine = own(ctx);
   const posts = sim.state.entities.filter((e) => e.typeId === 'sea_post').map((e) => ({ ...tileOf(e), mine: e.ownerId === ctx.nationId, id: e.id }));
-  const troops = mine.filter((e) => e.kind === 'unit' && !e.naval && e.layer === 'ground' && !e.load);
+  const troops = mine.filter((e) => e.kind === 'unit' && !e.naval && e.layer === 'ground' && !e.load && !isTeam(ctx, e));
   const ships = mine.filter((e) => e.typeId === 'hover_transport');
   // Without a base in reach on land, whoever comes over the sea fights by landing.
   const lands = plan.aim === 'foothold' || (view.def.sides[view.side].offMap && !mine.some((e) => e.typeId === 'army_base' || e.typeId === 'forward_base'));
@@ -91,7 +92,8 @@ export function thinkGround(ctx: ChairContext): void {
   const empty = mine.filter((e) => e.battery && may(ctx, { type: 'RUN_OP', op: 'resupply', targetId: e.id })).sort((a, b) => a.battery!.rounds - b.battery!.rounds || a.id - b.id)[0];
   if (empty) ctx.issue({ type: 'RUN_OP', op: 'resupply', targetId: empty.id });
 
-  const purse = view.purses[chairIndex(CHAIR_GROUND)];
+  huntCrews(ctx, troops.filter((e) => !busy.has(e.id)));
+  const purse = view.purses[chairIndex(CHAIR_GROUND)] - thinkDrones(ctx, mine, troops);
   const { units } = sim.getPlayer(ctx.nationId).techTree;
   // A transport that has landed its troops brings no second wave: another one does.
   const loaded = ships.filter((s) => sim.passengersOf(s.id).length > 0);

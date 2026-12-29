@@ -8,6 +8,7 @@ import { PROVING } from './proving';
 import type { TheatreDefinition } from './types';
 
 export * from './chairs';
+export { THEATRE_DRONES } from './drones';
 export * from './forces';
 export * from './match';
 export * from './ops';

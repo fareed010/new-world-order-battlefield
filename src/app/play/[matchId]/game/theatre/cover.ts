@@ -50,6 +50,14 @@ export function isBare(c: Crisis, e: Entity): boolean {
   return v.guns === 0 && !v.building;
 }
 
+/** What a base, a ship or a launcher is worth, to whoever strikes it and to whoever covers it. */
+export const WORTH: Readonly<Record<string, number>> = { carrier: 95, missile_garrison: 90, air_base: 80, ballistic_launcher: 78, cruise_launcher: 75, drone_launcher: 72, forward_base: 60, destroyer: 45, submarine: 40, missile_boat: 20, early_radar: 70, naval_base: 60, fleet_anchorage: 60, command_centre: 55, oil_terminal: 40, sam_medium: 35, sam_point: 25, army_base: 30, sam_long: 20 };
+/** A base of less than this waits. */
+const COVER_WORTH = 55;
+/** The base without cover that is worth most. */
+export const worthCovering = (c: Crisis): Entity | undefined =>
+  c.own.filter((e) => e.kind === 'structure' && (WORTH[e.typeId] ?? 0) >= COVER_WORTH && isBare(c, e)).sort((a, b) => WORTH[b.typeId] - WORTH[a.typeId] || a.id - b.id)[0];
+
 /** "strike in 12 s, no cover", "covered by 2, 5 interceptors left". */
 export function coverWords(v: Cover): string {
   const guard = v.guns ? `covered by ${v.guns}` : v.building ? 'a battery is being built' : 'no cover';

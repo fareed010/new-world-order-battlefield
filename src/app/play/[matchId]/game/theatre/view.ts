@@ -34,6 +34,7 @@ import type { TheatreView } from '@/engine/theatre/view';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import { TICK_RATE_HZ, type PlayerId, type TilePos } from '@/shared/types';
 import { SUBTILES_PER_TILE } from '@/config/units';
+import type { DroneTally } from '../droneDesk';
 import { pluralUnit } from '../plural';
 
 /** What is known of an enemy's base, ship or launcher: itself while it is in sight, else what was last seen of it (or what he wants seen). */
@@ -73,6 +74,8 @@ export interface Crisis {
   readonly funds?: Funds;
   /** New ships are paid before damaged ones are mended. */
   readonly shipsFirst?: boolean;
+  /** What became of this nation's FPV drones; not without a screen. */
+  readonly drones?: DroneTally;
   /** The weapon that waits for its target. */
   readonly weapon?: FlightKind;
 }

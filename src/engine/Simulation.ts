@@ -99,7 +99,7 @@ import type { TheatreNews } from './theatre/news';
 import type { TheatreView } from './theatre/view';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import { BIG_FIGHTS } from '@/config/bigFights';
-import { EXPOSED_TICKS, MAX_UNITS_PER_SIDE, THEATRE_BUILDS_ABROAD, THEATRE_STRUCTURES, TREASURY_INDEX, theatreFor, theatreTechTree, type TheatreDefinition, type TheatreStructureId } from '@/config/theatre';
+import { EXPOSED_TICKS, MAX_UNITS_PER_SIDE, THEATRE_STRUCTURES, TREASURY_INDEX, theatreFor, theatreTechTree, type TheatreDefinition, type TheatreStructureId } from '@/config/theatre';
 import { FINAL_RULES, siegePct } from '@/config/finalRules';
 import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, aimedPct, crushes, arcs, type HandGun } from '@/config/driving';
 import { AIRLIFT, type PowerEffect } from '@/config/supportPowers';
@@ -538,7 +538,7 @@ export class Simulation {
       // Partner grant (backlog M2.9): any known partner value is merged; absent / null / unknown = none.
       const partnerId = isPartnerId(p.partnerId) ? p.partnerId : null;
       const side = crisis?.sides[index];
-      const tree = side ? theatreTechTree(countryId) : getCountryTechTree(countryId, partnerId, rules);
+      const tree = side ? theatreTechTree(countryId, config.drones === true) : getCountryTechTree(countryId, partnerId, rules);
       const techTree = config.airlift === true ? { ...tree, supportPowers: [...tree.supportPowers, AIRLIFT] } : tree;
       const spawn = side?.home ?? map.spawns[spawnOf[nations.indexOf(p)]];
       const player: PlayerState = {
@@ -2513,6 +2513,12 @@ export class Simulation {
     return this.theatre ? this.theatre.funds(p, duty) : p.credits;
   }
 
+  /** The money there is for a unit of this type and for what it launches. */
+  fundsFor(playerId: PlayerId, unitTypeId: UnitTypeId): number {
+    const p = this.playersById.get(playerId);
+    return p && hasOwn(p.techTree.units, unitTypeId) ? this.funds(p, unitDuty(p.techTree.units[unitTypeId])) : 0;
+  }
+
   private repairFunds(p: PlayerState, duty: RoleMask): number {
     return this.theatre ? this.theatre.repairFunds(p, duty) : p.credits;
   }
@@ -3498,7 +3504,7 @@ export class Simulation {
 
   /** In a theatre: what this base builds. An air base in a state that opened it also takes in ground forces. */
   producedAt(p: PlayerState, e: Readonly<Entity>): readonly UnitTypeId[] {
-    const abroad = this.theatre?.isAbroad(p, Math.floor(e.x / S), Math.floor(e.y / S)) ? THEATRE_BUILDS_ABROAD[e.typeId] : undefined;
+    const abroad = this.theatre?.isAbroad(p, Math.floor(e.x / S), Math.floor(e.y / S)) ? p.techTree.buildsAbroad?.[e.typeId] : undefined;
     return abroad ?? p.techTree.builds?.[e.typeId] ?? [];
   }
 

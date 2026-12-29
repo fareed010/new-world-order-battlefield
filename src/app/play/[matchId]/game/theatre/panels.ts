@@ -2,6 +2,9 @@
  * What a chair sees beside its cards (docs/theatre-design.md, section 17): neighbours, money, bases, units, lanes, targets, stores,
  * raids, aims, peace and the cabinet. All are the same thing to the HUD: rows with a figure, bars and a few presses. Pure.
  */
+import { DRONE_TEAM } from '@/config/arsenal';
+import { plainReach } from '@/config/reach';
+import { dronesHud } from '../droneDesk';
 import {
   GARRISON,
   AID_TIERS,
@@ -341,9 +344,24 @@ function scoutRow(c: Crisis): Row[] {
   return [{ id: 'scout', title: `Scout: ${def.name}`, note: def.native?.trait, acts: [{ id: 'order', label: `Order, ${money(def.cost)}`, off, act: base ? cmd({ type: 'BUILD_UNIT', producerId: base.id, unitTypeId: def.id, count: 1 }, `${def.name}: ordered at ${nameOf(c, base)}`) : { do: 'why', text: 'No base builds it' } }] }];
 }
 
+/** The drone teams, in a war with drones: order one, and send what it has. */
+function droneRow(c: Crisis): Row[] {
+  const def = c.sim.findPlayer(c.nationId)?.techTree.units[DRONE_TEAM.id];
+  const limit = c.sim.unitLimit(c.nationId, DRONE_TEAM.id);
+  if (!def || !limit || !holds(c, CHAIR_GROUND)) return [];
+  const base = buildersOf(c, def.id)[0];
+  const off = !base ? 'No base builds it' : limit.have >= limit.most ? `${limit.most} at most` : (armyFull(c, def.id) ?? missing(c, CHAIR_GROUND, def.cost));
+  const now = dronesHud(c.sim, c.nationId, (e) => e.kind === 'unit' && holds(c, CHAIR_GROUND), false);
+  const { cost } = def.weapon!.sends!;
+  const poor = missing(c, CHAIR_GROUND, cost);
+  const send: RowAct = { id: 'send', label: `Send, ${money(cost)}`, tone: 'main', off: now?.why ? (poor ?? now.why) : null, act: { do: 'drones' } };
+  const order: RowAct = { id: 'order', label: `Order, ${money(def.cost)}`, off, act: base ? cmd({ type: 'BUILD_UNIT', producerId: base.id, unitTypeId: def.id, count: 1 }, `${def.name}: ordered at ${nameOf(c, base)}`) : { do: 'why', text: 'No base builds it' } };
+  return [{ id: 'drones', title: `Drones: ${def.name}`, note: now ? `${now.ready} of ${now.all} ready · flies ${plainReach(def.weapon!)} tiles` : `Flies ${plainReach(def.weapon!)} tiles at what you see`, acts: now ? [send, order] : [order] }];
+}
+
 const units = (c: Crisis): Panel => {
   const rows = unitRows(c, CHAIR_GROUND);
-  return { kind: 'units', title: 'Ground forces', note: rows.length ? 'Press a group to see and command it' : 'None yet: order some below', rows: [...rows, ...scoutRow(c)] };
+  return { kind: 'units', title: 'Ground forces', note: rows.length ? 'Press a group to see and command it' : 'None yet: order some below', rows: [...droneRow(c), ...rows, ...scoutRow(c)] };
 };
 
 function lanes(c: Crisis): Panel {

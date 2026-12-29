@@ -98,14 +98,14 @@ export function comingBack(c: Crisis): Coming | null {
 }
 
 /** The next blow that can be watched: an own one on its way, or one that comes at us. */
-export function blowComing(c: Crisis): Coming | null {
+export function blowComing(c: Crisis): (Coming & { own: boolean; where: string }) | null {
   const f = c.view.flights.filter((q) => q.phase === 'out' && ATTACKS.includes(q.kind) && q.legEnd - c.view.tick > TICK_RATE_HZ).sort((a, b) => Number(b.side === c.side) - Number(a.side === c.side) || a.legEnd - b.legEnd || a.id - b.id)[0];
   if (!f) return null;
   const foe = c.foes.find((e) => e.id === f.targetId);
   const own = c.own.find((e) => e.id === f.targetId);
   const where = foe ? foeWords(c, foe) : withThe(own?.kind === 'structure' ? nameOf(c, own) : placeName(c, f.target));
   const seconds = secondsOf(f.legEnd - c.view.tick);
-  return { text: `${f.side === c.side ? '' : 'Theirs: '}${countOf(c, f.count, f.kind, f.side)} ${f.count === 1 ? 'reaches' : 'reach'} ${where} in ${seconds} s`, seconds, at: f.target };
+  return { text: `${f.side === c.side ? '' : 'Theirs: '}${countOf(c, f.count, f.kind, f.side)} ${f.count === 1 ? 'reaches' : 'reach'} ${where} in ${seconds} s`, seconds, at: f.target, own: f.side === c.side, where };
 }
 
 // --- the yards -------------------------------------------------------------------------------------

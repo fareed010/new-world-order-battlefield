@@ -148,7 +148,10 @@ async function play(browser: Browser, port: number, all: Person[]): Promise<void
   await until('the chair of Cho after the reload', async () => ((await cho.hud<number>('chair')) ?? 0) !== 0, 6000);
   said(`Cho is back after a reload at tick ${await cho.tick()}`);
 
-  await ben.page.getByRole('button', { name: 'Menu', exact: true }).click();
+  // The lit step may have put him into a unit: Esc leads back to the command view.
+  const menu = ben.page.getByRole('button', { name: 'Menu', exact: true });
+  if (!(await menu.isVisible())) await ben.page.keyboard.press('Escape');
+  await menu.click();
   await ben.page.getByRole('button', { name: 'Leave the war' }).click();
   await ben.page.getByRole('alertdialog').getByRole('button', { name: 'Leave the war' }).click();
   await until('a bot in the chair Ben left', () => ana.get<boolean>(`g.sim.theatreView(g.sim.state.players[1].id).chairs.find((c) => c.chair === ${CHAIR_NAVY}).bot`), 10_000);

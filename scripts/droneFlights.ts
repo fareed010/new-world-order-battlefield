@@ -69,6 +69,51 @@ function stage(far: number, kind: string): Staged | null {
   return { team: team.id, target: target.id };
 }
 
+/** The same in a World Crisis, on open ground beside the army base next to the strait: a team of the own side, and what it is sent at. */
+function stageCrisis(far: number, kind: string): Staged | null {
+  const g = (window as { __game?: GameController }).__game;
+  const me = g?.sim.findPlayer(g.localNationId);
+  const foe = g?.sim.state.players.find((p) => p.id !== g.localNationId);
+  const base = g?.sim.state.entities.find((e) => e.typeId === 'army_base' && e.y < 140 * 256);
+  if (!g || !me || !foe || !base) return null;
+  const { width, structureGrid } = g.sim.state;
+  const open = (x: number, y: number): boolean => {
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= far + 3; dx++) if (g.sim.groundRegionAt(x + dx, y + dy) < 0 || structureGrid[(y + dy) * width + x + dx]) return false;
+    return true;
+  };
+  let at: { x: number; y: number } | null = null;
+  for (let r = 6; r < 50 && !at; r++) for (let k = 0; k < 48 && !at; k++) {
+    const [x, y] = [Math.round(base.x / 256 + r * Math.cos(k / 7.6)), Math.round(base.y / 256 + r * Math.sin(k / 7.6))];
+    if (open(x, y)) at = { x, y };
+  }
+  if (!at) return null;
+  (g as unknown as { host: { bots: unknown[] } }).host.bots.length = 0;
+  const { x, y } = at;
+  for (const e of g.sim.state.entities) if (e.kind === 'unit' && Math.hypot(e.x / 256 - x, e.y / 256 - y) < 25) e.hp = 0;
+  const sim = g.sim as unknown as { spawnUnitNear(p: unknown, d: unknown, near: object): Entity; theatre: { s: { sides: { purses: number[] }[] } } };
+  for (const side of sim.theatre.s.sides) side.purses.fill(50_000);
+  const put = (p: typeof me, id: string, dx: number, dy: number): Entity => {
+    const e = sim.spawnUnitNear(p, p.techTree.units[id], { x: (x + dx) * 256, y: (y + dy) * 256, tileW: 1, tileH: 1 });
+    // The war goes on around them: neither falls before the drone is there.
+    return Object.assign(e, { holdPosition: true, order: 'idle', hp: 100_000, maxHp: 100_000 });
+  };
+  const team = put(me, 'drone_team', 0, 0);
+  const target = put(foe, kind, far, 1);
+  target.cooldown = 1e6;
+  put(me, 'recon_buggy', far - 3, -2).cooldown = 1e6;
+  g.centerOnTile(target.x / 256, target.y / 256);
+  return { team: team.id, target: target.id };
+}
+
+/** Into the seat of the team, eyes on what it is sent at. */
+function rideTeam(ids: Staged): void {
+  const g = (window as { __game?: GameController }).__game!;
+  const [team, target] = [ids.team, ids.target].map((id) => g.sim.getEntity(id)!);
+  g.views.leave();
+  g.views.enter(team, 'first');
+  g.views.pilot!.face(Math.atan2(target.y - team.y, target.x - team.x));
+}
+
 /** Now something goes wrong. */
 function spoil(ids: Staged, how: Trouble): void {
   const g = (window as { __game?: GameController }).__game;
@@ -265,6 +310,15 @@ export class Flights {
     this.staged = (await this.t.run(stage, far, kind)) as Staged | null;
     if (!this.staged) throw new Error('no battle to stage a Drone Team in');
   }
+
+  /** In a World Crisis; seen from above until `ride`. */
+  async stageCrisis(far = 8, kind = 'light_tank'): Promise<Staged> {
+    this.staged = (await this.t.run(stageCrisis, far, kind)) as Staged | null;
+    if (!this.staged) throw new Error('no open ground to stage a drone team on');
+    return this.staged;
+  }
+
+  ride = () => this.t.run(rideTeam, this.staged!);
 
   spoil = (how: Trouble) => this.t.run(spoil, this.staged!, how);
 

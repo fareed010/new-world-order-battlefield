@@ -1,10 +1,11 @@
 /** Units and structures of World Crisis (docs/theatre-design.md, section 8): the same for both sides but for SIDE_NUMBERS and their names (./arms.ts). */
 import type { CountryId, StructureTypeId, UnitTypeId } from '@/shared/types';
-import { commonUnits, getCountryTechTree, type CountryTechTree, type ResolvedUnit } from '../countries';
+import { armedAgainstDrones, commonUnits, getCountryTechTree, type CountryTechTree, type ResolvedUnit } from '../countries';
 import type { BaseStructureId, StructureDefinition } from '../structures';
 import type { BaseUnitId, UnitDefinition, WeaponDefinition } from '../units';
 import { THEATRE_ARMS } from './arms';
 import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_GROUND, CHAIR_NAVY } from './chairs';
+import { THEATRE_DRONES, theatreDrones, theatreGuard } from './drones';
 import type { TheatreStructureId, TheatreUnitId } from './types';
 
 const GROUND_UNITS = ['rifleman', 'rocket_trooper', 'recon_buggy', 'light_tank', 'heavy_tank', 'artillery'] as const;
@@ -95,6 +96,9 @@ export const THEATRE_STRUCTURES: Readonly<Record<TheatreStructureId, StructureDe
     role: 'production', productionQueue: 'war_factory', buildable: true, launches: { strike_jet: 3, fighter: 2, recon_drone: 1, drone: 6 },
   }),
 };
+
+/** Who trains ground forces also trains a drone team, in a match with drones. */
+const withTeam = (builds: Readonly<Record<StructureTypeId, readonly UnitTypeId[]>>) => Object.fromEntries(Object.entries(builds).map(([id, list]) => [id, list.includes('rifleman') ? [...list, 'drone_team'] : list]));
 
 /** What each kind of base produces. */
 export const THEATRE_BUILDS: Readonly<Record<StructureTypeId, readonly UnitTypeId[]>> = {
@@ -196,11 +200,12 @@ export const SIDE_NUMBERS: Readonly<Partial<Record<CountryId, SideNumbers>>> = {
   },
 };
 
-const cache = new Map<CountryId, CountryTechTree>();
+const cache = new Map<string, CountryTechTree>();
 
 /** The tree of a side: its own names, no national bonus, no support powers, no prerequisites. Frozen and cached. */
-export function theatreTechTree(countryId: CountryId): CountryTechTree {
-  const known = cache.get(countryId);
+export function theatreTechTree(countryId: CountryId, drones = false): CountryTechTree {
+  const key = `${countryId}/${drones}`;
+  const known = cache.get(key);
   if (known) return known;
   const usual = getCountryTechTree(countryId, null, { navies: false, longGuns: true, bigFights: true, finalRules: true, nativeArms: false, drones: false });
   const plain = commonUnits([...GROUND_UNITS, 'attack_helicopter', 'hover_transport']);
@@ -215,6 +220,12 @@ export function theatreTechTree(countryId: CountryId): CountryTechTree {
   const structures: Record<StructureTypeId, StructureDefinition> = { ...THEATRE_STRUCTURES };
   for (const [id, { is }] of Object.entries(differs?.structures ?? {})) structures[id] = { ...structures[id], ...is };
   for (const [id, { name }] of Object.entries(own?.structures ?? {})) structures[id] = Object.freeze({ ...structures[id], name });
+  if (drones) {
+    for (const id of Object.keys(units)) units[id] = armedAgainstDrones(units[id], theatreGuard(countryId, id));
+    const { team, drone } = theatreDrones(countryId);
+    Object.assign(units, { [team.id]: team, [drone.id]: drone });
+    structures.sam_point = armedAgainstDrones(structures.sam_point, { jamsTiles: THEATRE_DRONES.jamTiles, says: 'Close by, hostile FPV drones lose their signal.' });
+  }
   const unitIds = Object.keys(units).sort();
   const tree: CountryTechTree = {
     countryId: usual.countryId,
@@ -227,8 +238,9 @@ export function theatreTechTree(countryId: CountryId): CountryTechTree {
     superweapon: usual.superweapon,
     supportPowers: [],
     startingUnits: [],
-    builds: THEATRE_BUILDS,
+    builds: drones ? withTeam(THEATRE_BUILDS) : THEATRE_BUILDS,
+    buildsAbroad: drones ? withTeam(THEATRE_BUILDS_ABROAD) : THEATRE_BUILDS_ABROAD,
   };
-  cache.set(countryId, Object.freeze(tree));
+  cache.set(key, Object.freeze(tree));
   return tree;
 }

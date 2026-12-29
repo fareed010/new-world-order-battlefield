@@ -223,7 +223,7 @@ import {
 import { dropRasterCache, rasterCacheLost } from './sprites';
 import { derrickOrder, homeDerrick, nearestDerrickByWalk, type DerrickOrder } from './derrick';
 import { FLING_WINDOW_MS, decayFling, flingVelocity, type TouchSample } from './touchCamera';
-import { DroneWatch, answers, droneTeams, dronesHud, forecastWords, isDroneTeam, readyTeams, targetFor, teamHint, type HudDrones } from './droneDesk';
+import { DroneWatch, answers, droneScene, droneTeams, dronesHud, forecastWords, isDroneTeam, readyTeams, targetFor, teamHint, type HudDrones } from './droneDesk';
 import { DRONE_WORD_MS, drawDroneMarks, type DroneWord } from './droneMarks';
 import { ownEntities } from './known';
 import { OnTheWay, type QueueOrder } from './onTheWay';
@@ -1450,6 +1450,13 @@ export class GameController {
           place: (typeId) => this.startPlacement(typeId, true),
           look: () => this.viewTile(),
           goTo: (at, ids) => this.goTo(at, ids),
+          ride: (id) => {
+            const e = this.sim.getEntity(id);
+            if (!e) return;
+            this.goTo({ x: Math.floor(e.x / SUBTILES_PER_TILE), y: Math.floor(e.y / SUBTILES_PER_TILE) }, [id]);
+            this.views.ride('third');
+          },
+          drones: { aim: () => this.aimFromList(), tally: () => this.droneWatch.tally },
           remove: (seat) => void (this.offline || getRelay().send({ type: 'KICK', seat })),
           cue: (what) => getAudio().playUi(what === 'talk' ? 'ui_talk' : 'ui_request'),
           listBeside: () => !window.matchMedia(NARROW_QUERY).matches,
@@ -3169,7 +3176,7 @@ export class GameController {
     if (on) {
       const hud = dronesHud(this.sim, this.localNationId, this.mayCommand, false);
       if (!hud) {
-        if (this.sim.config.drones) this.refuse('You have no Drone Team: train one at the Barracks');
+        if (this.sim.config.drones) this.refuse(this.crisis ? 'No drone team: the Ground Forces train one at an Army Base' : 'You have no Drone Team: train one at the Barracks');
         return;
       }
       if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
@@ -3178,6 +3185,15 @@ export class GameController {
     }
     this.dronesArmed = on;
     this.uiListener?.();
+  }
+
+  /** Send, in the list of a chair: no single enemy can be clicked on the map of the war, so he sees the ground where a team has something to hit. */
+  private aimFromList(): void {
+    this.aimDrones(true);
+    const scene = this.dronesArmed && droneScene(this.sim, this.localNationId, this.mayCommand);
+    if (!scene) return;
+    const c = entityCenter(scene);
+    this.views.toCommand({ x: c.x / SUBTILES_PER_TILE, y: c.y / SUBTILES_PER_TILE });
   }
 
   /** "3 sent. Again?": the same team at the same target. */
@@ -4929,8 +4945,8 @@ export class GameController {
 
   /** Shows a place and selects what stands there. */
   private goTo(at: TilePos, ids?: readonly number[]): void {
+    if (!ids?.length) return this.lookAt(at);
     this.flyTo(at);
-    if (!ids?.length) return;
     this.selection.clear();
     for (const id of ids) if (this.sim.getEntity(id)) this.selection.add(id);
   }

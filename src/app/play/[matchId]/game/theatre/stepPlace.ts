@@ -73,6 +73,11 @@ export function placeOf(c: Crisis, s: NextStep | null): StepPlace | null {
   // Of a wait only what can be watched has a place.
   if (!s || (s.wait && s.act.do !== 'look')) return null;
   if (s.act.do === 'command') return s.act.cmds[0] ? placeOfOrder(c, s.act.cmds[0]) : null;
+  if (s.act.do === 'ride') {
+    const { id } = s.act;
+    const e = c.own.find((o) => o.id === id);
+    return e ? { at: tileOf(e), name: capital(nameOf(c, e)), from: [] } : null;
+  }
   const at = s.act.do === 'arm' || s.act.do === 'look' ? s.act.at : undefined;
   return at ? { at, name: named(c, at), from: [] } : null;
 }

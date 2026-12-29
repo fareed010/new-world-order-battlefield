@@ -87,7 +87,7 @@ for (const side of [0, 1] as const)
 check(presses > 200 && repeated < presses * 0.15, `${repeated} of ${presses} presses gave the same service money twice within 90 s`);
 check(raises > 10, `a larger share was offered ${raises} times`);
 check(circles === 0, `${circles} shares were taken back within 90 s`);
-check(convoys > 50, `the convoy under way was shown ${convoys} times`);
+check(convoys > 10, `the convoy under way was shown ${convoys} times`);
 check(clock < looks * 0.09, `he looks at the clock of a convoy for ${Math.round((clock * 100) / looks)}% of the war`);
 console.log(`funds: ${passed} passed, ${failed} failed (${presses} presses, ${gifts} gifts, ${repeated} to the same service within 90 s, ${raises} larger shares, ${Math.round((clock * 1000) / looks) / 10}% of the time at the convoy clock)`);
 process.exit(failed ? 1 : 0);

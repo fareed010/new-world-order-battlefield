@@ -369,7 +369,8 @@ minute 3, and at half way the enemy is told. The line at the top says what it st
 | Push them out (Iran) | they have the bases of three neighbours at most for three minutes |
 
 **The eight chairs.** You see at most six cards of your chair, and one lit line with the best next step: **Z** or a press does it, and
-your chair's name gives way for a moment to what was done and when it is there. A gold ring on the War map shows where the step goes. A line in
+your chair's name gives way for a moment to what was done and when it is there. A gold ring on the War map shows where the step goes. While you save up, it
+names something free that helps now: a base to look at, a unit to ride, troops to gather. A line in
 grey only says what you wait for, or what your war aim still takes, and **Look** opens its list. Whatever a chair does not hold, a bot does; you can take its chair or give yours back at any time (**B**).
 
 **Four weapons that differ.** Everything else is the same on both sides; these are of equal worth, but not alike. A card says it in a few words.

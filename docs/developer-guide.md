@@ -135,7 +135,7 @@ switched on: `airlift`, `raids`, `navies`, `steadyWar`, `longGuns`, `spacing`, `
 time to find a driver's range, road speed, the long war; the nations' present bonuses, even starting places and AI levels depend on it too), `nativeArms`
 (`src/config/arsenal`: each nation's own weapons) and `drones` (FPV drones; still off, so `--with=drones` and `/dev3d?drones=1`). A new setting does not compile until it is decided there, and ESLint (`frontline/new-battle`) refuses a config that leaves
 `NEW_BATTLE` out. `mapEvents` is the host's choice. A battle that has begun keeps its config, also when it is reloaded or rejoined. World Crisis has `theatre` instead and builds its
-config in one place, `src/config/theatre/match.ts`: both sides have the common weapons there, equal on purpose, until rounds 29 and 30 of `docs/loops/263-native-weapons-and-fpv.md`. A setting that changes what a nation builds
+config in one place, `src/config/theatre/match.ts`: both sides have the common weapons there, but for the pairs of `SIDE_NUMBERS` (`config/theatre/forces.ts`); its FPV drones follow `drones` too, with numbers of their own (`config/theatre/drones.ts`). A setting that changes what a nation builds
 is also named in `TECH_RULES` (`countries.ts`); menus show `playedTree`. To see what one changes: `npm run balance -- --without=nativeArms`, `npm run standin -- --without=nativeArms`,
 `/dev3d?arms=0`; one that is still off: `--with=`. Hash new state only when it is set.
 

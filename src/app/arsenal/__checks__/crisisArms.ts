@@ -68,7 +68,7 @@ function falseClaims(a: Tree, b: Tree): string[] {
   );
 }
 
-const [usa, iran] = SIDES.map(theatreTechTree);
+const [usa, iran] = SIDES.map((c) => theatreTechTree(c));
 assert.deepEqual(usa.unitIds, iran.unitIds);
 for (const id of [...usa.unitIds, ...usa.structureIds]) {
   const [a, b] = [usa, iran].map((t): Def => t.units[id] ?? t.structures[id]);

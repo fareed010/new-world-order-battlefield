@@ -86,6 +86,7 @@ export function deedsOf(c: Crisis, chair: number, tally: Tally): Deed[] {
       say(c.own.filter((e) => e.kind === 'structure' && !isDown(e)).length, 'base still works', 'bases still work'),
     ],
     [CHAIR_GROUND]: () => [
+      say(c.drones?.hit ?? 0, 'FPV drone hit its target', `FPV drones hit, of ${c.drones?.launched ?? 0} launched`),
       say(kills, 'enemy destroyed by troops that still stand', 'enemies destroyed by troops that still stand'),
       say(did('resupply'), 'battery supplied', 'times a battery was supplied'),
       say(did('dig_in'), 'place dug in', 'places dug in'),

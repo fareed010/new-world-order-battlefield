@@ -74,6 +74,8 @@ export interface WeaponDefinition {
   warhead: WarheadId;
   /** Percent by the target's class instead of its warhead's, for the classes named here. Read through vsPct. */
   vs?: Readonly<Partial<Record<DamageClass, number>>>;
+  /** Buildings it is never sent at (World Crisis: ./theatre/drones). Read through mayHit. */
+  spares?: readonly string[];
   /** It fires a missile at targets of these classes, whatever its warhead: active protection stops that. Read through incomingOf. */
   missileAt?: readonly DamageClass[];
   /** It comes down on the roof: the same damage whatever side of a vehicle it meets. */

@@ -22,7 +22,8 @@ export function reachTo(w: Ranged, target: ReachTarget): number {
  * This weapon can hit that. The one question for every weapon and target: a drone (UnitDefinition.flight) flies in the layer
  * `air`, and only a drone gun can hit it. ESLint `frontline/weapon-tables` refuses `targets.includes(x.layer)` elsewhere.
  */
-export const mayHit = (w: Pick<WeaponDefinition, 'targets'>, target: Pick<ReachTarget, 'layer'> & { readonly flight?: object }): boolean => !target.flight && w.targets.includes(target.layer);
+export const mayHit = (w: Pick<WeaponDefinition, 'targets' | 'spares'>, target: Pick<ReachTarget, 'layer'> & { readonly flight?: object; readonly typeId?: string }): boolean =>
+  !target.flight && w.targets.includes(target.layer) && !(w.spares && target.typeId !== undefined && w.spares.includes(target.typeId));
 
 /** At a building, before there is one: whether it outranges a defence. */
 export const reachToBuildings = (w: Ranged): number => w.rangeVs?.structure ?? w.rangeTiles;

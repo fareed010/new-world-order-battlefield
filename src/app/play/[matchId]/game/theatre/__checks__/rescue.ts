@@ -23,7 +23,7 @@ const TICKS = 9_600;
 const clear = 70;
 const def = getTheatre('gulf');
 const sum = { offered: 0, home: 0, failed: 0, guarded: 0, waits: 0 };
-for (const seed of [9_001, 9_002, 9_003, 9_004]) {
+for (const seed of [9_001, 9_002, 9_003, 9_004, 9_101]) {
   const side = (seed % 2) as 0 | 1;
   const sim = new Simulation(matchConfigFor({ def, matchId: 'CREW', matchSeed: seed, tickRateHz: 20, inputDelayTicks: 1, people: [{ id: 'me', name: 'Ann', countryId: def.sides[side].countryId, chairs: CHAIR_SPECIAL }] }));
   const bots = LocalAIDriver.forSim(sim)!;

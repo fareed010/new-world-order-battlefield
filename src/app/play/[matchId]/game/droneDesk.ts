@@ -10,6 +10,7 @@ import { SUBTILES_PER_TILE, type Entity, type FlightEnd, type Forecast, type Sim
 import type { EntityId, PlayerId } from '@/shared/types';
 import { CTA, HOSTILE, READY, WARN } from './hudInk';
 import { ownEntities, seenEntities } from './known';
+import { rightClickOrder } from './relations';
 import { isEntityVisibleTo } from './renderer';
 
 const HALF = SUBTILES_PER_TILE >> 1;
@@ -61,6 +62,21 @@ export function answers(sim: Simulation, teams: readonly Entity[], target: Entit
   return best;
 }
 
+/** What a ready team has most to do with, for a look before the click: the enemy in sight nearest to a team whose drone gets through to it, else the first team itself. */
+export function droneScene(sim: Simulation, nationId: PlayerId, may: May): Entity | null {
+  const teams = readyTeams(sim, nationId, may);
+  let best: { at: Entity; rank: number; gap: number } | null = null;
+  for (const e of seenEntities(sim, sim.getVisibility(nationId), nationId)) {
+    if (e.hp <= 0 || rightClickOrder(sim, nationId, e.ownerId) !== 'ATTACK') continue;
+    const a = answers(sim, teams, e);
+    if (!a || a.forecast.jammed) continue;
+    const rank = RANK[a.forecast.says];
+    const gap = Math.hypot(a.team.x - e.x, a.team.y - e.y);
+    if (!best || rank < best.rank || (rank === best.rank && gap < best.gap)) best = { at: e, rank, gap };
+  }
+  return best && best.rank === RANK.through ? best.at : (teams[0] ?? null);
+}
+
 /** What stands at the cursor before anybody pays. */
 export function forecastWords({ says, tiles, jammed }: Forecast): { text: string; color: string } {
   if (says === 'through') return { text: 'Gets through', color: READY };
@@ -92,7 +108,7 @@ export function dronesHud(sim: Simulation, nationId: PlayerId, may: May, aiming:
   if (!teams.length) return null;
   const ready = readyTeams(sim, nationId, may).length;
   const { cost, count } = launchOf(sim, teams[0])!;
-  const poor = (sim.findPlayer(nationId)?.credits ?? 0) < cost;
+  const poor = sim.fundsFor(nationId, DRONE_TEAM.id) < cost;
   const flying = airborne(sim, nationId).length > 0;
   const why = ready === 0 ? (flying ? (count > 1 ? 'Your drones are still in the air' : 'Your drone is still in the air') : 'Your drone team is on its way to a target') : poor ? count > 1 ? `${count} drones cost $${cost}` : `A drone costs $${cost}` : null;
   const status = aiming ? 'Pick an enemy' : ready === 0 ? (flying ? 'In the air' : 'On its way') : poor ? `Need $${cost}` : 'Ready';
