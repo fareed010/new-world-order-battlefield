@@ -18,6 +18,7 @@ import { Field } from './directControl';
 const RULES: Partial<MatchConfig> = { steadyWar: true, spacing: true, longGuns: true, bigFights: true, finalRules: true, nativeArms: true, drones: true };
 const COST = DRONE_TEAM.weapon!.sends!.cost;
 const RELOAD = DRONE_TEAM.weapon!.cooldownTicks;
+const DAMAGE = FPV_DRONE.weapon!.damage;
 type Order = Parameters<Field['step']>[0];
 const attack = (team: Entity, t: Entity, who = 'n-0'): Order => [who, { type: 'ATTACK', unitIds: [team.id], targetId: t.id }];
 const fireAt = (u: Entity, aim: unknown): Order => ['n-0', { type: 'FIRE_AT', unitId: u.id, aim }];
@@ -102,7 +103,7 @@ for (const c of COUNTRY_IDS) {
   assert.equal(f.end(d)?.why, 'hit');
   assert.ok(d.hp > 0 && f.drones.includes(d), 'rule 5: nothing is left to look at');
   // It committed by itself, at a target that looks along its course: the rear, 140 of a hundred.
-  assert.deepEqual([d.flight!.end!.side, before - t.hp], ['rear', Math.floor((190 * 2 * 1.4 * (100 - t.armor)) / 100)], 'what the hit does');
+  assert.deepEqual([d.flight!.end!.side, before - t.hp], ['rear', Math.floor((DAMAGE * 2 * 140 * (100 - t.armor)) / 10_000)], 'what the hit does');
   assert.notEqual(t.targetId, team.id, 'rule 5: it knows who sent the drone');
   f.step();
   assert.ok(!f.drones.includes(d), 'rule 5: it stays for ever');
@@ -249,7 +250,7 @@ for (const byHand of [false, true]) {
   assert.ok(d, `rule 4: no launch from behind a rock (by hand: ${byHand})`);
   const before = t.hp;
   assert.equal(f.end(d)?.why, 'hit', `rule 4: by hand ${byHand}`);
-  assert.equal(before - t.hp, Math.floor((190 * 40) / 100), `rule 6: a soldier, by hand: ${byHand}`);
+  assert.equal(before - t.hp, Math.floor((DAMAGE * 40) / 100), `rule 6: a soldier, by hand: ${byHand}`);
 }
 
 // ---- Rule 7: active protection stops it, and that is an attack ----
@@ -639,6 +640,22 @@ for (const [nation, rows] of Object.entries(JAMMED) as [PlayableCountryId, (type
   assert.equal(ends[0], 'hit', 'setup');
   assert.ok(ends.slice(1).every((why) => why !== 'hit'), `the others found prey of their own: ${ends}`);
   assert.equal(next.hp, next.maxHp, 'the next tank was hit by drones sent at another');
+}
+{
+  // Their crew may order it: those without a target go at what it is told to attack next, those that have one stay on theirs.
+  const f = new Sky(undefined, RULES, 'china');
+  const { team, t } = f.scene('light_tank');
+  const next = f.still(f.b, 'light_tank', 44, 32);
+  f.silence(2);
+  f.step(attack(team, t));
+  const [lead, ...rest] = f.drones;
+  f.step(attack(team, next));
+  assert.ok(f.drones.every((d) => d.targetId === t.id), 'an order takes a drone off its target');
+  f.step(['n-0', { type: 'STOP', unitIds: [team.id] }]);
+  t.hp = 1;
+  assert.equal(f.end(lead)?.why, 'hit', 'setup');
+  f.step(attack(team, next));
+  assert.deepEqual(rest.map((d) => [f.end(d)?.why, d.targetId]), [['hit', next.id], ['hit', next.id]], 'the others do not hear their crew');
 }
 {
   // He flies the first, the others go where he sent them; the team is his again when his own is over.

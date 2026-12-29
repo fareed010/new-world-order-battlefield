@@ -34,10 +34,10 @@ const COMMON: DroneRow<Named> = {
   drone: { name: 'FPV Drone', description: 'Flies into what its team was sent at. It needs a signal until it commits to its target.' },
   team: {
     name: 'Drone Team', description: 'Sends a drone at what you order it to attack, three at most, then waits for your word. Somebody has to see the target. Weak up close.',
-    cost: 450, reachTiles: 28, reloadTicks: 180, mostWithTechCenter: 3,
+    cost: 160, reachTiles: 28, reloadTicks: 160, mostWithTechCenter: 3,
   },
-  launch: { cost: 130, count: 1, aloft: 3 },
-  damage: 190, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 11,
+  launch: { cost: 85, count: 1, aloft: 3 },
+  damage: 340, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 11,
 };
 
 /** Launches at one target before a team waits for a new order. */
@@ -64,7 +64,6 @@ function unitsOf({ drone, team, launch, damage, speed, boostSpeed, turn, linkTic
       speed,
       sightTiles: 5,
       weapon: { ...charge, rangeTiles: 1, cooldownTicks: 1 },
-      hunts: { harvester: 60 },
       flight: { ticks: 400, linkTicks, reachTiles: team.reachTiles, turn, committedTurn: 2, boostSpeed },
     },
     team: {
@@ -79,7 +78,7 @@ function unitsOf({ drone, team, launch, damage, speed, boostSpeed, turn, linkTic
       hp: 100,
       armor: 0,
       armorClass: 'none',
-      speed: 12,
+      speed: 16,
       sightTiles: 5,
       weapon: { ...charge, rangeTiles: team.reachTiles, cooldownTicks: team.reloadTicks, sends: { unit: 'fpv_drone', count: launch.count, cost: launch.cost, most: MOST_LAUNCHES, aloft: launch.aloft } },
       mostOwned: { most: 1, with: { structure: 'tech_center', most: team.mostWithTechCenter } },
@@ -95,46 +94,46 @@ export const DRONE_ROWS: Readonly<Partial<Record<PlayableCountryId, DroneRow>>> 
     drone: { name: 'Archer FPV', trait: 'Deep into jamming', description: 'Holds on without a signal for longer than other radio drones. Flown by hand, it gets through the jammer of a vehicle.' },
     team: {
       name: 'Archer FPV Team', trait: 'Deep into jamming', description: 'Its drone holds on without a signal for longer than other radio drones. Three launches at what you order it to attack, then it waits. Somebody has to see the target.',
-      cost: 450, reachTiles: 32, reloadTicks: 180, mostWithTechCenter: 3,
+      cost: 160, reachTiles: 32, reloadTicks: 160, mostWithTechCenter: 3,
     },
-    launch: { cost: 130, count: 1, aloft: 3 },
-    damage: 190, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 14,
+    launch: { cost: 85, count: 1, aloft: 3 },
+    damage: 340, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 14,
   },
   china: {
     drone: { name: 'Flight FPV', trait: 'Comes in threes', description: 'One of three that fly together. Each is weak: what they do is wear out the guns.' },
     team: {
       name: 'FPV Flight Team', trait: 'Sends three', description: 'Every launch sends three small drones, for one price: they wear out the guns at the target. Three launches, then it waits. Somebody has to see the target.',
-      cost: 450, reachTiles: 28, reloadTicks: 220, mostWithTechCenter: 2,
+      cost: 160, reachTiles: 28, reloadTicks: 200, mostWithTechCenter: 2,
     },
-    launch: { cost: 150, count: 3, aloft: 6 },
-    damage: 75, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 9,
+    launch: { cost: 85, count: 3, aloft: 6 },
+    damage: 130, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 9,
   },
   united_kingdom: {
     drone: { name: 'Strike FPV', trait: 'Fastest drone', description: 'Quick from the crew to the hit: less time for guns to stop it.' },
     team: {
-      name: 'Strike FPV Team', trait: 'Fastest drones', description: 'Its drones are fast and it reloads quickly: little warning for the enemy. Three launches, then it waits. Somebody has to see the target.',
-      cost: 450, reachTiles: 30, reloadTicks: 140, mostWithTechCenter: 3,
+      name: 'Strike FPV Team', trait: 'Fastest drones', description: 'Its drones are quick: guns have little time to stop them. Three launches, then it waits. Somebody has to see the target.',
+      cost: 160, reachTiles: 30, reloadTicks: 160, mostWithTechCenter: 3,
     },
-    launch: { cost: 130, count: 1, aloft: 3 },
-    damage: 200, speed: 48, boostSpeed: 64, turn: 4, linkTicks: 11,
+    launch: { cost: 85, count: 1, aloft: 3 },
+    damage: 300, speed: 48, boostSpeed: 64, turn: 4, linkTicks: 11,
   },
   russia: {
     drone: { name: 'KVN "Prince Vandal"', plural: 'KVN "Prince Vandal" Drones', trait: 'Nothing jams it', description: 'Flies on a thread of glass: no jammer stops it. Slow, without a boost, and it falls when its crew is gone.' },
     team: {
       name: 'KVN Drone Team', trait: 'Nothing jams it', description: 'Its drone flies on a thread of glass that no jammer stops, but slowly. Three launches at what you order it to attack, then it waits. Somebody has to see the target.',
-      cost: 420, reachTiles: 28, reloadTicks: 200, mostWithTechCenter: 3,
+      cost: 160, reachTiles: 28, reloadTicks: 180, mostWithTechCenter: 3,
     },
-    launch: { cost: 135, count: 1, aloft: 3 },
-    damage: 200, speed: 38, boostSpeed: null, turn: 3, linkTicks: null,
+    launch: { cost: 85, count: 1, aloft: 3 },
+    damage: 360, speed: 38, boostSpeed: null, turn: 3, linkTicks: null,
   },
   iran: {
     drone: { name: 'Army FPV', trait: 'Cheap to lose', description: 'Simple and cheap, made for many tries. A jammer stops it almost at once.' },
     team: {
       name: 'Army FPV Team', trait: 'Cheapest to send', description: 'Cheap drones and a short reload, for many tries. Any jammer stops them. Three launches, then it waits. Somebody has to see the target.',
-      cost: 300, reachTiles: 28, reloadTicks: 130, mostWithTechCenter: 3,
+      cost: 140, reachTiles: 28, reloadTicks: 120, mostWithTechCenter: 3,
     },
-    launch: { cost: 80, count: 1, aloft: 3 },
-    damage: 150, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 6,
+    launch: { cost: 60, count: 1, aloft: 3 },
+    damage: 210, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 6,
   },
 };
 

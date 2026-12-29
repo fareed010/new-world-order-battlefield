@@ -198,7 +198,7 @@ Special units keep their ids; since round 13 their numbers are in the tables abo
    - *Committed*, it needs no signal, and the side it meets counts: front 80%, flank 100%, rear 140%. But it can only correct gently, without boost, so a target that turns or dashes may slip away.
    - *Not committed*, it keeps turning and boosting, but a lost signal ends it, smoke makes it lose its target, and meeting the enemy counts as a front hit.
 4. **After the hit** the picture tears, 0.3 s of static, silence; then 2 s from above with one plain line: "T-90M: rear, 54% left", "Shot down by riflemen", "Signal lost: jammed", "Protection stopped it".
-5. **Fire** flies the next one. The button always says what it does: LAUNCH, STRIKE, NEXT 130. The command key goes back; a drone let go flies on to what it was sent at.
+5. **Fire** flies the next one. The button always says what it does: LAUNCH, STRIKE, NEXT 85. The command key goes back; a drone let go flies on to what it was sent at.
 6. **The base is not forgotten:** one line in the goggles, "Base under attack", and one key to go there.
 
 ### The link: one rule for jamming and distance
@@ -221,21 +221,23 @@ So a circle always stops what is merely clicked at its middle, and a good pilot 
 | Name | Archer FPV | FPV flight | Strike FPV | KVN "Prince Vandal" | Army FPV |
 | Link (ticks without signal) | radio, 14 | radio, 9 | radio, 11 | **cable** | radio, 6 |
 | Sent at once | 1 | **3**: you fly the first, two follow | 1 | 1 | 1 |
-| Cost of a launch | 130 | 150 | 130 | 135 | **80** |
-| Damage each | 190 | 75 | 200 | 200 | 150 |
+| Cost of a launch | 85 | 85 | 85 | 85 | **60** |
+| Damage each | 340 | 130 | 300 | **360** | 210 |
 | Speed / boost | 44 / 60 | 44 / 60 | **48 / 64** | 38 / none | 44 / 60 |
 | Turn per tick (256 = full circle) | 4 | 4 | 4 | 3 | 4 |
 | Reach of the team (tiles) | **32** | 28 | 30 | 28 | 28 |
 | Flight at full reach | 9.3 s | 8.1 s | 8.0 s | 9.4 s | 8.1 s |
-| Reload (ticks) | 180 | 220 | **140** | 200 | 130 |
-| Price of a team | 450 | 450 | 450 | 420 | 300 |
+| Reload (ticks) | 160 | 200 | 160 | 180 | **120** |
+| Price of a team | 160 | 160 | 160 | 160 | **140** |
 | Character | goes deepest into jamming | three wear out the guns | quickest from order to hit | nothing jams it; its thread leads to the crew | cheap, for many tries |
 
-China's three fly in file, three quarters of a tile apart, so that what is said before the launch is true of all of them. When the first destroys the target, the others do not look for another (rule 6): they are lost.
+China's three fly in file, three quarters of a tile apart, so that what is said before the launch is true of all of them. When the first destroys the target, the others do not look for another (rule 6): they circle there, and go at what their crew is ordered to attack next. Without an order they fall when the battery is empty. The same holds for every drone whose target others destroy (round 32).
 
-Shared: health 60, sight 5, in the air for 20 s at most. Damage 40% on soldiers, 125% on light and 200% on heavy vehicles, 30% on buildings, and 60% of that on harvesters.
+Shared: health 60, sight 5, in the air for 20 s at most. Damage 40% on soldiers, 125% on light and 200% on heavy vehicles, 30% on buildings. A crew has 100 health and walks at 16.
 
-Calculated with `bigFights`, front / flank / rear: USA's drone needs 4 / 4 / 3 hits on a T-90M and 6 / 5 / 4 on a Challenger 2. A harvester takes 6 to 8, China's small ones 15. No source confirms one FPV type for China or the UK, so those names are descriptive. Never claimed in the game: a Chinese vehicle-launched swarm, drone strikes by the Royal Marines.
+These are the numbers of round 32. Before it a launch cost 130 to 150 (Iran 80), did 190 to 200 damage (China 75, Iran 150) and a team cost 420 to 450 (Iran 300); harvesters took 60% of the damage.
+
+Calculated with `bigFights`, front / flank / rear: USA's drone needs 3 / 2 / 2 hits on a T-90M and 4 / 3 / 2 on a Challenger 2, on an Abrams two more while its protection is charged. A harvester takes 3 / 3 / 2, of China's small ones 7 / 6 / 4. No source confirms one FPV type for China or the UK, so those names are descriptive. Never claimed in the game: a Chinese vehicle-launched swarm, drone strikes by the Royal Marines.
 
 ### Who shoots at drones, and why it is not all or nothing
 Seen in a run: when ordinary weapons simply may hit drones, either none arrives (a quiet escort) or all do (one in a fight), because a unit with a target does not look for another. More health only moves that cliff. The rule that works:
@@ -284,9 +286,10 @@ Saturation is the knob, not luck. At boost speed the lone drone gets past the mi
 **Touch:** tap the team, tap the target. In flight: drag to look, the large button launches, strikes and calls the next; the drone leans gently towards the enemy nearest the middle of the picture, and boosts by itself on a straight line. **Gamepad:** RT launches and strikes, A boosts, right stick looks, B back to command.
 
 ### The AI
-- **With them:** Recruit none; Regular 1 team, at tanks and artillery only; Seasoned 2, harvesters as well but never a nation's last one; the hardest level 3. It obeys the same "will be jammed" forecast, from what its nation knows.
+- **With them:** Recruit none; Regular 1 team, at armed vehicles only; Seasoned 2, harvesters as well but never a nation's last one; the hardest level 3. It obeys the same "will be jammed" forecast, from what its nation knows.
 - **Against them:** once it has seen anything that flies it buys an air defence vehicle, at most one for every ten units.
-- **How (round 25, `src/engine/ai/DroneForce.ts`):** 14 other armed units for each team. A team waits behind its base, or 18 tiles behind the middle of the army that is out, never beyond half the way to the enemy, and runs when it is found. A launch goes only where at least 45 of a hundred would arrive past the drone guns its nation knows of, several teams at once if that takes it there, and leaves $150 in the bank. Since round 28 it reckons with the health, speed and number of its own nation's drones. "Never the last harvester" means the last one it *sees*: more it cannot know.
+- **How (rounds 25 and 32, `src/engine/ai/DroneForce.ts`):** 14 other armed units for each team, as many as the first wave of Seasoned (with 8 the side with drones won 48% there, with 14 52%, on the same 100 pairs; noise 3). A team waits among at least three armed units at home, or behind its base if there are none, or 10 tiles behind the middle of the army that is out. Found among friends it stays and goes on launching. Found alone it launches if it is loaded and runs from whoever found it if it is not.
+  A launch goes at whatever armed vehicle a hit takes the most money of, counting only the health that is left, and not at one that others are about to destroy. At least 45 of a hundred must arrive past the drone guns its nation knows of, several teams at once if that takes it there, and $150 stay in the bank. Drones whose target is gone get the next one, which costs nothing. "Never the last harvester" means the last one it *sees*: more it cannot know.
 - **The first drone a new player meets** brings a Field order that says what stops it.
 
 ### Limits
@@ -296,8 +299,20 @@ Saturation is the knob, not luck. At boost speed the lone drone gets past the mi
 
 ### What must come out (round 32)
 - The table above, within 10 points, as a check in the repository.
-- In whole matches 40-55% of drones arrive at Seasoned; at most a quarter of all losses come from drones; the side with drones wins at most 55% against the same nation without.
-- **Equal money in drones and teams loses** against main tanks with two rifle squads.
+- In whole matches of the same nation on both sides, `npx tsx src/engine/__checks__/droneMatches.ts --table --seed=<a new one> --jobs=3` prints all of it. Measured at the end of round 32, on seeds that nothing was tuned on:
+
+| | Must be | Before, Regular / Seasoned (seeds of the tuning) | Regular | Seasoned |
+|---|---|---|---|---|
+| Of all units lost, by worth, to drones | 5-15%, never over 25% | 2.1 / 1.4% | 6.7% | **4.8%** |
+| The same by number | | 1.1 / 0.7% | 4.4% | 2.7% |
+| Destroyed or damaged for $1 of launches and teams | $1-2 | $0.53 / 0.27 | $1.95 | $1.36 |
+| Drones that arrive | 40-55% at Seasoned | 45 / 38% | 57% | 48% |
+| Teams that die in a match | under half | 38 / 53% | **67%** | **64%** |
+| Won by the side with drones | 50-57% | | 52.1% (noise 2.5) | 53.0% (noise 2.0) |
+| What the switch does to a nation | 4 points at most | | -3.7 to **+5.9** (USA; noise 4.5) | -2.8 to +1.9 (noise 4 to 5) |
+
+- **What was not reached.** Two of three teams die, but so do 86 of a hundred other armed units, and the winner's teams as often as the loser's. More health for the crew (360), staying, running and shooting back were tried: 65 to 73%. A crew costs $160 instead. And even drones for nothing win only 54% at Seasoned, so price is no longer what holds them back.
+- **Equal money in drones and teams loses** against five main tanks with two rifle squads that come for the teams: every team dies and more than half of the tanks' worth still stands (`droneWorth.ts`).
 
 ### World Crisis
 - **Chair:** Ground Forces trains the team at an Army Base or Forward Base. Everybody may mark targets as today. Long-range drones (LUCAS, Shahed 136) stay flights of the Air chair.

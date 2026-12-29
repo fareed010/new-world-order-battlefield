@@ -196,6 +196,9 @@ export interface Airspace {
   giveBack(team: Entity, seatIndex: number): void;
 }
 
+/** A drone in the air whose target `t` is no more: destroyed, or aboard something. */
+export const isOrphan = (d: Pick<Entity, 'flight'>, t: Entity | undefined): boolean => !!d.flight && !d.flight.end && !(t && t.hp > 0 && t.transportId === null);
+
 const isJammer = (def: Pick<ResolvedUnit | ResolvedStructure, 'jamsTiles'> | undefined): def is { jamsTiles: number } => def?.jamsTiles !== undefined;
 
 export class Drones {
@@ -273,6 +276,7 @@ export class Drones {
     if (state.tick === f.launchedTick) return;
     const flown = air.isFlown(d);
     if (flown && !f.committed) this.aimBox(d, def);
+    if (!flown) this.nextOrder(d);
     const t = d.targetId === null ? undefined : air.entity(d.targetId);
     const live = t && air.isTarget(t) && air.isHostile(d.ownerId, t.ownerId) ? t : null;
     f.sees = !!live && air.sees(d.ownerId, live) && (f.committed || !air.inSmoke(live)) && (f.sees || near(d, middle(live), def.sightTiles * S + HALF));
@@ -316,6 +320,21 @@ export class Drones {
       if (f.link < 0) return this.end(d, { why: f.trouble!, tick: state.tick });
     }
     if (state.tick - f.launchedTick >= def.flight.ticks) this.end(d, { why: 'battery', tick: state.tick });
+  }
+
+  /** Its target is gone: it circles there, and goes at what its crew is ordered to attack next. It never chooses for itself. */
+  private nextOrder(d: Entity): void {
+    const { air } = this;
+    if (!isOrphan(d, air.entity(d.targetId!))) return;
+    const f = d.flight!;
+    f.committed = false;
+    const team = air.entity(f.teamId);
+    const t = team && team.hp > 0 && team.order === 'attack' && team.targetId !== null ? air.entity(team.targetId) : undefined;
+    if (!t || t.id === d.targetId || !air.isTarget(t) || !air.sees(d.ownerId, t)) return;
+    d.targetId = t.id;
+    ({ x: f.lastX, y: f.lastY } = middle(t));
+    f.sees = true;
+    f.lit = false;
   }
 
   /** A pilot's box is on what he flies at: his target as long as it can be locked, else whatever else can, nearest to the nose. */

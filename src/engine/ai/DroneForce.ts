@@ -11,10 +11,16 @@ import {
   AI_DRONE_ARMY,
   AI_DRONE_BANK,
   AI_DRONE_BEHIND_TILES,
+  AI_DRONE_COMPANY,
+  AI_DRONE_COMPANY_TILES,
+  AI_DRONE_FADING_PCT,
+  AI_DRONE_FADING_TICKS,
   AI_DRONE_FOUND_TICKS,
   AI_DRONE_FOUND_TILES,
+  AI_DRONE_HOME_TILES,
   AI_DRONE_LEAST_PCT,
   AI_DRONE_POST_TILES,
+  AI_DRONE_SHELTER_TILES,
   AI_DRONE_SOON_TICKS,
   AI_DRONE_STRAY_TILES,
   AI_DRONE_WALK_TILES,
@@ -24,12 +30,12 @@ import {
 import { DRONE_TEAM } from '@/config/arsenal';
 import { BIG_FIGHTS } from '@/config/bigFights';
 import type { ResolvedUnit } from '@/config/countries';
-import { arcs } from '@/config/driving';
 import { mayHit, plainReach } from '@/config/reach';
 import { vsPct, type DroneGun, type Launch, type UnitDefinition } from '@/config/units';
 import type { TilePos } from '@/shared/types';
 import type { LocalCommand } from '../LockstepLoop';
 import { isqrt } from '../math';
+import { isOrphan } from '../drones';
 import { chargesLeft } from '../protection';
 import type { BuildableUnitInfo, Simulation } from '../Simulation';
 import { SUBTILES_PER_TILE as S, entityCenter, type Entity, type PlayerState } from '../types';
@@ -111,27 +117,32 @@ export class DroneForce {
    * Orders for every team that nobody rides. `bank`: the credits it may count on. Returns those to keep from everything else: launches
    * on their way, or worth waiting for the money.
    */
-  command(me: PlayerState, own: readonly Entity[], { anchor, enemy, front }: Ground, known: Known, bank: number, out: LocalCommand[]): number {
+  command(me: PlayerState, own: readonly Entity[], ground: Ground, known: Known, bank: number, out: LocalCommand[]): number {
     const { sim } = this;
+    const { anchor, enemy, front } = ground;
     const teams = this.plan ? own.filter((e) => e.kind === 'unit' && !e.drive && isDroneTeam(sim.getUnitDef(e))) : [];
     const arms = teams.length ? this.armsOf(me, teams[0]) : null;
     if (!arms) return 0;
     const { cost } = arms.sends;
     const seen = this.look(own, known);
-    const post = this.post(anchor, enemy, front, teams[0]);
+    const guard = this.guard(own, anchor, enemy);
+    const post = this.post(anchor, enemy, front, guard, teams[0]);
+    const free = this.redirect(teams, own, arms, seen, out);
     const ready: Entity[] = [];
     let kept = 0;
     /** So many more launches leave something in the bank. */
     const pays = (launches: number) => bank - kept - launches * cost >= AI_DRONE_BANK;
     for (const team of teams) {
-      const away = this.escape(team, anchor, enemy, seen);
-      if (away) out.push({ type: 'MOVE', unitIds: [team.id], target: away });
+      if (free.has(team)) continue;
+      // Loaded, it launches at once; reloading, it can do nothing but run.
+      const away = team.cooldown > 0 ? this.escape(team, own, ground, guard, seen) : null;
+      if (away) this.runTo(team, away, out);
       else if (team.order === 'attack') {
         const soon = team.cooldown <= AI_DRONE_SOON_TICKS;
         if (!this.goesOn(team, teams, arms, seen) || (soon && !pays(1))) out.push({ type: 'STOP', unitIds: [team.id] });
         else if (soon) kept += cost;
       } else if (team.cooldown === 0) ready.push(team);
-      else this.sendHome(team, post, out);
+      else if (!this.isFound(team, seen)) this.sendHome(team, post, out);
     }
     while (ready.length) {
       const strike = this.pick(ready, post, arms, seen);
@@ -142,7 +153,11 @@ export class DroneForce {
       for (const c of crews) ready.splice(ready.indexOf(c), 1);
       seen.hunted.set(target.id, (seen.hunted.get(target.id) ?? 0) + crews.length * arms.sends.count);
     }
-    for (const team of ready) this.sendHome(team, post, out);
+    for (const team of ready) {
+      const away = this.escape(team, own, ground, guard, seen);
+      if (away) this.runTo(team, away, out);
+      else if (!this.isFound(team, seen)) this.sendHome(team, post, out);
+    }
     return kept > 0 ? kept + AI_DRONE_BANK : 0;
   }
 
@@ -171,6 +186,33 @@ export class DroneForce {
   // The team
   // -------------------------------------------------------------------------
 
+  /** Behind the largest group with guns that stands at home, on the side away from the enemy: they shoot at what comes for a team. */
+  private guard(own: readonly Entity[], anchor: TilePos, enemy: TilePos | null): TilePos | null {
+    const home = own.filter((e) => this.guards(e) && (e.kind === 'structure' || e.order === 'idle') && gapSq(tileOf(e), anchor) <= AI_DRONE_HOME_TILES ** 2);
+    let best: Entity | null = null;
+    let most = AI_DRONE_COMPANY - 1;
+    for (const e of home) {
+      const friends = this.company(home, e);
+      if (friends > most) [best, most] = [e, friends];
+    }
+    if (!best) return null;
+    const { x, y } = tileOf(best);
+    const [dx, dy] = enemy ? [x - enemy.x, y - enemy.y] : [0, 0];
+    const len = Math.max(1, isqrt(dx * dx + dy * dy));
+    return this.openTile({ x: x + Math.trunc((dx * AI_DRONE_SHELTER_TILES) / len), y: y + Math.trunc((dy * AI_DRONE_SHELTER_TILES) / len) });
+  }
+
+  /** How many of these guard whoever stands here; a gun that is built counts for as many as it takes. */
+  private company(guards: readonly Entity[], at: Entity): number {
+    return guards.reduce((n, e) => n + (within(e, at, AI_DRONE_COMPANY_TILES) ? (e.kind === 'structure' ? AI_DRONE_COMPANY : 1) : 0), 0);
+  }
+
+  /** It can shoot at somebody on foot and is no team itself. */
+  private guards(e: Entity): boolean {
+    const w = e.kind === 'structure' ? e.complete && this.sim.getStructureDef(e)?.weapon : e.layer === 'ground' && !e.flight ? this.sim.getUnitDef(e)?.weapon : null;
+    return !!w && !w.sends && w.targets.includes('ground');
+  }
+
   /** An open tile on the far side of the base from there. */
   private behind(anchor: TilePos, from: TilePos | null): TilePos | null {
     const { width, height } = this.sim.state;
@@ -181,32 +223,41 @@ export class DroneForce {
     return this.openTile({ x: at(anchor.x, dx, width), y: at(anchor.y, dy, height) });
   }
 
-  /** Where teams wait: well behind the army that is out, in their own half of the way to the enemy, and behind the base while nobody is. */
-  private post(anchor: TilePos, enemy: TilePos | null, front: TilePos | null, team: Entity): TilePos | null {
-    const home = this.behind(anchor, enemy);
+  /** Where teams wait: well behind the army that is out, close enough to belong to it; while nobody is, with those at home, or behind the base. */
+  private post(anchor: TilePos, enemy: TilePos | null, front: TilePos | null, guard: TilePos | null, team: Entity): TilePos | null {
+    const home = guard ?? this.behind(anchor, enemy);
     if (!front || !enemy) return home;
     const [dx, dy] = [enemy.x - anchor.x, enemy.y - anchor.y];
     const way = Math.max(1, isqrt(dx * dx + dy * dy));
-    const out = Math.min(Math.trunc(((front.x - anchor.x) * dx + (front.y - anchor.y) * dy) / way) - AI_DRONE_BEHIND_TILES, way >> 1);
-    if (out <= AI_DRONE_POST_TILES) return home;
-    const to = this.openTile({ x: anchor.x + Math.trunc((dx * out) / way), y: anchor.y + Math.trunc((dy * out) / way) });
+    const out = Math.trunc(((front.x - anchor.x) * dx + (front.y - anchor.y) * dy) / way);
+    if (out <= AI_DRONE_POST_TILES + AI_DRONE_BEHIND_TILES) return home;
+    const to = this.openTile({ x: front.x - Math.trunc((dx * AI_DRONE_BEHIND_TILES) / way), y: front.y - Math.trunc((dy * AI_DRONE_BEHIND_TILES) / way) });
     return to && this.leadsTo(team, to) ? to : home;
   }
 
-  /** Found: where it goes, unless it is as far from them already as its base lets it be. */
-  private escape(team: Entity, anchor: TilePos, enemy: TilePos | null, { units }: Picture): TilePos | null {
-    const { sim } = this;
-    let near: Entity | null = null;
-    for (const e of units) {
-      const w = sim.getUnitDef(e)?.weapon;
-      if (w && mayHit(w, team) && within(e, team, AI_DRONE_FOUND_TILES) && (!near || gapSq(e, team) < gapSq(near, team))) near = e;
-    }
-    if (!near && !(team.lastHitTick > 0 && sim.tick - team.lastHitTick <= AI_DRONE_FOUND_TICKS)) return null;
-    const to = this.behind(anchor, near ? tileOf(near) : enemy);
-    if (!to || !this.leadsTo(team, to)) return null;
+  /** A hostile gun is near, or it has just been hit. */
+  private isFound(team: Entity, seen: Picture): boolean {
+    return (team.lastHitTick > 0 && this.sim.tick - team.lastHitTick <= AI_DRONE_FOUND_TICKS) || this.threats(team, seen).length > 0;
+  }
+
+  private threats(team: Entity, { units }: Picture): Entity[] {
+    return units.filter((e) => {
+      const w = this.sim.getUnitDef(e)?.weapon;
+      return !!w && mayHit(w, team) && within(e, team, AI_DRONE_FOUND_TILES);
+    });
+  }
+
+  /** Found and alone: to those at home, or behind the base, whichever leads away from who found it. Among friends it stays: they protect it better than its legs. */
+  private escape(team: Entity, own: readonly Entity[], { anchor, enemy }: Ground, guard: TilePos | null, seen: Picture): TilePos | null {
+    if (!this.isFound(team, seen) || this.company(own.filter((e) => this.guards(e)), team) >= AI_DRONE_COMPANY) return null;
+    const near = this.threats(team, seen).sort((a, b) => gapSq(a, team) - gapSq(b, team) || a.id - b.id)[0];
     const at = tileOf(team);
-    const gain = near ? isqrt(gapSq(to, tileOf(near))) - isqrt(gapSq(at, tileOf(near))) : isqrt(gapSq(at, to));
-    return gain >= 2 ? to : null;
+    const gain = (to: TilePos) => (near ? isqrt(gapSq(to, tileOf(near))) - isqrt(gapSq(at, tileOf(near))) : isqrt(gapSq(at, to)));
+    return [guard, this.behind(anchor, near ? tileOf(near) : enemy)].find((to) => to && this.leadsTo(team, to) && gain(to) >= 2) ?? null;
+  }
+
+  private runTo(team: Entity, to: TilePos, out: LocalCommand[]): void {
+    if (team.order !== 'move' || !team.moveTarget || gapSq(team.moveTarget, to) > AI_DRONE_SHELTER_TILES ** 2) out.push({ type: 'MOVE', unitIds: [team.id], target: to });
   }
 
   private leadsTo(team: Entity, to: TilePos): boolean {
@@ -223,6 +274,43 @@ export class DroneForce {
   // Its drones
   // -------------------------------------------------------------------------
 
+  /**
+   * Drones whose target is gone get the next one: their crew is ordered to attack it. They are paid for, so any that may arrive is worth
+   * it. Returns the crews that have such an order.
+   */
+  private redirect(teams: readonly Entity[], own: readonly Entity[], arms: Arms, seen: Picture, out: LocalCommand[]): Set<Entity> {
+    const { sim } = this;
+    const busy = new Set<Entity>();
+    for (const team of teams) {
+      const flock = own.filter((e) => e.flight?.teamId === team.id && isOrphan(e, sim.getEntity(e.targetId!)));
+      if (!flock.length || (team.order === 'attack' && sim.getEntity(team.targetId!)?.hp)) continue;
+      const [lead] = flock;
+      const range = (lead.flight!.launchedTick + arms.drone.flight!.ticks - sim.tick) * arms.drone.speed;
+      let best: Entity | null = null;
+      let most = 0;
+      for (const t of seen.units) {
+        if (!this.isPrey(t, seen) || gapSq(lead, t) > range * range || !this.getsThrough(team, t)) continue;
+        const worth = this.worth(t, arms) * this.arrive(t, flock.length, arms, seen);
+        if (worth > most) [best, most] = [t, worth];
+      }
+      if (!best) continue;
+      out.push({ type: 'ATTACK', unitIds: [team.id], targetId: best.id });
+      seen.hunted.set(best.id, (seen.hunted.get(best.id) ?? 0) + flock.length);
+      busy.add(team);
+    }
+    return busy;
+  }
+
+  /** What one hit destroys of it, in credits: never more than is left of it. */
+  private worth(t: Entity, arms: Arms): number {
+    return Math.floor((this.sim.getUnitDef(t)!.cost * Math.min(t.hp, this.hitOn(t, arms))) / t.maxHp);
+  }
+
+  /** Somebody else is about to destroy it: a drone would find a wreck. */
+  private isFading(t: Entity): boolean {
+    return t.lastHitTick > 0 && this.sim.tick - t.lastHitTick <= AI_DRONE_FADING_TICKS && t.hp * 100 < t.maxHp * AI_DRONE_FADING_PCT;
+  }
+
   /** What it was sent at is still worth the next launch. Out of sight is the simulation's to give up. */
   private goesOn(team: Entity, teams: readonly Entity[], arms: Arms, seen: Picture): boolean {
     const t = team.targetId === null ? undefined : this.sim.getEntity(team.targetId);
@@ -231,16 +319,16 @@ export class DroneForce {
     return this.isPrey(t, seen) && this.arrive(t, together, arms, seen) >= AI_DRONE_LEAST_PCT && this.getsThrough(team, t);
   }
 
-  /** The dearest target for the launches it takes, and as many crews at once as its guns call for. */
+  /** The target of which a hit destroys the most, and as many crews at once as its guns call for. */
   private pick(crews: readonly Entity[], post: TilePos | null, arms: Arms, seen: Picture): { target: Entity; crews: Entity[] } | null {
     const reach = arms.reachTiles + AI_DRONE_WALK_TILES;
     const ranked: { t: Entity; need: number; worth: number }[] = [];
     for (const t of seen.units) {
-      if ((post && gapSq(tileOf(t), post) > reach * reach) || !this.isPrey(t, seen)) continue;
+      if ((post && gapSq(tileOf(t), post) > reach * reach) || !this.isPrey(t, seen) || this.isFading(t)) continue;
       const need = Math.ceil((this.hitsToKill(t, arms) - (seen.hunted.get(t.id) ?? 0)) / arms.sends.count);
       if (need <= 0) continue;
       const share = this.arrive(t, crews.length, arms, seen);
-      if (share >= AI_DRONE_LEAST_PCT) ranked.push({ t, need, worth: Math.floor((this.sim.getUnitDef(t)!.cost * share) / need) });
+      if (share >= AI_DRONE_LEAST_PCT) ranked.push({ t, need, worth: this.worth(t, arms) * share });
     }
     ranked.sort((a, b) => b.worth - a.worth || a.t.id - b.t.id);
     for (const { t, need } of ranked) {
@@ -250,11 +338,11 @@ export class DroneForce {
     return null;
   }
 
-  /** Tanks and artillery; from Seasoned on harvesters, as long as another of that nation is in sight that nobody of ours is after. */
+  /** Whatever drives and has a gun; from Seasoned on harvesters, as long as another of that nation is in sight that nobody of ours is after. */
   private isPrey(t: Entity, { units, hunted }: Picture): boolean {
     if (t.cargoCapacity > 0) return this.plan!.harvesters && units.some((e) => e !== t && e.ownerId === t.ownerId && e.cargoCapacity > 0 && !hunted.has(e.id));
     const def = this.sim.getUnitDef(t);
-    return def?.category === 'vehicle' && !!def.weapon && (def.armorClass === 'heavy' || arcs(def.weapon));
+    return def?.category === 'vehicle' && !!def.weapon;
   }
 
   /** By what its nation knows of jammers, and near enough. */
@@ -264,12 +352,17 @@ export class DroneForce {
   }
 
   /** Drones that must meet its front, with those its active protection stops. */
-  private hitsToKill(t: Entity, { drone }: Arms): number {
+  private hitsToKill(t: Entity, arms: Arms): number {
+    const def = this.sim.getUnitDef(t)!;
+    return Math.ceil(t.hp / this.hitOn(t, arms)) + (def.guards?.against.includes('drone') ? chargesLeft(t, def.guards, this.sim.tick) : 0);
+  }
+
+  /** Health that one hit takes of its front. */
+  private hitOn(t: Entity, { drone }: Arms): number {
     const def = this.sim.getUnitDef(t)!;
     const w = drone.weapon!;
     const pct = [vsPct(w, def.armorClass), drone.hunts?.[t.typeId] ?? 100, 100 - t.armor, BIG_FIGHTS.frontDamagePct];
-    const hit = pct.reduce((d, p) => Math.floor((d * p) / 100), w.damage);
-    return Math.ceil(t.hp / Math.max(1, hit)) + (def.guards?.against.includes('drone') ? chargesLeft(t, def.guards, this.sim.tick) : 0);
+    return Math.max(1, pct.reduce((d, p) => Math.floor((d * p) / 100), w.damage));
   }
 
   /** What shareArriving says, for so many crews at once and the guns this nation knows of that reach the target. */

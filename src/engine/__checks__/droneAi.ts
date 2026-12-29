@@ -1,23 +1,25 @@
 /**
  * The computer players' Drone Teams (MatchConfig.drones, src/engine/ai/DroneForce.ts), each rule by the orders they give:
  * - Recruit has none, Regular one, Seasoned two, Ruthless three, each only with an army that goes first;
- * - drones go at tanks and artillery that the nation sees, from Seasoned on at harvesters too, never at a nation's last one in sight;
+ * - drones go at every armed vehicle that the nation sees, from Seasoned on at harvesters too, never at a nation's last one in sight;
  * - none goes into a jammer the nation knows of, out of reach, among too many guns, or out of an empty bank;
- * - a team waits behind its base or well behind its army, gets away when it is found, and is never part of an attack, a raid or a cap;
+ * - a team waits among those at home or well behind its army, gets away when it is found alone and cannot launch, and is never part of an
+ *   attack, a raid or a cap;
  * - a drone in sight brings an air defence vehicle;
  * - in a whole match no order to a team breaks one of these.
  * All of it for each of the five nations with drones of their own, and for one with the common drone.
  * How many arrive and who wins: droneMatches.ts.
  */
 import assert from 'node:assert/strict';
-import { AI_DRONES, AI_DRONE_ARMY, AI_DRONE_BANK, AI_DRONE_BEHIND_TILES, AI_DRONE_FOUND_TILES, AI_DRONE_FRONT_UNITS, aiProfiles, type AIDifficulty } from '@/config/ai';
+import { AI_DRONES, AI_DRONE_ARMY, AI_DRONE_BANK, AI_DRONE_BEHIND_TILES, AI_DRONE_COMPANY, AI_DRONE_FOUND_TILES, AI_DRONE_FRONT_UNITS, aiProfiles, type AIDifficulty } from '@/config/ai';
 import { AIR_GUARD, DRONE_ROWS, DRONE_TEAM, POSTS_AGAINST_DRONES, dronesOf } from '@/config/arsenal';
 import { NEW_BATTLE, NEW_MATCH_RULES, getCountryTechTree, type PlayableCountryId } from '@/config/countries';
 import { compareCommands, type GameCommand } from '@/shared/types';
 import { AIController } from '../ai/AIController';
+import { isOrphan } from '../drones';
 import type { LocalCommand } from '../LockstepLoop';
 import { Simulation } from '../Simulation';
-import type { Entity } from '../types';
+import { SUBTILES_PER_TILE as S, type Entity } from '../types';
 import { Field } from './directControl';
 
 const TEAM = DRONE_TEAM.id;
@@ -94,7 +96,7 @@ function keepsTheRules(): void {
   }
   assert.deepEqual(LEVELS.map((l) => AI_DRONES[l]?.teams ?? 0), [0, 1, 2, 3], 'teams by level');
   {
-    // Eight units for the first, sixteen for the second: teams do not count among them.
+    // AI_DRONE_ARMY units for the first, twice as many for the second: teams do not count among them.
     const d = new Desk('hard');
     d.army(AI_DRONE_ARMY - 1);
     assert.equal(orders(d.think(5), TEAM), 0, 'one too few');
@@ -122,7 +124,7 @@ function keepsTheRules(): void {
   };
   for (const level of LEVELS) {
     const has = !!AI_DRONES[level];
-    assert.deepEqual(['light_tank', 'heavy_tank', 'volna_battery', 'harvester', 'rifleman', 'recon_buggy', 'drone_team'].map((t) => wants(level, t)), [has, has, has, has && level !== 'medium', false, false, false], `${level}: tank, main tank, artillery, harvester, riflemen, scout, team`);
+    assert.deepEqual(['light_tank', 'heavy_tank', 'volna_battery', 'harvester', 'rifleman', 'recon_buggy', 'drone_team'].map((t) => wants(level, t)), [has, has, has, has && level !== 'medium', false, has, false], `${level}: tank, main tank, artillery, harvester, riflemen, scout, team`);
   }
   for (const level of WITH) {
     const d = new Desk(level);
@@ -216,6 +218,31 @@ function keepsTheRules(): void {
     assert.equal(crews, count > 1 ? 1 : 2, `${nation}: ${crews} crews for a tank that takes two or three hits`);
   }
 
+  {
+    // Not at what others are about to destroy, however few drones it would take.
+    const d = new Desk('normal');
+    d.team();
+    const dying = d.foe('light_tank');
+    dying.hp = Math.floor(dying.maxHp / 3);
+    dying.lastHitTick = d.sim.tick + 1;
+    assert.deepEqual(sentAt(d.think()), [], `${nation}: at a tank that will be a wreck`);
+    const fresh = d.foe('light_tank', 48, 36);
+    assert.deepEqual(sentAt(d.think()), [fresh.id], `${nation}: and not at the one that nobody hits`);
+  }
+  {
+    // A drone whose target is gone: its crew is ordered at the next one, without money for another, and never while the first stands.
+    const d = new Desk('normal');
+    const team = d.team();
+    const [first, next] = [d.foe('heavy_tank'), d.foe('heavy_tank', 48, 38)];
+    d.step(['n-0', { type: 'ATTACK', unitIds: [team.id], targetId: first.id }]);
+    assert.ok(d.sim.state.entities.some((e) => e.flight), 'setup: no drone');
+    d.a.credits = 0;
+    assert.deepEqual(sentAt(d.think()), [], `${nation}: a drone is called off its target`);
+    first.hp = 0;
+    d.step();
+    assert.deepEqual(sentAt(d.think()), [next.id], `${nation}: a drone without a target is left to fall`);
+  }
+
   // ---- The team keeps out of it ----
   {
     const d = new Desk('normal');
@@ -226,14 +253,32 @@ function keepsTheRules(): void {
     d.foe('rifleman', 27 + AI_DRONE_FOUND_TILES - 1, 32);
     const away = naming(d.think(), found);
     assert.ok(away.length === 1 && away[0].type === 'MOVE' && away[0].target.x <= 26, `found, and it stays: ${JSON.stringify(away)}`);
+    // Reloading, it runs also from what it could launch at; loaded, it launches.
+    const e = new Desk('normal');
+    const caught = e.team(27, 32);
+    const tank = e.foe('light_tank', 27 + AI_DRONE_FOUND_TILES - 1, 32);
+    assert.deepEqual(naming(e.think(), caught).map((c) => c.type), ['ATTACK'], `${nation}: loaded and found`);
+    Object.assign(caught, { cooldown: 100, order: 'attack', targetId: tank.id });
+    assert.deepEqual(naming(e.think(), caught).map((c) => c.type), ['MOVE'], `${nation}: reloading and found`);
+    // Among friends it is safer than on its way: it stays, and goes on launching.
+    for (let i = 0; i < AI_DRONE_COMPANY; i++) d.unit(d.a, 'rifleman', 26, 31 + i);
+    assert.deepEqual(naming(d.think(), found).filter((c) => c.type === 'MOVE'), [], 'it leaves those who protect it');
   }
   {
-    // While an army is out it waits behind that, in its own half of the way, however far the army goes.
+    // With somebody at home it waits there, on the side away from the enemy.
+    const d = new Desk('normal');
+    const team = d.team(18, 32);
+    for (let i = 0; i < AI_DRONE_COMPANY; i++) d.unit(d.a, 'light_tank', 36, 30 + i);
+    const [to] = naming(d.think(), team);
+    assert.ok(to?.type === 'MOVE' && to.target.x > 28 && to.target.x < 36, `it waits by itself: ${JSON.stringify(to)}`);
+  }
+  {
+    // While an army is out it waits behind that, however far the army goes.
     const post = (at: number, units: number) => {
       const d = new Desk('normal');
       const team = d.team();
       const attackers = (d.ai as unknown as { attackers: Set<number> }).attackers;
-      for (let i = 0; i < units; i++) attackers.add(d.unit(d.a, 'light_tank', at, 28 + i).id);
+      for (let i = 0; i < units; i++) attackers.add(Object.assign(d.unit(d.a, 'light_tank', at, 28 + i), { order: 'move', moveTarget: { x: 60, y: 32 } }).id);
       const [to] = naming(d.think(), team);
       return to?.type === 'MOVE' && !to.attackMove ? to.target.x : null;
     };
@@ -242,7 +287,7 @@ function keepsTheRules(): void {
     assert.ok(near !== null && near > 30 && near <= 56 - AI_DRONE_BEHIND_TILES, `behind an army at 56 it waits at ${near}`);
     assert.equal(post(30 + AI_DRONE_BEHIND_TILES, 8), null, 'an army that has hardly left');
     const far = post(63, 8);
-    assert.ok(far !== null && far <= 45, `its base is at 30, the enemy's at 60, and it goes to ${far}`);
+    assert.ok(far !== null && far > near && far <= 63 - AI_DRONE_BEHIND_TILES, `behind an army at 63 it waits at ${far}`);
   }
   {
     // The Airlift takes the dearest unit at home to the wave, but no team.
@@ -319,15 +364,17 @@ for (nation of [...(Object.keys(DRONE_ROWS) as PlayableCountryId[]), 'japan'] as
         assert.ok('unitIds' in c && teams === c.unitIds.length, `a team among others: ${where}`);
         said[c.type]++;
         if (c.type === 'MOVE') {
-          const [mine, his] = [sim.getPlayer(`n-${i}`).spawn, sim.getPlayer(`n-${1 - i}`).spawn];
-          const from = ({ x, y }: { x: number; y: number }) => Math.hypot(c.target.x - x, c.target.y - y);
-          // It looks for open ground up to six tiles around, and its base is not just where it began.
-          assert.ok(from(mine) <= from(his) + 20, `past the middle: ${where}`);
+          // Never in front of its nation's guns; it looks for open ground up to six tiles around.
+          const his = sim.getPlayer(`n-${1 - i}`).spawn;
+          const from = ({ x, y }: { x: number; y: number }) => Math.hypot(x - his.x, y - his.y);
+          const first = Math.min(...sim.state.entities.filter((e) => e.ownerId === `n-${i}` && e.hp > 0 && !e.flight && e.typeId !== TEAM).map((e) => from({ x: e.x / S, y: e.y / S })));
+          assert.ok(from(c.target) >= first - 6, `in front of everybody: ${where}`);
         }
         if (c.type !== 'ATTACK') return;
         const t = sim.getEntity(c.targetId)!;
         spent += sim.getUnitDef(sim.getEntity(c.unitIds[0])!)!.weapon!.sends!.cost * teams;
-        assert.ok(sim.canSee(`n-${i}`, t) && credits - spent >= AI_DRONE_BANK, `unseen, or out of an empty bank: ${where}`);
+        const paid = sim.state.entities.some((e) => e.flight && (c.unitIds as number[]).includes(e.flight.teamId) && isOrphan(e, sim.getEntity(e.targetId!)));
+        assert.ok(sim.canSee(`n-${i}`, t) && (paid || credits - spent >= AI_DRONE_BANK), `unseen, or out of an empty bank: ${where}`);
         assert.ok(c.unitIds.every((id) => sim.droneForecast(id, t.id)?.jammed === false), `it will be jammed: ${where}`);
         const harvesters = sim.state.entities.filter((e) => e.ownerId === t.ownerId && e.hp > 0 && e.cargoCapacity > 0).length;
         assert.ok(t.cargoCapacity === 0 || (i === 0 && harvesters > 1), `at a harvester: ${where}`);

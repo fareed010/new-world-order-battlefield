@@ -298,7 +298,7 @@ export class Flights {
 
   async launch(times = 1): Promise<void> {
     await this.t.run(ready, this.staged!.team, 50_000);
-    await this.wait('the button to be ready', (s) => s.word === 'LAUNCH' || s.word === 'NEXT 130', 6000);
+    await this.wait('the button to be ready', (s) => s.word === 'LAUNCH' || /^NEXT \d+$/.test(s.word ?? ''), 6000);
     await this.press(times);
     await this.wait('a flight after the press', (s) => s.phase === 'flight', 3000);
   }

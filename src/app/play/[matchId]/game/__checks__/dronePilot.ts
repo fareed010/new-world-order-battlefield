@@ -16,6 +16,9 @@ const FPS = 60;
 const FRAMES = FPS / 20;
 const DELAYS = [0, 100, 200, 300];
 
+/** One launch of the nation that flies here. */
+const PRICE = new Field(undefined, RULES).a.techTree.units[DRONE_TEAM.id].weapon!.sends!.cost;
+
 /** A team and its pilot on an empty meadow, with a line of so many ms to the simulation. */
 class Sky extends Field {
   readonly team: Entity;
@@ -121,7 +124,7 @@ for (const delay of DELAYS) {
   for (let i = 0; i < 20; i++) s.tick(() => void (s.pilot.phase === 'flight' || (s.pilot.press() && presses++)));
   assert.equal(presses, 1, `${delay} ms: ${presses} launches were sent`);
   assert.equal(s.flown.size, 1, `${delay} ms: ${s.flown.size} drones after one press`);
-  assert.equal(s.a.credits, 10_000 - 130, `${delay} ms: what was paid`);
+  assert.equal(s.a.credits, 10_000 - PRICE, `${delay} ms: what was paid`);
   assert.equal(s.sent.filter((c) => c.type === 'FIRE_AT').length, 1, `${delay} ms`);
 }
 
@@ -162,9 +165,9 @@ for (const delay of DELAYS) {
   s.run(2);
   assert.equal(s.pilot.button.word, 'NO TARGET');
   s.foe('light_tank', 32, 32);
-  s.a.credits = 100;
+  s.a.credits = PRICE - 1;
   s.run(6);
-  assert.deepEqual(s.pilot.button, { word: 'NEED $130', ready: false });
+  assert.deepEqual(s.pilot.button, { word: `NEED $${PRICE}`, ready: false });
   s.a.credits = 1000;
   s.team.cooldown = 70;
   s.run(1);
@@ -350,7 +353,7 @@ for (const delay of DELAYS) {
   s.fly(follow(s));
   s.team.cooldown = 0;
   s.run(10);
-  assert.deepEqual([s.pilot.phase, s.pilot.button.word], ['above', 'NEXT 130'], `${delay} ms`);
+  assert.deepEqual([s.pilot.phase, s.pilot.button.word], ['above', `NEXT ${PRICE}`], `${delay} ms`);
   for (let i = 0; i < 14; i++) s.tick(() => void (s.pilot.phase === 'flight' || s.pilot.press()));
   assert.equal(s.flown.size, 2, `${delay} ms: ${s.flown.size - 1} more drones after NEXT`);
   assert.equal(s.pilot.targetId, t.id);

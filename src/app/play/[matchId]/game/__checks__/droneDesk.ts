@@ -17,6 +17,8 @@ import { mapWord } from '../keepOut';
 import { droneLine } from '../results';
 import { DroneWatch, answers, calledBy, dronesHud, endWords, fallsInside, forecastWords, readyTeams, teamHint, type DroneNews } from '../droneDesk';
 
+const priceOf = (nation: PlayableCountryId): number => getCountryTechTree(nation, null, { ...NEW_MATCH_RULES, drones: true }).units[DRONE_TEAM.id].weapon!.sends!.cost;
+
 const RULES: Partial<MatchConfig> = { steadyWar: true, spacing: true, longGuns: true, bigFights: true, finalRules: true, nativeArms: true, drones: true };
 const any = () => true;
 
@@ -73,7 +75,7 @@ assert.deepEqual(
   assert.deepEqual([dronesHud(f.sim, 'n-0', any, false)?.ready, dronesHud(f.sim, 'n-0', any, false)?.all], [2, 2]);
   assert.equal(dronesHud(f.sim, 'n-0', () => false, false), null, 'a seat without the duty has the button');
   f.a.credits = 0;
-  assert.match(dronesHud(f.sim, 'n-0', any, false)!.why!, /costs \$130/);
+  assert.match(dronesHud(f.sim, 'n-0', any, false)!.why!, new RegExp(`costs \\$${priceOf('japan')}`));
   f.a.credits = 10_000;
   const d = f.send(near, t);
   assert.equal(readyTeams(f.sim, 'n-0', any).length, 1, 'a team flies two');
@@ -104,9 +106,9 @@ assert.deepEqual(
     f.a.credits = 0;
     return [fallsInside(f.sim, 'n-0')!.toFixed(1), before, during, again, dronesHud(f.sim, 'n-0', any, false)!.why];
   };
-  assert.deepEqual(said('japan'), ['2.1', 'Click an enemy: up to 3 drones, $130 each', '1 of 3 drones sent · X stops', '3 sent. Again?', 'Your drone is still in the air']);
-  assert.deepEqual(said('china'), ['1.7', 'Click an enemy: up to 9 drones, 3 for $150', '3 of 9 drones sent · X stops', '9 sent. Again?', 'Your drones are still in the air']);
-  assert.deepEqual(said('russia').slice(0, 2), ['Infinity', 'Click an enemy: up to 3 drones, $135 each']);
+  assert.deepEqual(said('japan'), ['2.1', `Click an enemy: up to 3 drones, $${priceOf('japan')} each`, '1 of 3 drones sent · X stops', '3 sent. Again?', 'Your drone is still in the air']);
+  assert.deepEqual(said('china'), ['1.7', `Click an enemy: up to 9 drones, 3 for $${priceOf('china')}`, '3 of 9 drones sent · X stops', '9 sent. Again?', 'Your drones are still in the air']);
+  assert.deepEqual(said('russia').slice(0, 2), ['Infinity', `Click an enemy: up to 3 drones, $${priceOf('russia')} each`]);
   assert.deepEqual((['usa', 'united_kingdom', 'iran'] as const).map((n) => said(n)[0]), ['2.6', '2.3', '1.2']);
 }
 
@@ -167,13 +169,13 @@ assert.deepEqual(
   const f = new Desk();
   const team = f.team(20, 32);
   // It looks away from the team, along the way the drone comes.
-  const t = Object.assign(f.put('b', 'light_tank', 40, 32), { heading: 0, hp: 500, maxHp: 1000 });
+  const t = Object.assign(f.put('b', 'light_tank', 40, 32), { heading: 0, hp: 5000, maxHp: 10_000 });
   f.put('a', 'engineer', 43, 32);
   f.step();
   const { mine, end } = f.watch(f.send(team, t));
   assert.deepEqual([end.why, end.side], ['hit', 'rear'], 'setup: not hit in the rear');
   assert.ok(t.hp > 0, 'setup: it is destroyed');
-  assert.equal(mine.at(-1)?.text, `Drone hit ${f.sim.getUnitDef(t)!.name}: rear, ${Math.round(t.hp / 10)}% left`);
+  assert.equal(mine.at(-1)?.text, `Drone hit ${f.sim.getUnitDef(t)!.name}: rear, ${Math.round(t.hp / 100)}% left`);
   assert.deepEqual(f.mine.tally, { launched: 1, hit: 1, shot: 0 });
   assert.deepEqual(f.his.tally, { launched: 0, hit: 0, shot: 0 }, 'he is told how many drones we launched');
   assert.equal(droneLine(f.mine.tally), 'Your FPV drones: 1 launched, 1 hit, 0 shot down.');

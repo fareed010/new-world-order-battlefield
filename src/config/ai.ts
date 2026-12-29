@@ -548,7 +548,7 @@ export const AI_ESCORT_TILES = 4;
 
 /**
  * FPV drones (MatchConfig.drones, src/engine/ai/DroneForce.ts), by level: the most Drone Teams it keeps, and whether it sends drones at
- * harvesters as well as at tanks and artillery. Null = it has none. The simulation allows one with the Radar, three with the Tech Center.
+ * harvesters as well as at armed vehicles. Null = it has none. The simulation allows one with the Radar, three with the Tech Center.
  */
 export const AI_DRONES: Readonly<Record<AIDifficulty, { readonly teams: number; readonly harvesters: boolean } | null>> = {
   easy: null,
@@ -568,15 +568,24 @@ export const AI_DRONE_SOON_TICKS = TICK_RATE_HZ * 2;
 /** A launch goes only where so many of a hundred would arrive, by the drone guns that its nation knows of. */
 export const AI_DRONE_LEAST_PCT = 45;
 /**
- * Where a team waits: this far behind the middle of its base; while a wave of at least AI_DRONE_FRONT_UNITS is out, so far behind the middle
- * of that instead, but never beyond half the way to the enemy. It is sent there when it is further away than AI_DRONE_STRAY_TILES, and
- * walks at most AI_DRONE_WALK_TILES further than it could reach from there.
+ * Where a team waits: among those at home (AI_DRONE_HOME_TILES), or alone this far behind the middle of its base; while a wave of at least
+ * AI_DRONE_FRONT_UNITS is out, so far behind the middle of that instead, where its guns still cover it. It is sent there when it is further
+ * away than AI_DRONE_STRAY_TILES, and walks at most AI_DRONE_WALK_TILES further than it could reach from there.
  */
 export const AI_DRONE_POST_TILES = 5;
-export const AI_DRONE_BEHIND_TILES = 18;
+export const AI_DRONE_BEHIND_TILES = 10;
 export const AI_DRONE_FRONT_UNITS = 5;
 export const AI_DRONE_STRAY_TILES = 5;
 export const AI_DRONE_WALK_TILES = 6;
 /** It is found: a hostile gun in sight this near, or it was hit this recently. */
 export const AI_DRONE_FOUND_TILES = 10;
 export const AI_DRONE_FOUND_TICKS = TICK_RATE_HZ * 5;
+/** At home it waits with its nation's armed land units that stand so near to the base, so far behind them; with fewer than AI_DRONE_COMPANY behind the base. */
+export const AI_DRONE_HOME_TILES = 14;
+export const AI_DRONE_SHELTER_TILES = 2;
+/** So many armed friends so near, or one gun that is built: it stays with them when it is found, and goes on launching. */
+export const AI_DRONE_COMPANY = 3;
+export const AI_DRONE_COMPANY_TILES = 6;
+/** Below this share of its health and hit so recently, a target is somebody else's: it is destroyed before a drone is there. */
+export const AI_DRONE_FADING_PCT = 60;
+export const AI_DRONE_FADING_TICKS = TICK_RATE_HZ * 4;
