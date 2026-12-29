@@ -51,9 +51,13 @@ export class Hashes {
 
 export const hashes = new Hashes();
 
+const JOINS: ReadonlySet<ClientMessage['type']> = new Set(['CREATE_ROOM', 'JOIN_ROOM', 'QUICK_PLAY', 'REJOIN']);
+
 /** A page's connection to the relay, with the delay of a far-away player: late, but in order, as TCP is. */
 export class Line {
-  private route: WebSocketRoute | null = null;
+  /** A page has two: one for its seat, one for the live numbers of the menu. */
+  private readonly open = new Map<WebSocketRoute, WebSocket>();
+  /** The one that last asked for a seat. */
   private relay: WebSocket | null = null;
   private down = false;
   readonly errors: string[] = [];
@@ -70,7 +74,7 @@ export class Line {
   ) {}
 
   async attach(page: Page): Promise<void> {
-    await page.routeWebSocket(/^ws:\/\/localhost:8080/, (route) => this.open(route));
+    await page.routeWebSocket(/^ws:\/\/localhost:8080/, (route) => this.connect(route));
   }
 
   /** One direction: whatever goes in comes out later, never overtaking. */
@@ -86,15 +90,14 @@ export class Line {
     };
   }
 
-  private open(route: WebSocketRoute): void {
+  private connect(route: WebSocketRoute): void {
     if (this.down) {
       void route.close({ code: 1013 });
       return;
     }
     this.connections++;
     const relay = new WebSocket(`ws://127.0.0.1:${this.port}`, { origin: ORIGIN });
-    this.route = route;
-    this.relay = relay;
+    this.open.set(route, relay);
     const up = this.late();
     const back = this.late();
     const ready = new Promise<void>((resolve) => relay.once('open', resolve));
@@ -102,6 +105,7 @@ export class Line {
     route.onMessage((data) => {
       const text = String(data);
       const m = JSON.parse(text) as ClientMessage;
+      if (JOINS.has(m.type)) this.relay = relay;
       if (m.type === 'TICK_ACK') hashes.note(this.name, m.tick, m.checksum);
       if (m.type === 'SUBMIT_COMMANDS') for (const c of m.commands) this.sent.set(c.type, (this.sent.get(c.type) ?? 0) + 1);
       void ready.then(() => up(() => relay.readyState === WebSocket.OPEN && relay.send(text)));
@@ -117,10 +121,10 @@ export class Line {
       if (m.type === 'DESYNC') this.errors.push(`DESYNC at tick ${m.tick}: ${m.divergedParts.join(', ')}`);
       if (m.type === 'ERROR') this.errors.push(`relay refused: ${m.code} ${m.message}`);
       back(() => {
-        if (this.route === route) route.send(text);
+        if (this.open.has(route)) route.send(text);
       });
     });
-    relay.on('close', () => back(() => this.route === route && void route.close()));
+    relay.on('close', () => back(() => this.open.delete(route) && void route.close()));
   }
 
   /** A page that closes with its browser context does not end its line: the relay would keep the seat. */
@@ -136,10 +140,12 @@ export class Line {
   /** The line goes dead for a while, then lets new connections through. */
   async cut(ms: number): Promise<void> {
     this.down = true;
-    const { route, relay } = this;
-    this.route = null;
-    relay?.terminate();
-    await route?.close({ code: 1001 });
+    const lines = [...this.open];
+    this.open.clear();
+    for (const [route, relay] of lines) {
+      relay.terminate();
+      await route.close({ code: 1001 });
+    }
     await sleep(ms);
     this.down = false;
   }

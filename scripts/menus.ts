@@ -305,7 +305,11 @@ async function watchLoading(page: Page, name: string, fullBar = true): Promise<v
       .evaluate(() => {
         const all = [...document.querySelectorAll<HTMLElement>('.deploying')].filter((el) => el.checkVisibility({ opacityProperty: true }));
         // The one on top is what the player sees.
-        const top = all.sort((a, b) => Number(!!b.closest('.fixed')) - Number(!!a.closest('.fixed'))).at(0);
+        const onTop = (el: HTMLElement) => {
+          const r = el.getBoundingClientRect();
+          return document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2).findIndex((x) => el.contains(x) || x.contains(el));
+        };
+        const top = all.map((el) => ({ el, at: onTop(el) })).filter((x) => x.at >= 0).sort((a, b) => a.at - b.at).at(0)?.el ?? all.at(-1);
         const bar = top?.querySelector<HTMLElement>('.deploying-bar > i');
         const say = (q: string) => top?.querySelector(q)?.textContent ?? '';
         return top ? { words: ['.deploying-to', '.deploying-who', '.deploying-wins', '.deploying-tip'].map(say).join(' / '), share: bar ? bar.getBoundingClientRect().width / bar.parentElement!.getBoundingClientRect().width : 0 } : null;
