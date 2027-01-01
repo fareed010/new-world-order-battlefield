@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import ChairSeal from '@/app/components/icons/ChairSeal';
 import NationEmblem from '@/app/components/NationEmblem';
@@ -8,12 +8,47 @@ import { useRovingRadio } from '@/app/lobby/ui/useRovingRadio';
 import { getCountry } from '@/config/countries';
 import { CHAIR_ORDER, CHAIR_TITLES } from '@/config/theatre/chairs';
 import { CHAIR_LINES, CHAIR_SHORT, CRISIS_LINE, crisisChoice, crisisCountry, crisisOf, sideName, startCrisis } from '@/lib/crisis';
+import { REAL_CRISIS, REAL_CRISIS_AS_OF, REAL_CRISIS_NOTE, REAL_CRISIS_TITLE } from '@/lib/realCrisis';
 import { requestInviteSheet } from '@/lib/invite';
 import { cancelQuickPlay, createPrivateBriefing, isBusy, quickPlay, quickPlayStore } from '@/lib/quickPlay';
 import type { Launch } from './launch';
 import Panel, { BigButton } from './Panel';
 
 const SIDES = [0, 1] as const;
+
+/** What has really happened, one press away: each line with its source, and the day it was last checked. */
+function RealCrisis() {
+  const [open, setOpen] = useState(false);
+  const top = useRef<HTMLDivElement>(null);
+  // On a phone it opens below the edge of the panel: bring it up, so that there is something to read.
+  useEffect(() => {
+    if (open) top.current?.scrollIntoView({ block: 'start' });
+  }, [open]);
+  const asOf = new Date(REAL_CRISIS_AS_OF).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return (
+    <div ref={top} className="menu-real-crisis">
+      <button type="button" data-sfx="confirm" aria-expanded={open} aria-controls="real-crisis" onClick={() => setOpen(!open)} className="menu-link gap-2">
+        {REAL_CRISIS_TITLE}
+        <span aria-hidden className={`menu-arrow ${open ? 'rotate-90' : ''}`} />
+      </button>
+      <div id="real-crisis" hidden={!open}>
+        <ul className="flex flex-col gap-2 text-[14px] leading-snug text-[var(--text)]">
+          {REAL_CRISIS.map(({ text, source, url }) => (
+            <li key={url}>
+              {text}{' '}
+              <a href={url} target="_blank" rel="noopener noreferrer" className="whitespace-nowrap text-[var(--cta)] underline underline-offset-2">
+                {source}
+              </a>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-[13px] leading-snug text-[var(--text-muted)]">
+          As of {asOf}. {REAL_CRISIS_NOTE}
+        </p>
+      </div>
+    </div>
+  );
+}
 
 /** World Crisis on one screen: your side, your chair, and Play. Bots sit in every chair nobody takes. */
 export default function CrisisPanel({ launch, to }: Launch) {
@@ -96,6 +131,7 @@ export default function CrisisPanel({ launch, to }: Launch) {
           <b className="text-white">{CHAIR_TITLES[choice.chair]}.</b> {CHAIR_LINES[choice.chair].does}
         </p>
       </div>
+      <RealCrisis />
     </Panel>
   );
 }

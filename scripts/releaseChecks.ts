@@ -36,6 +36,8 @@ export interface ReleaseInputs {
   scripts: Record<string, string>;
   /** Text of docs/release-checklist.md. */
   checklist: string;
+  /** The day the card about the real conflict was last checked, how long it may stand, and today (YYYY-MM-DD). */
+  realCrisis: { asOf: string; freshDays: number; today: string };
   /** The environment to judge (process.env in preflight). */
   env: Record<string, string | undefined>;
   /** --production: the environment must be the production one (missing or local values fail). */
@@ -226,6 +228,16 @@ export function releaseFindings(input: ReleaseInputs): Finding[] {
         message: 'Protocol and content hash match the last release: the app or the relay may deploy alone.',
       });
     }
+  }
+
+  const { asOf, freshDays, today } = input.realCrisis;
+  const days = Math.floor((Date.parse(today) - Date.parse(asOf)) / 86_400_000);
+  if (days > freshDays || days < 0) {
+    out.push({
+      id: 'real-crisis-age',
+      level: 'warn',
+      message: `The real crisis card is as of ${asOf}, ${days < 0 ? 'a day still to come' : `${days} days ago`}: compare src/lib/realCrisis.ts with the news and move REAL_CRISIS_AS_OF.`,
+    });
   }
 
   out.push(...envFindings(input.env, input.production));

@@ -66,7 +66,7 @@ export function startCrisis(choice: CrisisChoice = crisisChoice.get()): string {
 /** How it is won, for the controls card. */
 export const CRISIS_WIN = 'Bring their will to fight down to zero, or have more of it when the time is up';
 /** The first sentence of the choosing screen. */
-export const CRISIS_LINE = 'An invented war between real countries. Break the other side’s will to fight.';
+export const CRISIS_LINE = 'A real conflict; what happens here is invented. Break the other side’s will to fight.';
 
 /** What each chair is for, in one line: on its card before the match, and once when somebody takes it. */
 export const CHAIR_LINES: Readonly<Record<number, { does: string; first: string }>> = {

@@ -35,6 +35,7 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import * as theatre from '@/config/theatre';
 import { QUICK_TEXT } from '@/shared/talk';
 import * as crisis from '@/lib/crisis';
+import * as realCrisis from '@/lib/realCrisis';
 import * as crisisWords from '@/app/play/[matchId]/game/theatre/words';
 import { SKIRMISH_MODES, SKIRMISH_MODE_IDS } from '@/lib/skirmish';
 import { ROLE_TITLES, VACANT_ROLE_IDLE } from '@/shared/roles';
@@ -284,7 +285,7 @@ const POLITICIANS = [
   'Xi Jinping', 'Li Qiang', 'Mao Zedong', 'Deng Xiaoping', 'Khamenei', 'Khomeini', 'Pezeshkian', 'Raisi',
   'Rouhani', 'Ahmadinejad', 'Starmer', 'Sunak', 'Boris Johnson', 'Thatcher', 'Churchill', 'Scholz', 'Merkel',
   'Merz', 'Hitler', 'Kishida', 'Ishiba', 'Takaichi', 'Shinzo Abe', 'Lula', 'Bolsonaro', 'Albanese',
-  'Morrison', 'Zelensky', 'Netanyahu', 'Modi', 'Macron',
+  'Morrison', 'Zelensky', 'Netanyahu', 'Modi', 'Macron', 'Vance', 'Hegseth', 'Rubio', 'Araghchi', 'Baghaei', 'Shehbaz Sharif',
 ];
 /** Religion and ethnicity terms (lower case, word starts). */
 const IDENTITY = [
@@ -323,7 +324,7 @@ function checkTone(): void {
   const files = ['README.md', ...readdirSync(docsDir).filter((n) => n.endsWith('.md')).map((n) => `docs/${n}`)];
   for (const rel of files) scanTone(rel, read(rel));
   const config: string[] = [];
-  collectStrings({ COUNTRIES, PARTNER_GRANTS, DOMESTIC_GRANT, BLOCS, NONALIGNED_RATIONALE, COUNTRY_FACTS, SKIRMISH_MODES, SUPPORT_POWERS, QUICK_TEXT, theatre: { ...theatre }, crisis: { ...crisis }, crisisWords: { ...crisisWords } }, config);
+  collectStrings({ COUNTRIES, PARTNER_GRANTS, DOMESTIC_GRANT, BLOCS, NONALIGNED_RATIONALE, COUNTRY_FACTS, SKIRMISH_MODES, SUPPORT_POWERS, QUICK_TEXT, theatre: { ...theatre }, crisis: { ...crisis }, realCrisis: [realCrisis.REAL_CRISIS_TITLE, realCrisis.REAL_CRISIS_NOTE, ...realCrisis.REAL_CRISIS.map((l) => `${l.text} ${l.source}`)], crisisWords: { ...crisisWords } }, config);
   if (config.length < 100) problem(`too few config strings scanned (${config.length})`);
   scanTone('config', config.join('\n'));
 }

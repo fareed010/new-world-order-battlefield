@@ -154,4 +154,4 @@ The battlefield is made of real public-domain and CC0 recordings, and they are a
 
 The code is under the [MIT licence](LICENSE). Pictures, map data, fonts and recordings come from others and keep their own licences: [credits](docs/loops/credits.md). One of them asks to be named wherever the maps are shown: *Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)*.
 
-This is a work of fiction. It shows real countries on real maps, but no real people, and it takes no side. It is an independent project, with no connection to Electronic Arts, its Battlefield games, or any government or armed force.
+The battles are fiction. The game shows real countries on real maps and names a real conflict, with sources, but no real people, and it takes no side. It is an independent project, with no connection to Electronic Arts, its Battlefield games, or any government or armed force.

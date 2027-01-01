@@ -9,7 +9,9 @@ Neutral, factual reference for designers. Figures are rounded and approximate. T
 
 Gameplay rule used throughout: trait tweaks rest on geography, economy and industry only. None rest on religion, ethnicity or stereotype. If the homepage shows demographic facts, they should appear as sourced, neutral facts (e.g. from the CIA World Factbook). They should not drive game mechanics.
 
-Tone rules for every text here and in the game (checked by `scripts/checkDocs.ts`):
+Tone rules for every text here and in the game (checked by `scripts/checkDocs.ts` and `src/engine/__checks__/tone.ts`):
+- real conflicts, their causes and dates may be named, with a source and an "as of" date, in `src/lib/realCrisis.ts` only; what the two sides dispute is given as their words;
+- no names of military operations of our days, no use of nuclear, chemical or biological weapons, no harm to civilians. Iran's nuclear programme may be named there as a cause;
 - no names of real politicians or other living public figures;
 - no religion or ethnicity as a fact, trait or flavour line;
 - no villain framing: no nation, bloc or alliance is described as good or bad. Blocs are "starting alignment only".
@@ -20,11 +22,11 @@ Since M4.1 the five superpowers below are the nations humans pick (`PLAYABLE_COU
 
 | Nation | Capital | Population (2025) | Land km² | GDP nominal (2025) | GDP/capita |
 |---|---|---|---|---|---|
-| United States | Washington, D.C. | ~340.1 M | ~9,147,600 | ~$29.2 T | ~$85,400 |
-| China | Beijing | ~1,409 M | ~9,326,400 | ~$18.3 T | ~$13,000 |
-| United Kingdom | London | ~69.2 M | ~241,900 | ~$3.6 T | ~$52,400 |
-| Russia | Moscow | ~143.5 M | ~16,377,700 | ~$2.2 T | ~$15,000 |
-| Iran | Tehran | ~91.6 M | ~1,531,600 | ~$434 B | ~$5,000 |
+| United States | Washington, D.C. | ~341.8 M | ~9,147,600 | ~$30.9 T | ~$90,300 |
+| China | Beijing | ~1,407 M | ~9,326,400 | ~$19.6 T | ~$14,000 |
+| United Kingdom | London | ~69.5 M | ~241,900 | ~$4.0 T | ~$57,700 |
+| Russia | Moscow | ~143.5 M | ~16,377,700 | ~$2.6 T | ~$17,900 |
+| Iran | Tehran | ~92.4 M | ~1,531,600 | ~$371 B | ~$4,300 |
 
 ## Partner countries
 
@@ -32,10 +34,10 @@ Germany, Japan, Australia and Brazil stay fully defined (facts, maps, sprites, t
 
 | Country | Capital | Population (2025) | Land km² | GDP nominal (2025) | GDP/capita |
 |---|---|---|---|---|---|
-| Germany | Berlin | ~83.5 M | ~348,700 | ~$4.7 T | ~$55,500 |
-| Japan | Tokyo | ~124 M | ~364,500 | ~$4.1 T | ~$32,900 |
-| Brazil | Brasília | ~212.0 M | ~8,358,100 | ~$2.2 T | ~$10,300 |
-| Australia | Canberra | ~27.2 M | ~7,682,300 | ~$1.8 T | ~$66,000 |
+| Germany | Berlin | ~83.5 M | ~348,700 | ~$5.1 T | ~$61,300 |
+| Japan | Tokyo | ~123.4 M | ~364,500 | ~$4.5 T | ~$36,100 |
+| Brazil | Brasília | ~212.8 M | ~8,358,100 | ~$2.3 T | ~$10,700 |
+| Australia | Canberra | ~27.6 M | ~7,682,300 | ~$1.8 T | ~$66,400 |
 
 | Partner grant | Effect | Eligible nations |
 |---|---|---|

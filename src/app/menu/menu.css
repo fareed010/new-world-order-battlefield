@@ -1865,6 +1865,9 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   .menu .menu-chair .menu-chair-name {
     font-size: 18px;
   }
+  .menu-real-crisis {
+    margin-top: -14px;
+  }
   .menu-crisis-panel .menu-panel-foot {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);

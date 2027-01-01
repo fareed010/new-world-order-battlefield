@@ -101,6 +101,7 @@ Otherwise the app or the relay may deploy alone.
       ethnicity terms, no villain framing in the docs or player-facing config text.
 - [ ] New player-facing strings (nations, partners, blocs, powers, tips, toasts) read as neutral background, with
       generic titles; see the tone rules in [country-facts.md](country-facts.md).
+- [ ] The card **The real crisis** (`src/lib/realCrisis.ts`) still agrees with the news: preflight warns when it is older than 30 days.
 - [ ] New country facts carry a source; unknown figures stay "pending".
 - [ ] New audio or sprite assets are generated for this project or licensed, and listed in
       [audio.md](audio.md) where they are audio.

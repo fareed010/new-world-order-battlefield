@@ -12,7 +12,7 @@ Thank you for helping. Small changes are welcome at once; for a large one, open 
 
 - **The simulation must be the same in every browser.** No `Math.random`, no clock, no rounding that differs. ESLint tells you.
 - **Nations are data.** Change numbers in `src/config`, never by name in the rules.
-- **Keep the tone neutral.** Real countries, but no real people, no religion or ethnicity, no villains. The docs check looks for it.
+- **Keep the tone neutral.** Real countries and conflicts, with a source and a date, but no real people, no religion or ethnicity, no villains. The docs check looks for it.
 - **No credit to an AI** in a commit, pull request or issue, whatever your tool adds by itself. A hook refuses such a commit.
 - **Bring only what may be shared.** New sounds, pictures and fonts need a licence that allows it (CC0, public domain, CC BY, OFL) and a line in [docs/loops/credits.md](docs/loops/credits.md). No files from other games.
 

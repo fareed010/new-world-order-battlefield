@@ -1,5 +1,5 @@
 /**
- * The Gulf: the USA against Iran (docs/theatre-design.md, section 6). An invented war between real countries.
+ * The Gulf: the USA against Iran (docs/theatre-design.md, section 6). A real conflict (src/lib/realCrisis.ts); what happens in a match is invented.
  *
  * Bases stand near real towns and coasts; standing, forces and money are values of the game, chosen from public treaties and
  * trade and then for a fair start. Tiles are those of the map 'gulf' (src/config/maps/gulf.json), drawn round these sites by
