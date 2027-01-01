@@ -21,7 +21,7 @@ The world map's tiles (`src/config/maps/world.json`, `scripts/generateWorldMap.t
 
 The Gulf's tiles and zones (`src/config/maps/gulf.json`, `scripts/generateTheatreMap.ts`, loop 123) come from Natural Earth 1:10m: land and countries via `world-atlas`, river centerlines and lakes from <https://github.com/nvkelso/natural-earth-vector> v5.1.2 (public domain), and from the elevation tiles above. The places of bases, towns and ports in `src/config/theatre/gulf.ts` are rounded to tiles of 10 km from public maps.
 
-Borders and country names on the globe (`public/geo/globe.json`, `nations.json`, `names.json`, `scripts/buildGlobe.ts`) come from Natural Earth 1:110m and 1:50m via `world-atlas`, public domain. The countries that the war map colours are those of `gulf.json`. The lights of the towns by night are NASA Black Marble, `night.webp` above.
+Borders and country names on the globe (`public/geo/globe.json`, `nations.json`, `names.json`, `scripts/buildGlobe.ts`) come from Natural Earth 1:110m and 1:50m via `world-atlas`, public domain. Natural Earth draws who holds the ground; changed here: Crimea is not part of Russia's outline. The countries that the war map colours are those of `gulf.json`. The lights of the towns by night are NASA Black Marble, `night.webp` above.
 
 All imagery was resampled and colour graded.
 

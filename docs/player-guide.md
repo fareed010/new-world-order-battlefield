@@ -10,13 +10,13 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 
 - **The main menu** opens on your nation's forward base. **Quick battle** starts a battle at once, and the words beside it say
   against whom. Every other page lies over the same scene. Mouse, touch, arrow keys with Enter and Esc, or a gamepad all work.
-- **World Crisis** (the first entry): the United States against Iran over the Gulf, an invented war run by a small cabinet. Pick a
+- **World Crisis** (the first entry): the United States against Iran over the Gulf, a real conflict, fought here by a small cabinet. Pick a
   side and one of eight chairs; bots sit in all the others. **Play** starts at once, **Play with people** joins a crisis that runs or opens one,
   **Friends** makes a room with a code. It has rules of its own: see [section 8](#8-world-crisis).
 - **Choose your nation** (**Nation**): it is remembered, the base behind the menu becomes its own, and every way to play uses it.
 - **Choose a battlefield** (**Nation**, **Battlefield** tab): the camera lifts to the Earth. Click a country there or its name
   in the panel. Until you pick another it is your nation's homeland. The panel shows terrain, climate and rivals.
-- **Quick battle** (or press P): one press into an offline battle there, your nation against one AI nation, a different one after each
+- **Quick battle** (or press P): one press into an offline battle there, your nation against one AI nation of the other starting bloc, a different one after each
   battle. On World War you face the other four. The AI starts at Recruit and
   gets harder as you win; under **Level** in the **Battlefield** tab you can choose one level for every quick battle.
 - **Find players** (**Multiplayer**): online. It finds an open room or starts one and takes you to the
@@ -352,7 +352,8 @@ in another browser (**Restore record**); it asks before it replaces what is ther
 
 Two countries far apart are at war, so nobody drives a tank from one capital to the other. They fight with aircraft, missiles, drones and
 ships, and on land only where a neighbour lets them in or a coast can be taken. There is no ore, no power grid and no base to build up:
-the bases stand from the start and money comes by itself. The war is invented; the coasts, borders and distances are real.
+the bases stand from the start and money comes by itself. The conflict, the coasts, borders and distances are real; what happens in a match is invented. **The real crisis** on the choosing screen says what
+has happened so far, with its sources and the day it was last checked.
 
 **How it is won.** Each side has a **will to fight**, shown at the top. A side whose will is gone has lost. After 25 minutes the side
 with more of it wins; less than 5% apart is a draw. From minute 5 the Presidents can also make peace: a truce is a draw and is

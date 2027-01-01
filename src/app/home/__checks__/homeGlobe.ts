@@ -22,7 +22,7 @@ import path from 'node:path';
 import { COUNTRY_IDS, getCountry, isPlayableCountryId, PLAYABLE_COUNTRY_IDS } from '@/config/countries';
 import { COUNTRY_FACTS, MAP_GLOBE_LOCATIONS, HOME_NATION_ORDER, PLAYABLE_NATION_ORDER, formatGdp } from '@/config/countryFacts';
 import { BLOCS, blocOf } from '@/config/blocs';
-import { buildGlobe } from '../../../../scripts/buildGlobe';
+import { buildGlobe, holds } from '../../../../scripts/buildGlobe';
 import { DAY_MS, SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, utcDay } from '../operations';
 import { clipRing, limbSweep, type ClipPoint } from '../globeClip';
 import { pickNation, placeAt, placeOnDisc, type Disc } from '../globePick';
@@ -88,6 +88,17 @@ check('nation panel: always a GDP, "N/A" (never "pending") while unsourced (play
 check('globe.json is the buildGlobe output', () => {
   const onDisk = readFileSync(path.join(process.cwd(), 'public/geo/globe.json'), 'utf8').trim();
   assert(onDisk === JSON.stringify(buildGlobe()), 'public/geo/globe.json is stale: run npm run globe:build');
+});
+
+check('Crimea, Donbas, Taiwan and Western Sahara wear no nation\'s colour on either globe', () => {
+  const read = (file: string) => JSON.parse(readFileSync(path.join(process.cwd(), 'public/geo', file), 'utf8'));
+  const disputed = { Simferopol: [34.1, 44.95], Sevastopol: [33.6, 44.65], Kerch: [36.3, 45.3], Donetsk: [37.8, 48.0], Luhansk: [39.3, 48.57], Taichung: [120.9, 24.1], Laayoune: [-12.9, 27.0] } as const;
+  for (const [file, outlines] of [['globe.json', read('globe.json').countries], ['nations.json', read('nations.json')]] as const) {
+    for (const [iso3, rings] of Object.entries(outlines as Record<string, Array<Array<[number, number]>>>)) {
+      for (const [place, at] of Object.entries(disputed)) assert(!rings.some((ring) => holds(ring, [...at])), `${file}: ${place} lies in ${iso3}`);
+    }
+    assert(outlines.RUS.some((ring: Array<[number, number]>) => holds(ring, [39.0, 45.0])), `${file}: Krasnodar, across the strait, is still Russia`);
+  }
 });
 
 check('globe.json: an outline and a capital pin for every nation, IRN included', () => {
@@ -288,8 +299,10 @@ check('battlefields: a climate and a place for every map, a homeland for every n
   }
   eq(battlefieldFor('iran', 'jpn'), 'jpn', 'a chosen battlefield stays');
   for (const id of PLAYABLE_COUNTRY_IDS) {
-    const met = new Set([0, 1, 2, 3].map((n) => rivalsFor(id, 'irn', n).join()));
-    assert(met.size === PLAYABLE_COUNTRY_IDS.length - 1 && !met.has(id), `${id}: four battles meet ${[...met].join(' ')}`);
+    const met = [0, 1, 2, 3, 4, 5].flatMap((n) => rivalsFor(id, 'irn', n));
+    const across = PLAYABLE_COUNTRY_IDS.filter((other) => blocOf(other) !== blocOf(id));
+    eq([...new Set(met)].sort(), [...across].sort(), `${id}: quick battles meet every nation of the other bloc, and no friend`);
+    assert(met.every((rival, i) => rival !== met[i - 1]), `${id}: another rival after each battle (${met.join(' ')})`);
     eq(rivalsFor(id, 'world', 2).length, PLAYABLE_COUNTRY_IDS.length - 1, `${id}: a World War is against everyone`);
   }
 });

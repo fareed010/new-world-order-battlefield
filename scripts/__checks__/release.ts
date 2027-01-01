@@ -39,6 +39,7 @@ const base: ReleaseInputs = {
   typesSource: read('src/shared/types.ts'),
   scripts: pkg.scripts,
   checklist,
+  realCrisis: { asOf: '2027-01-01', freshDays: 30, today: '2027-01-31' },
   env: {},
   production: false,
 };
@@ -74,6 +75,13 @@ check('the release record parses and is not ahead of the code', () => {
 
 check('audio that does not start muted fails', () => {
   assert.deepEqual(ids(releaseFindings({ ...base, masterMutedByDefault: false }), 'fail'), ['audio-muted']);
+});
+
+check('an old card about the real conflict warns', () => {
+  const warned = (today: string) => ids(releaseFindings({ ...base, realCrisis: { ...base.realCrisis, today } }), 'warn').includes('real-crisis-age');
+  assert.ok(!warned('2027-01-31'), 'after 30 days it still stands');
+  assert.ok(warned('2027-02-01'), 'after 31 it does not');
+  assert.ok(warned('2026-12-30'), 'nor with a date still to come');
 });
 
 check('a SIM_VERSION without a history line fails', () => {

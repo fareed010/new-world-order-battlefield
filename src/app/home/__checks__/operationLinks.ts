@@ -12,11 +12,12 @@
  */
 import { DAY_MS, SUPERPOWERS, dailyOperation, operationCompleted, operationResultLines, operationSetupQuery } from '../operations';
 import { SKIRMISH_PARTNER_IDS, parseSkirmishQuery, partnerSkirmishHref, planSkirmish, skirmishSetupQuery } from '@/lib/skirmish';
+import { blocOf } from '@/config/blocs';
 import { CAMPAIGN, CAMPAIGN_LEVELS } from '@/config/campaign';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { weathersOn } from '@/lib/battleConditions';
-import { campaignLine, campaignSetup, followingBattle, hasStar, isFinale, isOpen, nextOperation, readProgress, starTask, withWin, wonCount, type CampaignProgress } from '@/lib/campaign';
+import { campaignAlly, campaignLine, campaignSetup, followingBattle, hasStar, isFinale, isOpen, nextOperation, readProgress, starTask, withWin, wonCount, type CampaignProgress } from '@/lib/campaign';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HistoryEntry } from '@/lib/history';
@@ -137,9 +138,13 @@ check(Object.keys(bad).length === 0, `invalid query fields are all ignored (${JS
     for (const nation of PLAYABLE_NATION_ORDER) {
       const setup = campaignSetup(op, nation, 'Test');
       const { nations, mode } = planSkirmish(setup);
+      const ally = campaignAlly(op, nation);
+      check(!ally || blocOf(ally) === null || blocOf(ally) === blocOf(nation), `${op.id} as ${nation}: no ally from the other bloc (${ally})`);
+      const changed = parse(skirmishSetupQuery({ ...setup, partners: setup.partners ?? [] }));
+      check((changed.partners?.[0]?.countryId ?? null) === ally, `${op.id} as ${nation}: Change setup keeps the ally`);
       const who = (start: string) => nations.filter((n) => n.start === start).map((n) => n.countryId);
       check(nations.length <= getMapCatalogEntry(op.mapId).maxPlayers && new Set(nations.map((n) => n.countryId)).size === nations.length, `${op.id} as ${nation}: every nation once, each with a start`);
-      check(who('enemy').length === op.rivals && who('ally').join() === (op.partner ?? '') && mode === setup.mode, `${op.id} as ${nation}: ${op.rivals} against, ally ${op.partner ?? 'none'} (${JSON.stringify(nations.map((n) => [n.countryId, n.start]))})`);
+      check(who('enemy').length === op.rivals && who('ally').join() === (campaignAlly(op, nation) ?? '') && mode === setup.mode, `${op.id} as ${nation}: ${op.rivals} against, ally ${campaignAlly(op, nation) ?? 'none'} (${JSON.stringify(nations.map((n) => [n.countryId, n.start]))})`);
     }
   }
   for (const op of CAMPAIGN) {

@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_SETTINGS } from '@/app/audio/settings';
+import { REAL_CRISIS_AS_OF, REAL_CRISIS_FRESH_DAYS } from '@/lib/realCrisis';
 import { SIM_CONTENT_HASH } from '@/shared/contentHash';
 import { FEED_SCHEMA_VERSION, PROTOCOL_VERSION, SIM_VERSION } from '@/shared/types';
 import { PREFLIGHT_CHECKS, releaseFindings, type Finding } from './releaseChecks';
@@ -57,6 +58,7 @@ const findings: Finding[] = releaseFindings({
   typesSource: read('src/shared/types.ts'),
   scripts: (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts,
   checklist: read('docs/release-checklist.md'),
+  realCrisis: { asOf: REAL_CRISIS_AS_OF, freshDays: REAL_CRISIS_FRESH_DAYS, today: new Date().toISOString().slice(0, 10) },
   env: process.env,
   production,
 });

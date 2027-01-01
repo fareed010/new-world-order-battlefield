@@ -5,7 +5,7 @@ import type { EarthStop } from '@/app/earth/WarEarth';
 import { CAMPAIGN, CAMPAIGN_LEVELS, type CampaignLevel, type CampaignOperation } from '@/config/campaign';
 import { battlefieldAt } from '@/config/maps/battlefields';
 import { WORLD_MAP_ID, type MapId } from '@/config/maps/catalog';
-import { campaignProgress, campaignRivals, isOpen, isWon, openOperation, type CampaignProgress } from '@/lib/campaign';
+import { campaignAlly, campaignProgress, campaignRivals, isOpen, isWon, openOperation, type CampaignProgress } from '@/lib/campaign';
 import { localStore } from '@/lib/localStore';
 import type { CountryId } from '@/shared/types';
 import { useNationChoice } from './useNationChoice';
@@ -64,7 +64,7 @@ export function useCampaign(): CampaignView {
     nation,
     chooseNation,
     rivals: campaignRivals(chosen, nation),
-    allies: chosen.partner ? [chosen.partner] : [],
+    allies: [campaignAlly(chosen, nation)].filter((id) => id !== null),
     stops: PLACES.map((op) => ({ at: battlefieldAt(op.mapId), name: `${CAMPAIGN.indexOf(op) + 1}. ${op.codename}`, state: isWon(op, progress) ? 'won' : isOpen(op, progress) ? 'next' : 'later' })),
   };
 }

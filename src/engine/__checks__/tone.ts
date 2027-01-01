@@ -19,6 +19,7 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import * as theatre from '@/config/theatre';
 import { QUICK_TEXT } from '@/shared/talk';
 import * as crisis from '@/lib/crisis';
+import * as realCrisis from '@/lib/realCrisis';
 import * as crisisWords from '@/app/play/[matchId]/game/theatre/words';
 import { DOMESTIC_GRANT } from '@/config/blocs';
 import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
@@ -163,6 +164,41 @@ function checkCrisisWording(): void {
   }
 }
 
+/** What a line about the real war must not say, beside the words of World Crisis: any operation by name, and anybody's death. */
+const REAL_WAR_WORDS = [/\boperation [A-Z]/i, /\b(dead|deaths?|die[sd]?|dying|assassinat\w*|fatalit\w*|schoolchild\w*|victims?|warheads?|atom bombs?)\b/i];
+
+/** Why a line of the card may not stand, or null. It may name the nuclear programme as a cause. */
+function realWarFault(line: string): string | null {
+  const lower = line.toLowerCase().replaceAll('nuclear programme', '');
+  return [...RETIRED, ...INFLAMMATORY, ...CRISIS_WORDS].find((bad) => lower.includes(bad)) ?? REAL_WAR_WORDS.map((w) => w.exec(line)?.[0]).find((hit) => hit) ?? null;
+}
+
+/** Sentences that got past the first version of this check. */
+const REAL_WAR_REFUSED = [
+  'More than 1,000 people died in the first week.',
+  'The strikes left 200 dead.',
+  'The supreme leader was assassinated.',
+  'The US named it Operation Northern Resolve.',
+  'Iran is racing to build an atom bomb.',
+  'It killed many.',
+  'A nuclear strike.',
+];
+
+/** The card about the real conflict: its words, with the name of each source, and that each line has one. */
+function checkRealCrisis(): void {
+  const { REAL_CRISIS, REAL_CRISIS_AS_OF } = realCrisis;
+  for (const line of REAL_WAR_REFUSED) if (!realWarFault(line)) fail(`the check of the real crisis lets through "${line}"`);
+  if (REAL_CRISIS.length < 3) fail(`the real crisis has ${REAL_CRISIS.length} lines`);
+  if (!/^\d{4}-\d\d-\d\d$/.test(REAL_CRISIS_AS_OF) || Number.isNaN(Date.parse(REAL_CRISIS_AS_OF))) fail(`the real crisis is as of "${REAL_CRISIS_AS_OF}", not a day`);
+  const text: Array<[string, string]> = [];
+  strings({ ...realCrisis, REAL_CRISIS: REAL_CRISIS.map((l) => `${l.text} ${l.source}`) }, 'src/lib/realCrisis.ts', text);
+  for (const [where, s] of text) {
+    const bad = realWarFault(s);
+    if (bad) fail(`${where} uses "${bad}": ${s}`);
+  }
+  for (const { text: line, source, url } of REAL_CRISIS) if (!source.trim() || !/^https:\/\/[^/\s]+\.[^/\s]+\/\S+$/.test(url)) fail(`src/lib/realCrisis.ts: no source for "${line}"`);
+}
+
 function checkGrep(): void {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const root = path.resolve(here, '../../..');
@@ -183,6 +219,7 @@ export function checkTone(): void {
   checkNewNames();
   checkConfigWording();
   checkCrisisWording();
+  checkRealCrisis();
   checkGrep();
   console.log('tone: stat diffs zero, retired names gone, config wording neutral');
 }

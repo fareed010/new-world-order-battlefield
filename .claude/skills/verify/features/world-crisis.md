@@ -16,6 +16,7 @@ Two cabinets fight a war on real geography. A person or a bot holds each chair.
 ## Driving it with shot
 
 - **Alone.** `npm run shot -- '/#crisis' OUT.png --do=click:Play --do=wait:25000 --do='see:Will of Iran'`. The war map is there, with a lit step at the bottom.
+- **The real crisis.** `npm run shot -- '/#crisis' OUT.png --do='click:The real crisis' --do='see:As of'`: each line with its source, and the day it was checked. Look at a phone too: the chairs and Play stay on the first screen.
 - **Give an order.** Add `--do=key:KeyZ --do=wait:4000`. The lit step changes, or a flight starts.
 - **What a step means.** The gold ring on the war map is where it goes. After `key:KeyZ` with `wait:400` the row of the chair's name says what was done ("Sent: ..."); on a phone on its side it stands over the step. `window.__game.crisis.nextPlace` and `.hud().answer` read both.
 - **A mark of the war map.** A mouse on a base, a flag or a badge shows its plate. On a phone the first tap shows it, the second goes there.

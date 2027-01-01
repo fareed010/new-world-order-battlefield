@@ -25,8 +25,8 @@ where a neighbour lets them in or a coast can be taken. A small cabinet of peopl
 4. **Long-range war.** Ballistic missiles, cruise missiles, one-way drones, reconnaissance drones, strike aircraft with sorties, carriers, submarines or fast boats, mines, layered air defence that can be saturated and runs out of interceptors. Every attack has a visible
    warning and an answer. Launchers move and hide; finding them is Intelligence's work.
 5. **Winning**: war aims, chosen by the President from a short list, plus a will-to-fight meter that falls with losses and rises with successes. Matches of 15 to 25 minutes, with a negotiated peace possible.
-6. **Tone.** Real countries, invented wars. No real people, no real units' names or insignia, no brands. Both sides equally capable, brave and human; no side is the villain. Only military and infrastructure targets; no attacks on civilians, no nuclear, chemical or
-   biological weapons, no reference to current events. Keep the existing tone check and extend it to all new text.
+6. **Tone.** (Changed by the owner on 2027-01-01: real conflicts, causes and dates may be named with sources, see the tone rules in `docs/country-facts.md`. The rest stands.) Real countries; what happens in a match is invented. No real people, no real units' names or insignia, no brands. Both sides equally capable, brave and human; no side is the villain. Only military and infrastructure targets; no attacks on civilians, no nuclear, chemical or
+   biological weapons. Keep the existing tone check and extend it to all new text.
 7. **Talk.** Chat for all, own side, one chair, and between Presidents; quick phrases and map marks by one key; bots speak briefly in the side channel about what they do. Mute, report-free block, length and rate limits, a word filter, text rendered as text only. Phones included.
 
 ## The loops

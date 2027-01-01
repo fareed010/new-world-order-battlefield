@@ -37,7 +37,7 @@ export interface CampaignOperation {
   rivals: number;
   /** Which of the possible rivals comes first, so that they take turns. */
   turn: number;
-  /** An AI nation allied with you to the end. Its rivals are allied too when there are two. */
+  /** An AI nation allied with you to the end; a leader who cannot have it as a partner gets one they can (campaignAlly). Its rivals are allied too when there are two. */
   partner?: CountryId;
   /** Supply drops, satellites and convoys. */
   mapEvents: boolean;
@@ -109,7 +109,7 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     mapId: 'deu',
     weather: 'snow',
     time: 'day',
-    opening: 'Two against two in the snow, with Germany on your side.',
+    opening: 'Two against two in the snow, with an ally at your side.',
     objective: 'Destroy every rival Construction Yard. The river fords decide who gets through.',
     goal: { kind: 'destroy', role: 'construction' },
     partnerDifficulty: 'normal',

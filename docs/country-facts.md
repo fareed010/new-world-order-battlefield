@@ -2,14 +2,16 @@
 
 Neutral, factual reference for designers. Figures are rounded and approximate. The in-game numbers live in `src/config/countries.ts` (traits) and `src/config/countryFacts.ts` (the facts shown on the homepage); `npm run test:relay` (scripts/checkDocs.ts) checks that this sheet names every current trait, unique unit and superweapon.
 
-- **Population:** World Bank WDI (SP.POP.TOTL), 2024.
+- **Population:** World Bank WDI (SP.POP.TOTL), 2025 (updated 16 December 2026).
 - **Land area:** CIA World Factbook, land area only (water excluded).
-- **GDP nominal and GDP per capita:** IMF World Economic Outlook, Oct 2024 database, 2024 estimates.
-  - All GDP values are from the single Oct 2024 vintage (rounded). Later vintages (Apr/Oct 2025 WEO, and the Destatis tables that republish them) revise 2024 figures, e.g. China to ~$18.7 T / ~$13,300. Do not mix vintages; re-pull one vintage before values appear in any UI.
+- **GDP nominal and GDP per capita:** IMF World Economic Outlook, October 2026 database, values for 2025 (NGDPD, NGDPDPC).
+  - All nine come from this one vintage, for the same year as the population. Do not mix vintages or years: pull all nine again. The same database projects 2026, with large moves for some (Russia ~$2.9 T, Iran ~$312 B); a projection is not shown as a fact.
 
 Gameplay rule used throughout: trait tweaks rest on geography, economy and industry only. None rest on religion, ethnicity or stereotype. If the homepage shows demographic facts, they should appear as sourced, neutral facts (e.g. from the CIA World Factbook). They should not drive game mechanics.
 
-Tone rules for every text here and in the game (checked by `scripts/checkDocs.ts`):
+Tone rules for every text here and in the game (checked by `scripts/checkDocs.ts` and `src/engine/__checks__/tone.ts`):
+- real conflicts, their causes and dates may be named, with a source and an "as of" date, in `src/lib/realCrisis.ts` only; what the two sides dispute is given as their words;
+- no names of military operations of our days, no use of nuclear, chemical or biological weapons, no harm to civilians. Iran's nuclear programme may be named there as a cause;
 - no names of real politicians or other living public figures;
 - no religion or ethnicity as a fact, trait or flavour line;
 - no villain framing: no nation, bloc or alliance is described as good or bad. Blocs are "starting alignment only".
@@ -18,24 +20,24 @@ Tone rules for every text here and in the game (checked by `scripts/checkDocs.ts
 
 Since M4.1 the five superpowers below are the nations humans pick (`PLAYABLE_COUNTRY_IDS`). The homepage lists them in `HOME_NATION_ORDER` (by economy).
 
-| Nation | Capital | Population (2024) | Land km² | GDP nominal (2024) | GDP/capita |
+| Nation | Capital | Population (2025) | Land km² | GDP nominal (2025) | GDP/capita |
 |---|---|---|---|---|---|
-| United States | Washington, D.C. | ~340.1 M | ~9,147,600 | ~$29.2 T | ~$85,400 |
-| China | Beijing | ~1,409 M | ~9,326,400 | ~$18.3 T | ~$13,000 |
-| United Kingdom | London | ~69.2 M | ~241,900 | ~$3.6 T | ~$52,400 |
-| Russia | Moscow | ~143.5 M | ~16,377,700 | ~$2.2 T | ~$15,000 |
-| Iran | Tehran | ~91.6 M | ~1,531,600 | ~$434 B | ~$5,000 |
+| United States | Washington, D.C. | ~341.8 M | ~9,147,600 | ~$30.9 T | ~$90,300 |
+| China | Beijing | ~1,407 M | ~9,326,400 | ~$19.6 T | ~$14,000 |
+| United Kingdom | London | ~69.5 M | ~241,900 | ~$4.0 T | ~$57,700 |
+| Russia | Moscow | ~143.5 M | ~16,377,700 | ~$2.6 T | ~$17,900 |
+| Iran | Tehran | ~92.4 M | ~1,531,600 | ~$371 B | ~$4,300 |
 
 ## Partner countries
 
 Germany, Japan, Australia and Brazil stay fully defined (facts, maps, sprites, tech trees) but are not playable by humans. A nation's President may pick one of them as a partner (a small grant, lobby setting "Partners"), and in skirmish any of them can join as a whole AI nation ("+ Partner nation", placed on the smaller side).
 
-| Country | Capital | Population (2024) | Land km² | GDP nominal (2024) | GDP/capita |
+| Country | Capital | Population (2025) | Land km² | GDP nominal (2025) | GDP/capita |
 |---|---|---|---|---|---|
-| Germany | Berlin | ~83.5 M | ~348,700 | ~$4.7 T | ~$55,500 |
-| Japan | Tokyo | ~124 M | ~364,500 | ~$4.1 T | ~$32,900 |
-| Brazil | Brasília | ~212.0 M | ~8,358,100 | ~$2.2 T | ~$10,300 |
-| Australia | Canberra | ~27.2 M | ~7,682,300 | ~$1.8 T | ~$66,000 |
+| Germany | Berlin | ~83.5 M | ~348,700 | ~$5.1 T | ~$61,300 |
+| Japan | Tokyo | ~123.4 M | ~364,500 | ~$4.5 T | ~$36,100 |
+| Brazil | Brasília | ~212.8 M | ~8,358,100 | ~$2.3 T | ~$10,700 |
+| Australia | Canberra | ~27.6 M | ~7,682,300 | ~$1.8 T | ~$66,400 |
 
 | Partner grant | Effect | Eligible nations |
 |---|---|---|
@@ -49,15 +51,14 @@ Every grant is in one value class (asserted by `src/engine/__checks__/partners.t
 
 ### Iran GDP
 
-Iran's figures (~$434 B nominal, ~$5,013 per capita, 2024) come from the same IMF WEO Oct 2024 vintage as the others (playtest 12: "N/A" under a "figures from IMF" heading looked unfinished). `formatGdp` still shows "N/A" for any future nation whose GDP is `null`, but every playable nation must have one (`src/app/home/__checks__/homeGlobe.ts`).
+Iran's figures (~$371 B nominal, ~$4,263 per capita, 2025) come from the same IMF WEO October 2026 vintage as the others (playtest 12: "N/A" under a "figures from IMF" heading looked unfinished). `formatGdp` still shows "N/A" for any future nation whose GDP is `null`, but every playable nation must have one (`src/app/home/__checks__/homeGlobe.ts`).
 
-Sources: World Bank WDI; IMF WEO Oct 2024; CIA World Factbook. Secondary confirmation came from Destatis international tables:
-- https://www.destatis.de/EN/Themes/Countries-Regions/International-Statistics/Data-Topic/Tables/BasicData_Population.html
-- https://www.destatis.de/EN/Themes/Countries-Regions/International-Statistics/Data-Topic/Tables/BasicData_GDP_PerCapita.html
-- https://www.imf.org/en/publications/weo/weo-database/2024/october/index.md
+Sources: World Bank WDI; IMF WEO October 2026; CIA World Factbook. Population and GDP read on 1 January 2027:
+- https://api.worldbank.org/v2/country/all/indicator/SP.POP.TOTL
+- https://www.imf.org/external/datamapper/NGDPD and https://www.imf.org/external/datamapper/NGDPDPC (October 2026 vintage)
 - https://www.cia.gov/the-world-factbook/field/population/country-comparison
 
-Iran: population 91,567,738 (World Bank WDI 2024); land area 1,531,595 km² (CIA World Factbook); energy reserves from the US Energy Information Administration (EIA) country analysis; steel output from worldsteel, World Steel in Figures 2025 (2024 data).
+Iran: population 92,417,681 (World Bank WDI 2025); land area 1,531,595 km² (CIA World Factbook); energy reserves from the US Energy Information Administration (EIA) country analysis; steel output from worldsteel, World Steel in Figures 2025 (2024 data).
 
 ## Starting blocs (rationale and sources)
 
@@ -184,8 +185,8 @@ Sources for each claim (agreements are named by their published titles; no signa
 | Airstrike, Emergency Repair (support) | — |
 
 **Notes**
-1. GDP (~$434 B, ~$5,000 per capita) is from the same IMF Oct 2024 WEO vintage as the others.
-2. No conflict, sanctions or casualty figures are used anywhere, in facts or in traits. The design dropped a drone unique unit for the same reason (docs/superpowers-design.md, rejected findings).
+1. GDP (~$371 B, ~$4,300 per capita) is from the same IMF October 2026 WEO vintage as the others.
+2. No conflict, sanctions or casualty figures are used in country facts or traits. The real war is named only on the World Crisis card (`src/lib/realCrisis.ts`). The design dropped a drone unique unit for the same reason (docs/superpowers-design.md, rejected findings).
 
 ## Partner country sections
 

@@ -63,6 +63,12 @@ export function blocOf(countryId: CountryId): BlocId | null {
   return null;
 }
 
+/** Those of `nations` that did not start in `countryId`'s bloc: whom it would plausibly fight. Against a nation without a bloc, everyone. */
+export function acrossBlocs(countryId: CountryId, nations: readonly CountryId[]): CountryId[] {
+  const mine = blocOf(countryId);
+  return nations.filter((id) => id !== countryId && (mine === null || blocOf(id) !== mine));
+}
+
 /**
  * The default grant (design (e)): "Domestic Supply Chains", for any nation that picks no partner. In
  * the same value class as every partner grant (asserted by src/engine/__checks__/partners.ts).
