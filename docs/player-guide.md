@@ -16,7 +16,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 - **Choose your nation** (**Nation**): it is remembered, the base behind the menu becomes its own, and every way to play uses it.
 - **Choose a battlefield** (**Nation**, **Battlefield** tab): the camera lifts to the Earth. Click a country there or its name
   in the panel. Until you pick another it is your nation's homeland. The panel shows terrain, climate and rivals.
-- **Quick battle** (or press P): one press into an offline battle there, your nation against one AI nation, a different one after each
+- **Quick battle** (or press P): one press into an offline battle there, your nation against one AI nation of the other starting bloc, a different one after each
   battle. On World War you face the other four. The AI starts at Recruit and
   gets harder as you win; under **Level** in the **Battlefield** tab you can choose one level for every quick battle.
 - **Find players** (**Multiplayer**): online. It finds an open room or starts one and takes you to the

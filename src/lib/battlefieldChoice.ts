@@ -4,6 +4,7 @@
  * Framework-free.
  */
 import { homelandOf } from '@/config/maps/battlefields';
+import { acrossBlocs } from '@/config/blocs';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { RANDOM_MAP_ID, WORLD_MAP_ID, isBattlefieldId, type BattlefieldId, type MapId } from '@/config/maps/catalog';
 import { isAIDifficultyId, type AIDifficultyId, type CountryId } from '@/shared/types';
@@ -23,10 +24,11 @@ export function chooseBattlefield(nation: CountryId, mapId: MapId): void {
   if (isBattlefieldId(mapId)) battlefieldChoice.set(mapId === homelandOf(nation) ? HOMELAND : mapId);
 }
 
-/** Who Play vs AI is against: everyone in a World War, else one nation, another after every battle fought. */
+/** Who Play vs AI is against: everyone in a World War, else one nation of another starting bloc, another after every battle fought. */
 export function rivalsFor(nation: CountryId, mapId: MapId, battlesFought: number): CountryId[] {
-  const others = PLAYABLE_NATION_ORDER.filter((id) => id !== nation);
-  return mapId === WORLD_MAP_ID ? others : [others[battlesFought % others.length]];
+  if (mapId === WORLD_MAP_ID) return PLAYABLE_NATION_ORDER.filter((id) => id !== nation);
+  const rivals = acrossBlocs(nation, PLAYABLE_NATION_ORDER);
+  return [rivals[battlesFought % rivals.length]];
 }
 
 /** The level follows the battles won. */

@@ -288,8 +288,10 @@ check('battlefields: a climate and a place for every map, a homeland for every n
   }
   eq(battlefieldFor('iran', 'jpn'), 'jpn', 'a chosen battlefield stays');
   for (const id of PLAYABLE_COUNTRY_IDS) {
-    const met = new Set([0, 1, 2, 3].map((n) => rivalsFor(id, 'irn', n).join()));
-    assert(met.size === PLAYABLE_COUNTRY_IDS.length - 1 && !met.has(id), `${id}: four battles meet ${[...met].join(' ')}`);
+    const met = [0, 1, 2, 3, 4, 5].flatMap((n) => rivalsFor(id, 'irn', n));
+    const across = PLAYABLE_COUNTRY_IDS.filter((other) => blocOf(other) !== blocOf(id));
+    eq([...new Set(met)].sort(), [...across].sort(), `${id}: quick battles meet every nation of the other bloc, and no friend`);
+    assert(met.every((rival, i) => rival !== met[i - 1]), `${id}: another rival after each battle (${met.join(' ')})`);
     eq(rivalsFor(id, 'world', 2).length, PLAYABLE_COUNTRY_IDS.length - 1, `${id}: a World War is against everyone`);
   }
 });

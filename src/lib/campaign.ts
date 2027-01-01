@@ -2,10 +2,10 @@
  * The campaign's progress and its battles (src/config/campaign.ts). An operation opens when the one before it is won, with
  * any nation. Kept on this device only. Framework-free.
  */
-import { blocOf } from '@/config/blocs';
+import { acrossBlocs, eligiblePartners } from '@/config/blocs';
 import { CAMPAIGN, CAMPAIGN_LEVELS, type CampaignLevel, type CampaignOperation, type OperationGoal } from '@/config/campaign';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
-import { TICK_RATE_HZ, type CountryId, type MatchObjective, type PlayerId } from '@/shared/types';
+import { DOMESTIC_PARTNER, TICK_RATE_HZ, type CountryId, type MatchObjective, type PlayerId } from '@/shared/types';
 import { isObject, localStore } from './localStore';
 import type { SkirmishSetup } from './skirmish';
 
@@ -74,9 +74,15 @@ const from = <T>(list: readonly T[], turn: number): T[] => list.map((_, i) => li
 /** Who opposes `nation`: nations of other starting blocs first, taking turns from one operation to the next. */
 export function campaignRivals(op: CampaignOperation, nation: CountryId): CountryId[] {
   const others = PLAYABLE_NATION_ORDER.filter((id) => id !== nation);
-  const mine = blocOf(nation);
-  const across = others.filter((id) => blocOf(id) !== mine);
+  const across = acrossBlocs(nation, others);
   return [...from(across, op.turn), ...from(others.filter((id) => !across.includes(id)), op.turn)].slice(0, op.rivals);
+}
+
+/** Who fights beside `nation`: the operation's ally, or where that is no partner of this nation (eligiblePartners), one that is. */
+export function campaignAlly(op: CampaignOperation, nation: CountryId): CountryId | null {
+  if (!op.partner) return null;
+  const partners = eligiblePartners(nation).filter((id) => id !== DOMESTIC_PARTNER);
+  return partners.includes(op.partner) ? op.partner : partners[0];
 }
 
 /** An operation's goal as the simulation judges it for `nationId`. */
@@ -87,13 +93,14 @@ export function matchObjective(goal: OperationGoal, nationId: PlayerId): MatchOb
 }
 
 export function campaignSetup(op: CampaignOperation, nation: CountryId, playerName: string, level: CampaignLevel = CAMPAIGN_LEVELS[0]): SkirmishSetup {
+  const ally = campaignAlly(op, nation);
   return {
     playerName,
     countryId: nation,
     mapId: op.mapId,
     opponents: campaignRivals(op, nation).map((countryId) => ({ countryId, difficulty: level })),
-    mode: op.partner ? 'locked' : 'ffa',
-    ...(op.partner ? { partners: [{ countryId: op.partner, difficulty: op.partnerDifficulty ?? level }] } : {}),
+    mode: ally ? 'locked' : 'ffa',
+    ...(ally ? { partners: [{ countryId: ally, difficulty: op.partnerDifficulty ?? level }] } : {}),
     weather: op.weather,
     time: op.time,
     mapEvents: op.mapEvents,
