@@ -23,6 +23,10 @@
  * first. The place is the middle of its largest landmass, as far as can be from any border. Members and
  * observers of the United Nations, and Greenland; ground whose status is disputed carries no name.
  *
+ * Crimea lies inside Russia in Natural Earth, which draws who holds the ground. Most states and the UN General Assembly
+ * (resolution 68/262) hold it to be Ukraine: it is cut out of Russia's outline, with the line across its neck, and so has
+ * no nation's colour here, like the rest of Ukraine.
+ *
  * Fully deterministic: same inputs, byte-identical output.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -71,6 +75,34 @@ function polygons(geom: Polygon | MultiPolygon): Position[][][] {
   return geom.type === 'Polygon' ? [geom.coordinates] : geom.coordinates;
 }
 
+/** Simferopol: whatever outline holds it is Crimea's. */
+const CRIMEA: Position = [34.1, 44.95];
+/** West, south, east, north of the peninsula and its neck. */
+const CRIMEA_BOX = [32.4, 44.3, 36.7, 46.3] as const;
+
+export function holds(ring: readonly Position[], [x, y]: Position): boolean {
+  let within = false;
+  for (let a = 0, b = ring.length - 1; a < ring.length; b = a++) {
+    const [[ax, ay], [bx, by]] = [ring[a], ring[b]];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) within = !within;
+  }
+  return within;
+}
+
+/** A nation's landmasses without Crimea. It has to be an outline of its own: a source that joins it to the mainland stops the build. */
+function withoutCrimea(polys: Position[][][]): Position[][][] {
+  return polys.filter(([ring]) => {
+    if (!holds(ring, CRIMEA)) return true;
+    if (!inCrimeaBox(ring)) throw new Error('buildGlobe: Crimea is part of a larger outline in this source: cut it along its neck');
+    return false;
+  });
+}
+
+function inCrimeaBox(line: readonly Position[]): boolean {
+  const [west, south, east, north] = CRIMEA_BOX;
+  return line.every(([x, y]) => x >= west && x <= east && y >= south && y <= north);
+}
+
 function loadTopo(name: string): Topology {
   return JSON.parse(readFileSync(require.resolve(`world-atlas/${name}`), 'utf8')) as Topology;
 }
@@ -98,7 +130,7 @@ export function buildGlobe(): GlobeJson {
   const ctry = loadTopo('countries-110m.json');
   const ctryObj = ctry.objects.countries as GeometryCollection;
   const border = mesh(ctry, ctryObj, (a, b) => a !== b) as MultiLineString;
-  const borders = border.coordinates.map((l) => simplify(l)).filter((l) => l.length >= 2);
+  const borders = border.coordinates.map((l) => simplify(l)).filter((l) => l.length >= 2 && !inCrimeaBox(l));
 
   const byNumeric = new Map<string, Polygon | MultiPolygon>();
   for (const f of feature(ctry, ctryObj).features) {
@@ -113,7 +145,7 @@ export function buildGlobe(): GlobeJson {
     const numeric = countries.alpha3ToNumeric(facts.iso3);
     const geom = numeric ? byNumeric.get(numeric) : undefined;
     if (!geom) throw new Error(`buildGlobe: ${facts.iso3} (${id}) not found in world-atlas countries-110m`);
-    outlines[facts.iso3] = polygons(geom)
+    outlines[facts.iso3] = withoutCrimea(polygons(geom))
       .map((poly) => simplify(poly[0]))
       .filter((r) => r.length >= 4);
     if (outlines[facts.iso3].length === 0) throw new Error(`buildGlobe: ${facts.iso3} has no outline after rounding`);
@@ -132,8 +164,7 @@ export function buildNations(): Record<string, Ring[]> {
     const { iso3 } = COUNTRY_FACTS[id];
     const parts = shapes.get(countries.alpha3ToNumeric(iso3) ?? '');
     if (!parts) throw new Error(`buildGlobe: ${iso3} (${id}) not found in world-atlas countries-50m`);
-    out[iso3] = parts
-      .flatMap((f) => polygons(f.geometry as Polygon | MultiPolygon))
+    out[iso3] = withoutCrimea(parts.flatMap((f) => polygons(f.geometry as Polygon | MultiPolygon)))
       .map((poly) => simplify(poly[0], 50))
       .filter((r) => {
         const lats = r.map((p) => p[1]);
